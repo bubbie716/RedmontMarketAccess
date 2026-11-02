@@ -6,7 +6,7 @@ async function requireCashManagementUser() {
 }
 
 export const getTerminalCashManagementStateFn = createServerFn({ method: "GET" })
-  .inputValidator((input?: { portfolioId?: string | null }) => input ?? {})
+  .validator((input?: { portfolioId?: string | null }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { getTerminalCashManagementState } = await import(
@@ -16,7 +16,7 @@ export const getTerminalCashManagementStateFn = createServerFn({ method: "GET" }
   });
 
 export const fetchTerminalCashFlowFn = createServerFn({ method: "GET" })
-  .inputValidator((input?: { portfolioId?: string | null }) => input ?? {})
+  .validator((input?: { portfolioId?: string | null }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
@@ -28,7 +28,7 @@ export const fetchTerminalCashFlowFn = createServerFn({ method: "GET" })
   });
 
 export const startMinecraftVerificationFn = createServerFn({ method: "POST" })
-  .inputValidator((input: { minecraftUsername: string; portfolioId?: string | null }) => input)
+  .validator((input: { minecraftUsername: string; portfolioId?: string | null }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { startMinecraftVerification } = await import(
@@ -38,7 +38,7 @@ export const startMinecraftVerificationFn = createServerFn({ method: "POST" })
   });
 
 export const getMinecraftVerificationStateFn = createServerFn({ method: "GET" })
-  .inputValidator((input?: { challengeId?: string }) => input ?? {})
+  .validator((input?: { challengeId?: string }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { getMinecraftVerificationState } = await import(
@@ -58,7 +58,7 @@ export const getMinecraftVerificationStateFn = createServerFn({ method: "GET" })
   });
 
 export const checkMinecraftVerificationNowFn = createServerFn({ method: "POST" })
-  .inputValidator((input: { challengeId: string }) => input)
+  .validator((input: { challengeId: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { checkMinecraftVerificationNow } = await import(
@@ -68,7 +68,7 @@ export const checkMinecraftVerificationNowFn = createServerFn({ method: "POST" }
   });
 
 export const createTerminalDepositInstructionFn = createServerFn({ method: "POST" })
-  .inputValidator((input: { portfolioId: string; amount: string }) => input)
+  .validator((input: { portfolioId: string; amount: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { createTerminalDepositInstruction } = await import(
@@ -78,7 +78,7 @@ export const createTerminalDepositInstructionFn = createServerFn({ method: "POST
   });
 
 export const requestTerminalWithdrawalFn = createServerFn({ method: "POST" })
-  .inputValidator((input: { portfolioId: string; amount: string }) => input)
+  .validator((input: { portfolioId: string; amount: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { createManualWithdrawalRequest } = await import(
@@ -88,7 +88,7 @@ export const requestTerminalWithdrawalFn = createServerFn({ method: "POST" })
   });
 
 export const transferTerminalCashFn = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (input: { fromPortfolioId: string; toPortfolioId: string; amount: string }) => input,
   )
   .handler(async ({ data }) => {

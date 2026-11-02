@@ -33,7 +33,7 @@ export type TerminalInstrumentSearchResult = {
 };
 
 export const fetchTerminalCryptoMarkets = createServerFn({ method: "GET" })
-  .inputValidator((input?: { scenario?: string; heldSymbols?: string[] }) => input ?? {})
+  .validator((input?: { scenario?: string; heldSymbols?: string[] }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {
@@ -74,7 +74,7 @@ export const fetchTerminalCryptoMarkets = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalCryptoAsset = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; portfolioId?: string; scenario?: string }) => input)
+  .validator((input: { symbol: string; portfolioId?: string; scenario?: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {
@@ -152,7 +152,7 @@ export const fetchTerminalCryptoAsset = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalCryptoHistory = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; range: CryptoChartRange; scenario?: string }) => input)
+  .validator((input: { symbol: string; range: CryptoChartRange; scenario?: string }) => input)
   .handler(async ({ data }) => {
     await requireTerminalUser();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {
@@ -195,7 +195,7 @@ export const fetchTerminalCryptoHistory = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalPortfolioCrypto = createServerFn({ method: "GET" })
-  .inputValidator((input: { portfolioId: string; scenario?: string }) => input)
+  .validator((input: { portfolioId: string; scenario?: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {
@@ -254,7 +254,7 @@ export const fetchTerminalPortfolioCrypto = createServerFn({ method: "GET" })
   });
 
 export const searchTerminalInstruments = createServerFn({ method: "GET" })
-  .inputValidator((input: { q: string; scenario?: string }) => input)
+  .validator((input: { q: string; scenario?: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
 
@@ -304,7 +304,7 @@ const CRYPTO_CHART_RANGES = ["1D", "1W", "1M", "3M", "1Y", "ALL"] as const;
  * Loads portfolio picker data the same way stock security does (without requiring a TSE security).
  */
 export const fetchTerminalCryptoSecurityPage = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; portfolioId?: string; scenario?: string }) => input)
+  .validator((input: { symbol: string; portfolioId?: string; scenario?: string }) => input)
   .handler(async ({ data }) => {
     await requireTerminalUser();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {

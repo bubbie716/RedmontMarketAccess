@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 /** Redmont Market Access-only, read-only operator search. */
 export const globalOpsSearch = createServerFn({ method: "GET" })
-  .inputValidator((input: string | { q: string }) => ({
+  .validator((input: string | { q: string }) => ({
     q: (typeof input === "string" ? input : input?.q ?? "").trim(),
   }))
   .handler(async ({ data }) => {

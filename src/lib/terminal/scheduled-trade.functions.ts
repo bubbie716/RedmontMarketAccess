@@ -16,7 +16,7 @@ async function requireTerminalUser() {
 }
 
 export const previewScheduledTradeFn = createServerFn({ method: "POST" })
-  .inputValidator((input: ScheduledTradePreviewInput) => input)
+  .validator((input: ScheduledTradePreviewInput) => input)
   .handler(async ({ data }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -33,7 +33,7 @@ export const previewScheduledTradeFn = createServerFn({ method: "POST" })
   });
 
 export const createScheduledTradeFn = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (
       input: CreateScheduledTradeInput & {
         uiLabScenario?: string;
@@ -74,7 +74,7 @@ export const createScheduledTradeFn = createServerFn({ method: "POST" })
   });
 
 export const fetchScheduledTradesFn = createServerFn({ method: "GET" })
-  .inputValidator((portfolioId: string | undefined) => portfolioId)
+  .validator((portfolioId: string | undefined) => portfolioId)
   .handler(async ({ data: portfolioId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -95,7 +95,7 @@ export const fetchScheduledTradesFn = createServerFn({ method: "GET" })
   });
 
 export const fetchScheduledTradeDetailFn = createServerFn({ method: "GET" })
-  .inputValidator((instructionId: string) => instructionId)
+  .validator((instructionId: string) => instructionId)
   .handler(async ({ data: instructionId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -117,7 +117,7 @@ export const fetchScheduledTradeDetailFn = createServerFn({ method: "GET" })
   });
 
 export const pauseScheduledTradeFn = createServerFn({ method: "POST" })
-  .inputValidator((instructionId: string) => instructionId)
+  .validator((instructionId: string) => instructionId)
   .handler(async ({ data: instructionId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -134,7 +134,7 @@ export const pauseScheduledTradeFn = createServerFn({ method: "POST" })
   });
 
 export const resumeScheduledTradeFn = createServerFn({ method: "POST" })
-  .inputValidator((instructionId: string) => instructionId)
+  .validator((instructionId: string) => instructionId)
   .handler(async ({ data: instructionId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -151,7 +151,7 @@ export const resumeScheduledTradeFn = createServerFn({ method: "POST" })
   });
 
 export const cancelScheduledTradeFn = createServerFn({ method: "POST" })
-  .inputValidator((instructionId: string) => instructionId)
+  .validator((instructionId: string) => instructionId)
   .handler(async ({ data: instructionId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -168,7 +168,7 @@ export const cancelScheduledTradeFn = createServerFn({ method: "POST" })
   });
 
 export const fetchScheduledTradeOccurrencesFn = createServerFn({ method: "GET" })
-  .inputValidator((instructionId: string) => instructionId)
+  .validator((instructionId: string) => instructionId)
   .handler(async ({ data: instructionId }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {

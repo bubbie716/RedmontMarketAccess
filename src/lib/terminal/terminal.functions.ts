@@ -149,7 +149,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
 });
 
 export const fetchTerminalMarkets = createServerFn({ method: "GET" })
-  .inputValidator((query?: string) => query)
+  .validator((query?: string) => query)
   .handler(async ({ data: query }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {
@@ -181,7 +181,7 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalSecurity = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; portfolioId?: string }) => input)
+  .validator((input: { symbol: string; portfolioId?: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const symbol = data.symbol.toUpperCase();
@@ -335,7 +335,7 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
-  .inputValidator((input?: { portfolioId?: string }) => input ?? {})
+  .validator((input?: { portfolioId?: string }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
 
@@ -491,7 +491,7 @@ export const fetchTerminalWatchlist = createServerFn({ method: "GET" }).handler(
 });
 
 export const addTerminalWatchlistSymbol = createServerFn({ method: "POST" })
-  .inputValidator((symbol: string) => symbol)
+  .validator((symbol: string) => symbol)
   .handler(async ({ data: symbol }) => {
     const user = await requireTerminalUser();
     const normalized = symbol.trim().toUpperCase();
@@ -516,7 +516,7 @@ export const addTerminalWatchlistSymbol = createServerFn({ method: "POST" })
   });
 
 export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
-  .inputValidator((symbol: string) => symbol)
+  .validator((symbol: string) => symbol)
   .handler(async ({ data: symbol }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {
@@ -530,7 +530,7 @@ export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
   });
 
 export const fetchTerminalOrders = createServerFn({ method: "GET" })
-  .inputValidator((input?: { portfolioId?: string }) => input ?? {})
+  .validator((input?: { portfolioId?: string }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
 
@@ -588,7 +588,7 @@ export const fetchTerminalOrders = createServerFn({ method: "GET" })
   });
 
 export const previewTerminalOrder = createServerFn({ method: "POST" })
-  .inputValidator((input: OrderPreviewInput) => input)
+  .validator((input: OrderPreviewInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
@@ -638,7 +638,7 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
   });
 
 export const submitTerminalOrder = createServerFn({ method: "POST" })
-  .inputValidator((input: OrderPreviewInput) => input)
+  .validator((input: OrderPreviewInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
@@ -681,7 +681,7 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
   });
 
 export const cancelTerminalOrder = createServerFn({ method: "POST" })
-  .inputValidator((input: { portfolioId: string; orderId: string }) => input)
+  .validator((input: { portfolioId: string; orderId: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
 
@@ -708,7 +708,7 @@ export const cancelTerminalOrder = createServerFn({ method: "POST" })
   });
 
 export const searchTerminalSymbols = createServerFn({ method: "GET" })
-  .inputValidator((query: string) => query)
+  .validator((query: string) => query)
   .handler(async ({ data: query }) => {
     const user = await requireTerminalUser();
     const securities = await (async () => {
@@ -739,7 +739,7 @@ function mapStockSearchStatus(
 }
 
 export const fetchQuickTradeContext = createServerFn({ method: "GET" })
-  .inputValidator((input?: { symbol?: string; portfolioId?: string }) => input ?? {})
+  .validator((input?: { symbol?: string; portfolioId?: string }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const requestedSymbol = data.symbol?.trim() ? data.symbol.trim().toUpperCase() : null;
@@ -1060,7 +1060,7 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
   });
 
 export const createTerminalPortfolioFn = createServerFn({ method: "POST" })
-  .inputValidator((input: CreateTerminalPortfolioInput) => input)
+  .validator((input: CreateTerminalPortfolioInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {
@@ -1085,7 +1085,7 @@ export const createTerminalPortfolioFn = createServerFn({ method: "POST" })
   });
 
 export const renameTerminalPortfolioFn = createServerFn({ method: "POST" })
-  .inputValidator((input: { portfolioId: string; name: string }) => input)
+  .validator((input: { portfolioId: string; name: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {
@@ -1099,7 +1099,7 @@ export const renameTerminalPortfolioFn = createServerFn({ method: "POST" })
   });
 
 export const archiveTerminalPortfolioFn = createServerFn({ method: "POST" })
-  .inputValidator((portfolioId: string) => portfolioId)
+  .validator((portfolioId: string) => portfolioId)
   .handler(async ({ data: portfolioId }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {
@@ -1113,7 +1113,7 @@ export const archiveTerminalPortfolioFn = createServerFn({ method: "POST" })
   });
 
 export const selectTerminalPortfolioFn = createServerFn({ method: "POST" })
-  .inputValidator((portfolioId: string) => portfolioId)
+  .validator((portfolioId: string) => portfolioId)
   .handler(async ({ data: portfolioId }) => {
     const user = await requireTerminalUser();
     if (await isUiLab()) {

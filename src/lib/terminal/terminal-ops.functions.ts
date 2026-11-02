@@ -75,7 +75,7 @@ export const fetchTerminalPortfolios = createServerFn({ method: "GET" }).handler
 );
 
 export const fetchTerminalPortfolioDetail = createServerFn({ method: "GET" })
-  .inputValidator((portfolioId: string) => portfolioId)
+  .validator((portfolioId: string) => portfolioId)
   .handler(async ({ data: portfolioId }): Promise<TerminalOpsPortfolioDetail> => {
     await requireTerminalOperator();
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
@@ -144,7 +144,7 @@ export const fetchTerminalScheduledTrades = createServerFn({ method: "GET" }).ha
 );
 
 export const fetchTerminalOrderDetail = createServerFn({ method: "GET" })
-  .inputValidator((orderId: string) => orderId)
+  .validator((orderId: string) => orderId)
   .handler(async ({ data: orderId }): Promise<TerminalOpsOrderRow> => {
     await requireTerminalOperator();
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
@@ -366,7 +366,7 @@ export const fetchTerminalEnvironmentStatus = createServerFn({ method: "GET" }).
 
 /** Mock/UI Lab only — never reaches a live TSE endpoint. */
 export const cancelTerminalOpsOrder = createServerFn({ method: "POST" })
-  .inputValidator((orderId: string) => orderId)
+  .validator((orderId: string) => orderId)
   .handler(async ({ data: orderId }): Promise<{ ok: true }> => {
     await requireTerminalOperator();
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");

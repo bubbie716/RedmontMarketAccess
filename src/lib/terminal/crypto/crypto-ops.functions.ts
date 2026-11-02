@@ -107,7 +107,7 @@ export const fetchCryptoOpsCapabilitiesFn = createServerFn({ method: "GET" }).ha
 );
 
 export const fetchCryptoOpsDeskSummaryFn = createServerFn({ method: "GET" })
-  .inputValidator((input?: { cryptoOpsScenario?: string }) => input ?? {})
+  .validator((input?: { cryptoOpsScenario?: string }) => input ?? {})
   .handler(async ({ data }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -136,7 +136,7 @@ export const fetchCryptoOpsDeskSummaryFn = createServerFn({ method: "GET" })
   });
 
 export const fetchCryptoOpsAssetOverviewFn = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; cryptoOpsScenario?: string }) => input)
+  .validator((input: { symbol: string; cryptoOpsScenario?: string }) => input)
   .handler(async ({ data }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -174,7 +174,7 @@ export const fetchCryptoOpsAssetOverviewFn = createServerFn({ method: "GET" })
   });
 
 export const fetchCryptoOpsAssetWorkspaceFn = createServerFn({ method: "GET" })
-  .inputValidator((input: { symbol: string; cryptoOpsScenario?: string }) => input)
+  .validator((input: { symbol: string; cryptoOpsScenario?: string }) => input)
   .handler(async ({ data }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -212,7 +212,7 @@ export const fetchCryptoOpsAssetWorkspaceFn = createServerFn({ method: "GET" })
   });
 
 export const fetchCryptoActivationReadinessFn = createServerFn({ method: "GET" })
-  .inputValidator((symbol: string) => symbol)
+  .validator((symbol: string) => symbol)
   .handler(async ({ data: symbol }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -244,7 +244,7 @@ export type TransitionCryptoStatusFnInput = {
 };
 
 export const transitionCryptoAssetStatusFn = createServerFn({ method: "POST" })
-  .inputValidator((input: TransitionCryptoStatusFnInput) => input)
+  .validator((input: TransitionCryptoStatusFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto lifecycle");
@@ -273,7 +273,7 @@ export const transitionCryptoAssetStatusFn = createServerFn({ method: "POST" })
   });
 
 export const runCryptoReconciliationFn = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (input: {
       reason: string;
       confirmed: boolean;
@@ -323,7 +323,7 @@ export type SweepCryptoRevenueFnInput = {
 };
 
 export const sweepCryptoRevenueFn = createServerFn({ method: "POST" })
-  .inputValidator((input: SweepCryptoRevenueFnInput) => input)
+  .validator((input: SweepCryptoRevenueFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto revenue sweep");
@@ -350,7 +350,7 @@ export type RecordCryptoContributionFnInput = {
 };
 
 export const recordCryptoContributionFn = createServerFn({ method: "POST" })
-  .inputValidator((input: RecordCryptoContributionFnInput) => input)
+  .validator((input: RecordCryptoContributionFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto contribution");
@@ -377,7 +377,7 @@ export type UpdateCryptoFeeConfigFnInput = {
 };
 
 export const updateCryptoFeeConfigFn = createServerFn({ method: "POST" })
-  .inputValidator((input: UpdateCryptoFeeConfigFnInput) => input)
+  .validator((input: UpdateCryptoFeeConfigFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto fee configuration");
@@ -404,7 +404,7 @@ export const updateCryptoFeeConfigFn = createServerFn({ method: "POST" })
   });
 
 export const fetchCryptoConfigSurfaceFn = createServerFn({ method: "GET" })
-  .inputValidator((symbol: string) => symbol)
+  .validator((symbol: string) => symbol)
   .handler(async ({ data: symbol }) => {
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
@@ -446,7 +446,7 @@ export type ResolveCryptoReconIssueFnInput = {
 };
 
 export const resolveCryptoReconIssueFn = createServerFn({ method: "POST" })
-  .inputValidator((input: ResolveCryptoReconIssueFnInput) => input)
+  .validator((input: ResolveCryptoReconIssueFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto reconciliation issue resolve");
@@ -471,7 +471,7 @@ export type ReopenCryptoReconIssueFnInput = {
 };
 
 export const reopenCryptoReconIssueFn = createServerFn({ method: "POST" })
-  .inputValidator((input: ReopenCryptoReconIssueFnInput) => input)
+  .validator((input: ReopenCryptoReconIssueFnInput) => input)
   .handler(async ({ data }) => {
     const { assertNotUiLabMutation } = await import("@/lib/internal/ui-lab-mutation-gate");
     assertNotUiLabMutation("Terminal crypto reconciliation issue reopen");

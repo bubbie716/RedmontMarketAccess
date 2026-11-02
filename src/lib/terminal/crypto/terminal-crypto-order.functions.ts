@@ -64,7 +64,7 @@ function toClientError(error: unknown): {
 
 /** Preview and submission use the standalone Redmont Market Access session and market rules. */
 export const previewTerminalCryptoOrderFn = createServerFn({ method: "POST" })
-  .inputValidator((input: CryptoOrderPreviewInput) => input)
+  .validator((input: CryptoOrderPreviewInput) => input)
   .handler(async ({ data }) => {
     const user = await requireActor();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {
@@ -94,7 +94,7 @@ export const previewTerminalCryptoOrderFn = createServerFn({ method: "POST" })
   });
 
 export const submitTerminalCryptoOrderFn = createServerFn({ method: "POST" })
-  .inputValidator((input: CryptoOrderSubmitInput) => input)
+  .validator((input: CryptoOrderSubmitInput) => input)
   .handler(async ({ data }) => {
     const user = await requireActor();
     if (!TERMINAL_PUBLIC_CRYPTO_ENABLED) {

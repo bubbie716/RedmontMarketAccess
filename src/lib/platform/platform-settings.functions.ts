@@ -12,7 +12,7 @@ export const fetchMaintenanceModeSettings = createServerFn({ method: "GET" }).ha
 });
 
 export const setMaintenanceModeOps = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (input: { scope: MaintenanceScope; enabled: boolean; message?: string; reason: string }) => input,
   )
   .handler(async ({ data }) => {

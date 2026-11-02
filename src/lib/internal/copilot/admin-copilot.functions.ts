@@ -4,7 +4,7 @@ import { createSafeNavigationIntent as buildSafeNav } from "@/lib/internal/copil
 import { validateNavigationIntent } from "@/lib/internal/copilot/navigation-safety";
 
 export const runAdminCopilotCommandFn = createServerFn({ method: "POST" })
-  .inputValidator((input: AdminCopilotCommand) => {
+  .validator((input: AdminCopilotCommand) => {
     if (!input || typeof input !== "object") throw new Error("BAD_REQUEST");
     if (typeof input.text !== "string" || input.text.trim().length === 0) {
       throw new Error("BAD_REQUEST:command_required");
@@ -31,7 +31,7 @@ export const runAdminCopilotCommandFn = createServerFn({ method: "POST" })
 
 /** Client chooses a match → server builds a validated navigation intent. */
 export const createAdminCopilotNavigationFn = createServerFn({ method: "POST" })
-  .inputValidator(
+  .validator(
     (input: {
       href: string;
       siteKey: string;
