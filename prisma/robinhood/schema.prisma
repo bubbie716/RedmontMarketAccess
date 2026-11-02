@@ -1,0 +1,1318 @@
+// Redmont Market Access-only PostgreSQL schema for a fresh database.
+// This standalone schema intentionally excludes unrelated banking and corporate products.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("ROBINHOOD_DATABASE_URL")
+}
+
+enum UserTag {
+  ROBINHOOD_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  RESTRICTED
+  FROZEN
+  PENDING_REVIEW
+}
+
+enum LegalAcceptanceType {
+  AGREED
+  ACKNOWLEDGED
+  CONSENTED
+}
+
+enum LegalConsentScope {
+  CORE
+  TERMINAL
+  CRYPTO
+}
+
+enum LegalConsentSubjectType {
+  USER
+}
+
+enum UserNotificationChannel {
+  IN_APP
+  EMAIL
+  DISCORD
+}
+
+enum UserNotificationType {
+  TERMINAL_SCHEDULED_TRADE_CREATED
+  TERMINAL_SCHEDULED_TRADE_PAUSED
+  TERMINAL_SCHEDULED_TRADE_RESUMED
+  TERMINAL_SCHEDULED_TRADE_CANCELLED
+  TERMINAL_SCHEDULED_TRADE_ORDER_SUBMITTED
+  TERMINAL_SCHEDULED_TRADE_ATTEMPT_SKIPPED
+  TERMINAL_SCHEDULED_TRADE_ATTEMPT_FAILED
+  TERMINAL_SCHEDULED_TRADE_COMPLETED
+  TERMINAL_SCHEDULED_TRADE_ENDED
+  TERMINAL_CRYPTO_ORDER_FILLED
+  TERMINAL_CRYPTO_ORDER_REJECTED
+  TERMINAL_CRYPTO_ORDER_FAILED
+  TERMINAL_PORTFOLIO_CREATED
+}
+
+enum AuditEntityType {
+  USER
+  PLATFORM
+  TERMINAL_SCHEDULED_TRADE_INSTRUCTION
+  TERMINAL_CRYPTO_ORDER
+  TERMINAL_CRYPTO_ASSET
+  TERMINAL_CRYPTO_RECONCILIATION
+  TERMINAL_CRYPTO_REVENUE_SWEEP
+  TERMINAL_CRYPTO_CONTRIBUTION
+  TERMINAL_CRYPTO_CONFIG
+  TERMINAL_CRYPTO_RECON_ISSUE
+  LEGAL_ACCEPTANCE
+  ONBOARDING
+}
+
+enum NotificationDeliveryQueueStatus {
+  PENDING
+  RETRYING
+  SENT
+  PERMANENT_FAILURE
+}
+
+enum DiscordOutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  /// Primary path handed retry to NotificationDeliveryQueue — outbox worker must not re-send.
+  HANDED_OFF
+  FAILED
+  DEAD
+}
+
+enum TerminalInstrumentKind {
+  STOCK
+  CRYPTO
+}
+
+enum TerminalExecutionVenue {
+  TSE
+  ROBINHOOD_CRYPTO
+}
+
+enum TerminalCryptoAssetKind {
+  STABLE
+  BONDING_CURVE
+}
+
+enum TerminalCryptoAssetStatus {
+  DRAFT
+  ACTIVE
+  HALTED
+  REDEMPTION_ONLY
+  CLOSED
+}
+
+enum TerminalCryptoWalletStatus {
+  ACTIVE
+  FROZEN
+  CLOSED
+}
+
+enum TerminalCryptoMarketLedgerKind {
+  BUY_SETTLEMENT
+  SELL_SETTLEMENT
+  MINT
+  BURN
+  STABILIZATION_ACCRUAL
+  REVENUE_ACCRUAL
+  ADJUSTMENT
+  CORRECTION_REVERSAL
+  EXTERNAL_PROTECTED_CONTRIBUTION
+  EXTERNAL_STABILIZATION_CONTRIBUTION
+  REVENUE_SWEEP
+  REVENUE_TO_STABILIZATION
+}
+
+enum TerminalCryptoReconciliationRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  PARTIAL
+}
+
+enum TerminalCryptoReconciliationIssueSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum TerminalCryptoReconciliationIssueStatus {
+  OPEN
+  RESOLVED
+}
+
+enum TerminalCryptoExternalContributionKind {
+  PROTECTED_RESERVE
+  STABILIZATION_FUND
+  REVENUE_TO_STABILIZATION
+}
+
+enum TerminalCryptoMarketLedgerAccount {
+  TREASURY_INVENTORY
+  CIRCULATING_SUPPLY
+  PROTECTED_RESERVE
+  STABILIZATION_FUND
+  TERMINAL_REVENUE
+}
+
+enum TerminalCryptoWalletLedgerKind {
+  BUY_CREDIT
+  SELL_DEBIT
+  ADJUSTMENT
+  CORRECTION_REVERSAL
+}
+
+enum TerminalCryptoWalletLedgerAccount {
+  AVAILABLE
+  RESERVED
+}
+
+enum TerminalCryptoWalletLedgerUnit {
+  COIN
+  FLORIN
+}
+
+enum TerminalCryptoCandleInterval {
+  M1
+  M5
+  M15
+  H1
+  H4
+  D1
+}
+
+enum TerminalPortfolioOwnerType {
+  PERSONAL
+}
+
+enum TerminalPortfolioStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum TerminalCashCurrency {
+  FLORIN
+}
+
+enum TerminalCashLedgerEntryKind {
+  CASH_DEPOSIT
+  CASH_WITHDRAWAL
+  BUY_FILL
+  SELL_FILL
+  DIVIDEND
+  TRADING_FEE
+  ADJUSTMENT
+  REALIZED_GAIN_LOSS
+  RESERVE
+  RELEASE_RESERVE
+}
+
+enum TerminalCashLedgerEntryStatus {
+  POSTED
+  PENDING
+  VOIDED
+}
+
+enum MinecraftVerificationStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+}
+
+enum TerminalDepositInstructionStatus {
+  PENDING
+  CREDITED
+  CANCELLED
+}
+
+enum TerminalWithdrawalRequestStatus {
+  PENDING
+  PAID
+  REJECTED
+}
+
+enum TerminalTreasuryPostingSource {
+  DEPOSIT
+  MINECRAFT_VERIFICATION
+}
+
+enum TerminalScheduledTradeScheduleType {
+  ONE_TIME
+  RECURRING
+}
+
+enum TerminalScheduledTradeFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum TerminalScheduledTradeStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  ENDED
+}
+
+enum TerminalScheduledTradeOccurrenceStatus {
+  PENDING
+  PROCESSING
+  SUBMITTED
+  SKIPPED
+  FAILED
+}
+
+enum TerminalScheduledTradeSizingMode {
+  QUANTITY
+  FLORIN_AMOUNT
+}
+
+enum TerminalScheduledTradeFailureCategory {
+  NONE
+  INSUFFICIENT_BUYING_POWER
+  INSUFFICIENT_HOLDINGS
+  MARKET_UNAVAILABLE
+  TSE_UNAVAILABLE
+  CONSENT_REQUIRED
+  PORTFOLIO_ARCHIVED
+  PORTFOLIO_RESTRICTED
+  SYMBOL_UNAVAILABLE
+  VALIDATION_FAILED
+  AUTHORIZATION_FAILED
+  TRANSIENT_ERROR
+  CRYPTO_UNAVAILABLE
+  ASSET_HALTED
+  REDEMPTION_ONLY
+  PRICE_IMPACT_TOO_HIGH
+  CRYPTO_CONSENT_REQUIRED
+  WALLET_FROZEN
+  REQUOTE_REQUIRED
+  OTHER
+}
+
+enum TerminalOrderSide {
+  BUY
+  SELL
+}
+
+enum TerminalOrderType {
+  MARKET
+  LIMIT
+}
+
+enum TerminalOrderStatus {
+  OPEN
+  FILLED
+  CANCELLED
+  REJECTED
+  PARTIAL
+}
+
+enum TerminalOrderSource {
+  TERMINAL
+  INTERNAL
+  SYSTEM
+}
+
+enum TerminalPortfolioActivityKind {
+  CASH_DEPOSIT
+  CASH_WITHDRAWAL
+  BUY_FILL
+  SELL_FILL
+  DIVIDEND
+  TRADING_FEE
+  ADJUSTMENT
+  REALIZED_GAIN_LOSS
+}
+
+model User {
+  id                        String        @id @default(cuid())
+  discordId                 String        @unique
+  discordUsername           String
+  discordAvatar             String?
+  email                     String?
+  minecraftUsername         String?
+  minecraftUuid             String?       @unique
+  minecraftVerifiedAt       DateTime?
+  accountStatus             AccountStatus @default(ACTIVE)
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+  lastLoginAt               DateTime      @default(now())
+
+  tags                                       UserTagAssignment[]
+  sessions                                   Session[]
+  legalAcceptances                           LegalAcceptance[]
+  financialIdempotencyRecords                FinancialIdempotencyRecord[]
+  auditLogsActed                             AuditLog[]                           @relation("AuditActor")
+  platformSettingsUpdated                    PlatformSetting[]                    @relation("PlatformSettingUpdatedBy")
+  userNotifications                          UserNotification[]
+  terminalSettings                           UserTerminalSettings?
+  terminalPortfoliosOwned                    TerminalPortfolio[]                  @relation("TerminalPortfolioOwnerUser")
+  terminalPortfoliosCreated                  TerminalPortfolio[]                  @relation("TerminalPortfolioCreator")
+  terminalOrdersCreated                      TerminalOrder[]                      @relation("TerminalOrderCreatedBy")
+  minecraftVerificationChallenges             MinecraftVerificationChallenge[]
+  terminalDepositInstructions                 TerminalDepositInstruction[]
+  terminalWithdrawalRequests                  TerminalWithdrawalRequest[]
+  terminalTreasuryPostings                     TerminalTreasuryPosting[]
+  terminalWatchlists                         TerminalWatchlist[]
+  terminalCashLedgerEntries                  TerminalCashLedgerEntry[]            @relation("TerminalCashLedgerActor")
+  terminalScheduledTradesCreated             TerminalScheduledTradeInstruction[]  @relation("TerminalScheduledTradeCreator")
+  notificationDeliveryQueue                  NotificationDeliveryQueue[]
+
+  @@index([accountStatus])
+}
+
+model LegalAcceptance {
+  id              String                  @id @default(cuid())
+  /// Accepting actor (the user who clicked Agree). For USER subjects this matches the subject.
+  userId          String
+  subjectType     LegalConsentSubjectType
+  /// Stable subject identity: "user:<id>".
+  subjectKey      String
+  documentId      String
+  documentVersion String
+  /// SHA-256 hex of the exact document body accepted.
+  contentHash     String
+  acceptanceType  LegalAcceptanceType
+  consentScope    LegalConsentScope
+  /// Product/site key where acceptance occurred (terminal for this standalone app).
+  sourceSite      String
+  acceptedAt      DateTime                @default(now())
+  supersededAt    DateTime?
+  withdrawnAt     DateTime?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([documentId])
+  @@index([consentScope])
+  @@index([acceptedAt])
+  @@index([userId, consentScope])
+  @@index([userId, documentId])
+  @@index([subjectKey])
+  @@index([subjectType])
+  @@index([subjectKey, consentScope])
+}
+
+model UserTagAssignment {
+  userId    String
+  tag       UserTag
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tag])
+  @@index([tag])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  sessionToken String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model FinancialIdempotencyRecord {
+  id             String   @id @default(cuid())
+  userId         String
+  scope          String
+  idempotencyKey String
+  requestHash    String
+  resultJson     String
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scope, idempotencyKey])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model UserNotification {
+  id                String                  @id @default(cuid())
+  userId            String
+  type              UserNotificationType
+  channel           UserNotificationChannel @default(IN_APP)
+  title             String
+  body              String
+  linkUrl           String?
+  metadata          Json?
+  readAt            DateTime?
+  discordNotifiedAt DateTime?
+  createdAt         DateTime                @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+}
+
+model OpsJobRun {
+  id            String    @id @default(cuid())
+  jobKey        String    @unique
+  label         String
+  lastSuccessAt DateTime?
+  lastFailureAt DateTime?
+  lastStatus    String    @default("UNKNOWN")
+  lastMessage   String?
+  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime  @default(now())
+}
+
+model AuditLog {
+  id             String          @id @default(cuid())
+  actorUserId    String?
+  actorDiscordId String?
+  targetUserId   String?
+  action         String
+  entityType     AuditEntityType
+  entityId       String?
+  description    String
+  metadata       Json?
+  createdAt      DateTime        @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([actorUserId])
+  @@index([actorDiscordId])
+  @@index([targetUserId])
+  @@index([action])
+  @@index([entityType])
+  @@index([createdAt])
+}
+
+model NotificationDeliveryQueue {
+  id               String                          @id @default(cuid())
+  userId           String
+  channel          String                          @default("DISCORD_DM")
+  payload          Json
+  dedupeKey        String?                         @unique
+  attempts         Int                             @default(0)
+  maxAttempts      Int                             @default(5)
+  nextRetryAt      DateTime?
+  lastError        String?
+  status           NotificationDeliveryQueueStatus @default(PENDING)
+  sourceAction     String?
+  sourceEntityType String?
+  sourceEntityId   String?
+  createdAt        DateTime                        @default(now())
+  updatedAt        DateTime                        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([userId])
+}
+
+model DiscordOutbox {
+  id               String             @id @default(cuid())
+  eventId          String             @unique @default(cuid())
+  idempotencyKey   String             @unique
+  product          String
+  eventType        String
+  targetBot        String             @default("terminal")
+  channelClass     String
+  severity         String?
+  correlationId    String?
+  actorJson        Json?
+  subjectJson      Json?
+  displayPayload   Json
+  internalRef      Json?
+  deliveryPolicy   String             @default("queued")
+  status           DiscordOutboxStatus @default(PENDING)
+  attempts         Int                @default(0)
+  maxAttempts      Int                @default(5)
+  nextAttemptAt    DateTime?
+  lastError        String?
+  deliveredAt      DateTime?
+  discordMessageId String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([targetBot, status])
+  @@index([product, eventType])
+  @@index([correlationId])
+}
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation("PlatformSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+}
+
+model TerminalPortfolio {
+  id              String                     @id @default(cuid())
+  name            String
+  ownerType       TerminalPortfolioOwnerType
+  ownerUserId     String?
+  createdByUserId String
+  status          TerminalPortfolioStatus    @default(ACTIVE)
+  isDefault       Boolean                    @default(false)
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  ownerUser     User?                  @relation("TerminalPortfolioOwnerUser", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  createdByUser User                   @relation("TerminalPortfolioCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  selectedBy    UserTerminalSettings[]
+
+  cashAccount      TerminalPortfolioCashAccount?
+  cashLedger       TerminalCashLedgerEntry[]
+  positions        TerminalPosition[]
+  orders           TerminalOrder[]
+  activity         TerminalPortfolioActivity[]
+  scheduledTrades  TerminalScheduledTradeInstruction[]
+  verificationChallenges MinecraftVerificationChallenge[]
+  depositInstructions TerminalDepositInstruction[]
+  withdrawalRequests TerminalWithdrawalRequest[]
+  treasuryPostings TerminalTreasuryPosting[]
+  /// Custodial fictional-crypto ledger wallet (lazy; one per portfolio). Not a blockchain wallet.
+  cryptoWallet     TerminalCryptoWallet?
+
+  @@index([ownerUserId, status])
+  @@index([createdByUserId])
+  @@index([isDefault])
+}
+
+model MinecraftVerificationChallenge {
+  id                  String                       @id @default(cuid())
+  userId              String
+  portfolioId         String
+  minecraftUsername   String
+  minecraftUuid       String
+  amountCents         Int
+  activeAmountCents   Int?                         @unique
+  status              MinecraftVerificationStatus @default(PENDING)
+  expiresAt           DateTime
+  verifiedAt          DateTime?
+  treasuryPostingId   BigInt?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([minecraftUuid, amountCents, status, expiresAt])
+}
+
+model TerminalDepositInstruction {
+  id          String                           @id @default(cuid())
+  userId      String
+  activeUserId String?                          @unique
+  portfolioId String
+  amount      Decimal                          @db.Decimal(18, 2)
+  amountCents Int
+  status      TerminalDepositInstructionStatus @default(PENDING)
+  createdAt   DateTime                         @default(now())
+  creditedAt  DateTime?
+  updatedAt   DateTime                         @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([portfolioId, status])
+}
+
+model TerminalWithdrawalRequest {
+  id                  String                         @id @default(cuid())
+  userId              String
+  portfolioId         String
+  amount              Decimal                        @db.Decimal(18, 2)
+  minecraftUsername   String
+  status              TerminalWithdrawalRequestStatus @default(PENDING)
+  createdAt           DateTime                       @default(now())
+  completedAt         DateTime?
+  updatedAt           DateTime                       @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([portfolioId, status])
+}
+
+model TerminalTreasuryPosting {
+  id                String                        @id @default(cuid())
+  treasuryAccountId BigInt
+  postingId         BigInt
+  transactionId     BigInt
+  userId            String
+  portfolioId       String
+  amount            Decimal                       @db.Decimal(18, 2)
+  initiatorUuid     String
+  sourceType        TerminalTreasuryPostingSource
+  sourceId          String
+  settledAt         DateTime
+  createdAt         DateTime                      @default(now())
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([treasuryAccountId, postingId])
+  @@unique([sourceType, sourceId])
+  @@index([userId, settledAt])
+  @@index([portfolioId, settledAt])
+}
+
+model TerminalTreasuryPollingCursor {
+  treasuryAccountId BigInt   @id
+  cursor            BigInt   @default(0)
+  updatedAt         DateTime @updatedAt
+}
+
+model UserTerminalSettings {
+  id                      String   @id @default(cuid())
+  userId                  String   @unique
+  lastSelectedPortfolioId String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user                  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastSelectedPortfolio TerminalPortfolio? @relation(fields: [lastSelectedPortfolioId], references: [id], onDelete: SetNull)
+
+  @@index([lastSelectedPortfolioId])
+}
+
+model TerminalPortfolioCashAccount {
+  id            String               @id @default(cuid())
+  portfolioId   String               @unique
+  availableCash Decimal              @default(0) @db.Decimal(18, 2)
+  reservedCash  Decimal              @default(0) @db.Decimal(18, 2)
+  currency      TerminalCashCurrency @default(FLORIN)
+  version       Int                  @default(0)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  portfolio TerminalPortfolio         @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  ledger    TerminalCashLedgerEntry[]
+}
+
+model TerminalCashLedgerEntry {
+  id                 String                        @id @default(cuid())
+  portfolioId        String
+  cashAccountId      String
+  amount             Decimal                       @db.Decimal(18, 2)
+  availableCashAfter Decimal                       @db.Decimal(18, 2)
+  reservedCashAfter  Decimal                       @db.Decimal(18, 2)
+  kind               TerminalCashLedgerEntryKind
+  status             TerminalCashLedgerEntryStatus @default(POSTED)
+  description        String
+  externalReference  String?
+  idempotencyKey     String?
+  relatedOrderId     String?
+  actorUserId        String?
+  source             String                        @default("system")
+  createdAt          DateTime                      @default(now())
+
+  portfolio               TerminalPortfolio            @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  cashAccount             TerminalPortfolioCashAccount @relation(fields: [cashAccountId], references: [id], onDelete: Cascade)
+  relatedOrder            TerminalOrder?               @relation(fields: [relatedOrderId], references: [id], onDelete: SetNull)
+  actorUser               User?                        @relation("TerminalCashLedgerActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([portfolioId, idempotencyKey])
+  @@index([portfolioId, createdAt])
+  @@index([cashAccountId, createdAt])
+  @@index([relatedOrderId])
+  @@index([externalReference])
+  @@index([kind, createdAt])
+}
+
+model TerminalPosition {
+  id               String   @id @default(cuid())
+  portfolioId      String
+  symbol           String
+  quantity         Decimal  @default(0) @db.Decimal(28, 8)
+  averageCost      Decimal  @default(0) @db.Decimal(18, 6)
+  realizedGainLoss Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioId, symbol])
+  @@index([symbol])
+  @@index([portfolioId, updatedAt])
+}
+
+model TerminalOrder {
+  id                 String                 @id @default(cuid())
+  portfolioId        String
+  symbol             String
+  instrumentKind     TerminalInstrumentKind @default(STOCK)
+  executionVenue     TerminalExecutionVenue @default(TSE)
+  side               TerminalOrderSide
+  orderType          TerminalOrderType
+  status             TerminalOrderStatus
+  quantity           Decimal                @db.Decimal(28, 8)
+  filledQuantity     Decimal                @default(0) @db.Decimal(28, 8)
+  /// Shared price precision raised for crypto marginal prices; stock values remain valid.
+  limitPrice         Decimal?               @db.Decimal(28, 12)
+  averageFillPrice   Decimal?               @db.Decimal(28, 12)
+  estimatedValue     Decimal?               @db.Decimal(18, 2)
+  externalTseOrderId String?
+  clientKey          String?
+  rejectReason       String?
+  createdByUserId    String
+  source             TerminalOrderSource    @default(TERMINAL)
+  submittedAt        DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  completedAt        DateTime?
+
+  portfolio                       TerminalPortfolio                   @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  createdBy                       User                                @relation("TerminalOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  fills                           TerminalOrderFill[]
+  activity                        TerminalPortfolioActivity[]
+  cashLedger                      TerminalCashLedgerEntry[]
+  cryptoSettlement                TerminalCryptoOrderSettlement?
+  scheduledTradeOccurrences       TerminalScheduledTradeOccurrence[]  @relation("ScheduledTradeOccurrenceOrder")
+  lastSubmittedForScheduledTrades TerminalScheduledTradeInstruction[] @relation("ScheduledTradeLastSubmittedOrder")
+
+  @@unique([portfolioId, clientKey])
+  @@index([portfolioId, status, submittedAt])
+  @@index([symbol, submittedAt])
+  @@index([instrumentKind, executionVenue, submittedAt])
+  @@index([externalTseOrderId])
+  @@index([createdByUserId, submittedAt])
+  @@index([status, updatedAt])
+}
+
+model TerminalOrderFill {
+  id             String   @id @default(cuid())
+  orderId        String
+  quantity       Decimal  @db.Decimal(28, 8)
+  price          Decimal  @db.Decimal(28, 12)
+  fee            Decimal  @default(0) @db.Decimal(18, 2)
+  externalFillId String?
+  idempotencyKey String?
+  executedAt     DateTime
+  createdAt      DateTime @default(now())
+
+  order TerminalOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, idempotencyKey])
+  @@unique([externalFillId])
+  @@index([orderId, executedAt])
+}
+
+model TerminalPortfolioActivity {
+  id          String                        @id @default(cuid())
+  portfolioId String
+  kind        TerminalPortfolioActivityKind
+  occurredAt  DateTime
+  amount      Decimal                       @db.Decimal(18, 2)
+  symbol      String?
+  quantity    Decimal?                      @db.Decimal(28, 8)
+  price       Decimal?                      @db.Decimal(28, 12)
+  orderId     String?
+  description String
+  cashAfter   Decimal?                      @db.Decimal(18, 2)
+  createdAt   DateTime                      @default(now())
+
+  portfolio               TerminalPortfolio        @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  order                   TerminalOrder?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([portfolioId, occurredAt])
+  @@index([orderId])
+  @@index([kind, occurredAt])
+  @@index([symbol, occurredAt])
+}
+
+model TerminalScheduledTradeInstruction {
+  id                    String                                  @id @default(cuid())
+  portfolioId           String
+  createdByUserId       String
+  symbol                String
+  instrumentKind        TerminalInstrumentKind                  @default(STOCK)
+  executionVenue        TerminalExecutionVenue                  @default(TSE)
+  side                  TerminalOrderSide
+  orderType             TerminalOrderType                       @default(MARKET)
+  sizingMode            TerminalScheduledTradeSizingMode        @default(QUANTITY)
+  quantity              Decimal                                 @db.Decimal(28, 8)
+  florinAmount          Decimal?                                @db.Decimal(18, 2)
+  maxPriceImpactPercent Decimal                                 @default(10) @db.Decimal(8, 4)
+  scheduleType          TerminalScheduledTradeScheduleType
+  frequency             TerminalScheduledTradeFrequency?
+  startAt               DateTime
+  nextRunAt             DateTime?
+  endAt                 DateTime?
+  timeZonePolicy        String                                  @default("UTC")
+  status                TerminalScheduledTradeStatus            @default(ACTIVE)
+  version               Int                                     @default(0)
+  consecutiveFailures   Int                                     @default(0)
+  lastAttemptAt         DateTime?
+  lastAttemptStatus     TerminalScheduledTradeOccurrenceStatus?
+  lastFailureCategory   TerminalScheduledTradeFailureCategory   @default(NONE)
+  lastFailureSummary    String?
+  lastSubmittedOrderId  String?
+  createdAt             DateTime                                @default(now())
+  updatedAt             DateTime                                @updatedAt
+  pausedAt              DateTime?
+  resumedAt             DateTime?
+  cancelledAt           DateTime?
+  completedAt           DateTime?
+  endedAt               DateTime?
+
+  portfolio          TerminalPortfolio                  @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  createdBy          User                               @relation("TerminalScheduledTradeCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  lastSubmittedOrder TerminalOrder?                     @relation("ScheduledTradeLastSubmittedOrder", fields: [lastSubmittedOrderId], references: [id], onDelete: SetNull)
+  occurrences        TerminalScheduledTradeOccurrence[]
+
+  @@index([status, nextRunAt])
+  @@index([portfolioId])
+  @@index([createdByUserId])
+  @@index([symbol])
+  @@index([instrumentKind, executionVenue])
+}
+
+model TerminalScheduledTradeOccurrence {
+  id                     String                                 @id @default(cuid())
+  instructionId          String
+  scheduledRunAt         DateTime
+  idempotencyKey         String                                 @unique
+  status                 TerminalScheduledTradeOccurrenceStatus @default(PENDING)
+  attemptCount           Int                                    @default(0)
+  terminalOrderId        String?
+  externalTseOrderId     String?
+  failureCategory        TerminalScheduledTradeFailureCategory?
+  customerFailureSummary String?
+  technicalDetails       String?
+  startedAt              DateTime?
+  completedAt            DateTime?
+  nextRetryAt            DateTime?
+  createdAt              DateTime                               @default(now())
+  updatedAt              DateTime                               @updatedAt
+
+  instruction   TerminalScheduledTradeInstruction @relation(fields: [instructionId], references: [id], onDelete: Cascade)
+  terminalOrder TerminalOrder?                    @relation("ScheduledTradeOccurrenceOrder", fields: [terminalOrderId], references: [id], onDelete: SetNull)
+
+  @@unique([instructionId, scheduledRunAt])
+  @@index([status])
+  @@index([nextRetryAt])
+  @@index([instructionId, status])
+}
+
+model TerminalWatchlist {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String   @default("Watchlist")
+  isDefault Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items TerminalWatchlistItem[]
+
+  @@unique([userId, name])
+  @@index([userId, isDefault])
+}
+
+model TerminalWatchlistItem {
+  id          String   @id @default(cuid())
+  watchlistId String
+  symbol      String
+  createdAt   DateTime @default(now())
+
+  watchlist TerminalWatchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, symbol])
+  @@index([symbol])
+}
+
+model TerminalCryptoAsset {
+  id                  String                    @id @default(cuid())
+  symbol              String                    @unique
+  displayName         String
+  kind                TerminalCryptoAssetKind
+  status              TerminalCryptoAssetStatus @default(DRAFT)
+  /// Optimistic concurrency for lifecycle transitions (Phase 4).
+  version             Int                       @default(0)
+  /// Null for variable-supply stables (NPFC).
+  maxSupply           Decimal?                  @db.Decimal(28, 8)
+  /// Peg (stable) or launch starting marginal price (bonding curve), in dollars.
+  pegOrStartingPrice  Decimal                   @db.Decimal(28, 12)
+  /// Linear bonding-curve rate k where P(q)=P0+kq. Null for stables.
+  curveRate           Decimal?                  @db.Decimal(36, 18)
+  quantityPrecision   Int                       @default(8)
+  displayPrecision    Int                       @default(8)
+  /// Total trading/conversion fee in basis points of gross value.
+  totalFeeBps         Int
+  /// Portion of gross value allocated to Redmont Market Access revenue (bps).
+  revenueFeeBps       Int
+  /// Portion of gross value allocated to the asset stabilization fund (bps).
+  stabilizationFeeBps Int
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  marketState           TerminalCryptoMarketState?
+  walletBalances        TerminalCryptoWalletBalance[]
+  settlements           TerminalCryptoOrderSettlement[]
+  marketLedger          TerminalCryptoMarketLedgerEntry[]
+  priceCandles          TerminalCryptoPriceCandle[]
+  statusChanges         TerminalCryptoAssetStatusChange[]
+  configChanges         TerminalCryptoAssetConfigChange[]
+  revenueSweeps         TerminalCryptoRevenueSweep[]
+  externalContributions TerminalCryptoExternalContribution[]
+  reconciliationIssues  TerminalCryptoReconciliationIssue[]
+
+  @@index([status])
+  @@index([kind, status])
+}
+
+model TerminalCryptoWallet {
+  id             String                     @id @default(cuid())
+  portfolioId    String                     @unique
+  publicWalletId String                     @unique
+  status         TerminalCryptoWalletStatus @default(ACTIVE)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+
+  portfolio   TerminalPortfolio                 @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  balances    TerminalCryptoWalletBalance[]
+  settlements TerminalCryptoOrderSettlement[]
+  ledger      TerminalCryptoWalletLedgerEntry[]
+
+  @@index([status])
+  @@index([publicWalletId])
+}
+
+model TerminalCryptoWalletBalance {
+  id                String   @id @default(cuid())
+  walletId          String
+  assetId           String
+  availableQuantity Decimal  @default(0) @db.Decimal(28, 8)
+  reservedQuantity  Decimal  @default(0) @db.Decimal(28, 8)
+  averageCost       Decimal  @default(0) @db.Decimal(28, 12)
+  /// Cumulative realized dollar gain/loss from sells/redemptions (net of fees).
+  realizedGainLoss  Decimal  @default(0) @db.Decimal(28, 12)
+  version           Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  wallet TerminalCryptoWallet              @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  asset  TerminalCryptoAsset               @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  ledger TerminalCryptoWalletLedgerEntry[]
+
+  @@unique([walletId, assetId])
+  @@index([assetId])
+  @@index([walletId, updatedAt])
+}
+
+model TerminalCryptoMarketState {
+  id                   String   @id @default(cuid())
+  assetId              String   @unique
+  treasuryInventory    Decimal  @default(0) @db.Decimal(28, 8)
+  circulatingSupply    Decimal  @default(0) @db.Decimal(28, 8)
+  /// Protected curve liability reserve (bonding) or 100% dollar backing (stable).
+  protectedReserve     Decimal  @default(0) @db.Decimal(28, 12)
+  stabilizationFund    Decimal  @default(0) @db.Decimal(28, 12)
+/// Accrued Redmont Market Access trading/conversion revenue for this asset (dollars).
+  accruedRevenue       Decimal  @default(0) @db.Decimal(28, 12)
+  /// Cached current marginal price P(q). Authoritative for display; always recomputable.
+  currentMarginalPrice Decimal  @db.Decimal(28, 12)
+  version              Int      @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
+}
+
+model TerminalCryptoOrderSettlement {
+  id                      String   @id @default(cuid())
+  orderId                 String   @unique
+  assetId                 String
+  walletId                String
+  priceBefore             Decimal  @db.Decimal(28, 12)
+  priceAfter              Decimal  @db.Decimal(28, 12)
+  averageExecutionPrice   Decimal  @db.Decimal(28, 12)
+  grossValue              Decimal  @db.Decimal(28, 12)
+  totalFee                Decimal  @db.Decimal(28, 12)
+  revenueAllocation       Decimal  @db.Decimal(28, 12)
+  stabilizationAllocation Decimal  @db.Decimal(28, 12)
+  /// Net dollars contributed to (+) or redeemed from (−) protected reserve.
+  netReserveDelta         Decimal  @db.Decimal(28, 12)
+  executedQuantity        Decimal  @db.Decimal(28, 8)
+  treasuryInventoryBefore Decimal  @db.Decimal(28, 8)
+  treasuryInventoryAfter  Decimal  @db.Decimal(28, 8)
+  circulatingSupplyBefore Decimal  @db.Decimal(28, 8)
+  circulatingSupplyAfter  Decimal  @db.Decimal(28, 8)
+  protectedReserveBefore  Decimal  @db.Decimal(28, 12)
+  protectedReserveAfter   Decimal  @db.Decimal(28, 12)
+  roundingDust            Decimal  @default(0) @db.Decimal(28, 12)
+  /// Net Terminal cash delta for the customer (negative = debit, positive = credit).
+  customerCashDelta       Decimal  @db.Decimal(28, 12)
+  realizedGainLoss        Decimal? @db.Decimal(28, 12)
+  marketStateVersion      Int
+  requestHash             String
+  quoteFingerprint        String?
+  idempotencyKey          String?
+  externalReference       String?
+  executedAt              DateTime
+  createdAt               DateTime @default(now())
+
+  order        TerminalOrder                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  asset        TerminalCryptoAsset               @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  wallet       TerminalCryptoWallet              @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  marketLedger TerminalCryptoMarketLedgerEntry[]
+  walletLedger TerminalCryptoWalletLedgerEntry[]
+
+  @@unique([walletId, idempotencyKey])
+  @@index([assetId, executedAt])
+  @@index([walletId, executedAt])
+  @@index([executedAt])
+  @@index([externalReference])
+  @@index([requestHash])
+}
+
+model TerminalCryptoMarketLedgerEntry {
+  id                String                            @id @default(cuid())
+  assetId           String
+  settlementId      String?
+  kind              TerminalCryptoMarketLedgerKind
+  account           TerminalCryptoMarketLedgerAccount
+  delta             Decimal                           @db.Decimal(28, 12)
+  balanceAfter      Decimal                           @db.Decimal(28, 12)
+  /// Stable unique key, e.g. settlement:{id}:PROTECTED_RESERVE:1 — never insertion-order JSON.
+  entryKey          String                            @unique
+  externalReference String?
+  actorUserId       String?
+  source            String                            @default("system")
+  createdAt         DateTime                          @default(now())
+
+  asset      TerminalCryptoAsset            @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  settlement TerminalCryptoOrderSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, createdAt])
+  @@index([settlementId])
+  @@index([account, createdAt])
+  @@index([kind, createdAt])
+  @@index([externalReference])
+}
+
+model TerminalCryptoWalletLedgerEntry {
+  id           String                            @id @default(cuid())
+  walletId     String
+  balanceId    String?
+  assetId      String
+  settlementId String?
+  kind         TerminalCryptoWalletLedgerKind
+  account      TerminalCryptoWalletLedgerAccount
+  unit         TerminalCryptoWalletLedgerUnit    @default(COIN)
+  delta        Decimal                           @db.Decimal(28, 12)
+  balanceAfter Decimal                           @db.Decimal(28, 12)
+  entryKey     String                            @unique
+  actorUserId  String?
+  source       String                            @default("system")
+  createdAt    DateTime                          @default(now())
+
+  wallet     TerminalCryptoWallet           @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  balance    TerminalCryptoWalletBalance?   @relation(fields: [balanceId], references: [id], onDelete: SetNull)
+  settlement TerminalCryptoOrderSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+
+  @@index([walletId, createdAt])
+  @@index([assetId, createdAt])
+  @@index([settlementId])
+  @@index([balanceId, createdAt])
+}
+
+model TerminalCryptoPriceCandle {
+  id             String                       @id @default(cuid())
+  assetId        String
+  interval       TerminalCryptoCandleInterval
+  intervalStart  DateTime
+  open           Decimal                      @db.Decimal(28, 12)
+  high           Decimal                      @db.Decimal(28, 12)
+  low            Decimal                      @db.Decimal(28, 12)
+  close          Decimal                      @db.Decimal(28, 12)
+  tradedQuantity Decimal                      @default(0) @db.Decimal(28, 8)
+  florinVolume   Decimal                      @default(0) @db.Decimal(28, 12)
+  tradeCount     Int                          @default(0)
+  createdAt      DateTime                     @default(now())
+  updatedAt      DateTime                     @updatedAt
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, interval, intervalStart])
+  @@index([assetId, interval, intervalStart])
+  @@index([intervalStart])
+}
+
+model TerminalCryptoAssetStatusChange {
+  id              String                    @id @default(cuid())
+  assetId         String
+  fromStatus      TerminalCryptoAssetStatus
+  toStatus        TerminalCryptoAssetStatus
+  reason          String
+  actorUserId     String
+  idempotencyKey  String
+  expectedVersion Int
+  createdAt       DateTime                  @default(now())
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, idempotencyKey])
+  @@index([assetId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([toStatus, createdAt])
+}
+
+model TerminalCryptoReconciliationRun {
+  id              String                                @id @default(cuid())
+  status          TerminalCryptoReconciliationRunStatus @default(RUNNING)
+  startedAt       DateTime                              @default(now())
+  completedAt     DateTime?
+  checksPerformed Int                                   @default(0)
+  criticalCount   Int                                   @default(0)
+  warningCount    Int                                   @default(0)
+  infoCount       Int                                   @default(0)
+  summary         String                                @default("")
+  actorUserId     String?
+  source          String                                @default("system")
+  createdAt       DateTime                              @default(now())
+
+  issues TerminalCryptoReconciliationIssue[]
+
+  @@index([status, startedAt])
+  @@index([startedAt])
+  @@index([actorUserId, startedAt])
+}
+
+model TerminalCryptoReconciliationIssue {
+  id               String                                    @id @default(cuid())
+  runId            String
+  assetId          String?
+  portfolioId      String?
+  orderId          String?
+  settlementId     String?
+  walletId         String?
+  checkKey         String
+  severity         TerminalCryptoReconciliationIssueSeverity
+  summary          String
+  technicalDetails String?
+  status           TerminalCryptoReconciliationIssueStatus   @default(OPEN)
+  fingerprint      String
+  /// First observation of this open fingerprint (immutable after create).
+  /// Recurring detections refresh lastSeenAt without opening a duplicate.
+  lastSeenAt       DateTime                                  @default(now())
+  resolvedAt       DateTime?
+  resolvedByRunId  String?
+  /// Operator who manually resolved or reopened (null when auto-resolved by recon).
+  resolvedByUserId String?
+  resolutionNote   String?
+  /// auto_reconcile | operator
+  resolutionSource String?
+  createdAt        DateTime                                  @default(now())
+  updatedAt        DateTime                                  @updatedAt
+
+  run   TerminalCryptoReconciliationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  asset TerminalCryptoAsset?            @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([runId, severity])
+  @@index([assetId, status])
+  @@index([status, severity, createdAt])
+  @@index([fingerprint])
+  @@index([checkKey, status])
+  @@index([lastSeenAt])
+}
+
+model TerminalCryptoAssetConfigChange {
+  id                          String    @id @default(cuid())
+  assetId                     String
+  /// Monotonic per-asset config version (1, 2, …).
+  configVersion               Int
+  previousTotalFeeBps         Int
+  previousRevenueFeeBps       Int
+  previousStabilizationFeeBps Int
+  previousCurveRate           Decimal?  @db.Decimal(36, 18)
+  previousPegOrStartingPrice  Decimal   @db.Decimal(28, 12)
+  nextTotalFeeBps             Int
+  nextRevenueFeeBps           Int
+  nextStabilizationFeeBps     Int
+  nextCurveRate               Decimal?  @db.Decimal(36, 18)
+  nextPegOrStartingPrice      Decimal   @db.Decimal(28, 12)
+  /// Human summary of what changed (fees only today; curve/peg reserved for migrations).
+  changeSummary               String
+  reason                      String
+  actorUserId                 String
+  idempotencyKey              String
+  expectedAssetVersion        Int
+  /// When this config became authoritative for new orders (usually createdAt).
+  effectiveAt                 DateTime  @default(now())
+  createdAt                   DateTime  @default(now())
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, idempotencyKey])
+  @@unique([assetId, configVersion])
+  @@index([assetId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([effectiveAt])
+}
+
+model TerminalCryptoRevenueSweep {
+  id                     String   @id @default(cuid())
+  assetId                String
+  amount                 Decimal  @db.Decimal(28, 12)
+  destinationPortfolioId String
+  cashLedgerEntryId      String?
+  marketLedgerEntryKey   String?
+  reason                 String
+  actorUserId            String
+  idempotencyKey         String   @unique
+  accruedRevenueBefore   Decimal  @db.Decimal(28, 12)
+  accruedRevenueAfter    Decimal  @db.Decimal(28, 12)
+  createdAt              DateTime @default(now())
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([assetId, createdAt])
+  @@index([destinationPortfolioId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model TerminalCryptoExternalContribution {
+  id                String                                 @id @default(cuid())
+  assetId           String
+  kind              TerminalCryptoExternalContributionKind
+  amount            Decimal                                @db.Decimal(28, 12)
+  externalReference String?
+  reason            String
+  actorUserId       String
+  idempotencyKey    String                                 @unique
+  createdAt         DateTime                               @default(now())
+
+  asset TerminalCryptoAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([assetId, createdAt])
+  @@index([kind, createdAt])
+  @@index([actorUserId, createdAt])
+}

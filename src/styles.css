@@ -1,0 +1,1462 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+/* Use the same pill silhouette for interactive controls throughout the app. */
+:where(
+  button,
+  [role="button"],
+  [role="tab"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  a[role="button"],
+  a[class*="rounded"][class*="px-"]:not([class~="block"][class*="border"][class*="bg-"]),
+  a[class*="rounded"][class*="border"]:not([class~="block"][class*="border"][class*="bg-"]),
+  a[class*="bg-"][class*="px-"]:not([class~="block"][class*="border"][class*="bg-"])
+) {
+  border-radius: 9999px;
+}
+
+/* Dropdowns keep compact corners so their options don't read as separate pills. */
+:where(
+  [role="menu"] button,
+  [role="menu"] [role^="menuitem"],
+  [role="menu"] a,
+  [role="listbox"] button,
+  [role="listbox"] [role="option"],
+  [role="listbox"] a,
+  [role="option"],
+  [data-menu-surface] button,
+  [data-menu-surface] a,
+  button[aria-haspopup="menu"],
+  button[aria-haspopup="listbox"],
+  button[role="combobox"],
+  [role="button"][aria-haspopup="menu"],
+  [role="button"][aria-haspopup="listbox"],
+  summary
+) {
+  border-radius: var(--radius-md);
+}
+
+input[type="file"]::file-selector-button {
+  border-radius: 9999px;
+}
+
+.trade-mode-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms ease-out,
+    margin-top 200ms ease-out,
+    opacity 150ms ease-out;
+}
+
+.trade-mode-reveal[data-open="true"] {
+  grid-template-rows: 1fr;
+  margin-top: 0.75rem;
+  opacity: 1;
+}
+
+.trade-mode-reveal > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes route-content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.route-content-enter {
+  animation: route-content-enter 180ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+@keyframes surface-content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.surface-content-enter,
+.details-content-enter {
+  animation: surface-content-enter 160ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trade-mode-reveal,
+  .route-content-enter,
+  .surface-content-enter,
+  .details-content-enter {
+    transition: none;
+    animation: none;
+  }
+}
+
+.brand-mark-icon {
+  color: oklch(0 0 0);
+}
+
+.dark .brand-mark-icon {
+  color: oklch(1 0 0);
+}
+
+:root {
+  --ui-lab-banner-height: 0px;
+  /* Bank mobile bottom nav: h-16 content row + safe-area padding on the nav itself. */
+  --bank-mobile-nav-height: 4rem;
+  --bank-mobile-nav-offset: calc(
+    var(--bank-mobile-nav-height) + env(safe-area-inset-bottom, 0px)
+  );
+  /*
+   * Available height for Bank action bottom sheets above nav + UI Lab banner.
+   * Prefer dynamic viewport (keyboard/browser chrome); fall back to small viewport.
+   */
+  --bank-mobile-sheet-max-height: min(
+    calc(100dvh - var(--bank-mobile-nav-offset) - var(--ui-lab-banner-height, 0px)),
+    calc(100svh - var(--bank-mobile-nav-offset) - var(--ui-lab-banner-height, 0px))
+  );
+  /* Internal console usable height (UI Lab banner subtracted when present). */
+  --internal-shell-available-height: calc(100dvh - var(--ui-lab-banner-height, 0px));
+  --internal-sheet-available-height: calc(100dvh - var(--ui-lab-banner-height, 0px));
+}
+
+/*
+ * Design system definition.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.5rem;
+
+  /* Redmont Market Access palette — LIGHT (default). Editorial ivory, navy ink, muted gold. */
+  --background: oklch(0.972 0.012 85); /* #F7F3EA warm ivory */
+  --foreground: oklch(0 0 0);
+  --surface-1: oklch(1 0 0); /* #FFFFFF */
+  --surface-2: oklch(0.955 0.012 85); /* #F1EEE7 muted surface */
+  --card: var(--surface-1);
+  --card-foreground: var(--foreground);
+  /* Solid elevated panel — never match page ivory so overlays stay readable */
+  --popover: var(--surface-1);
+  --popover-foreground: var(--foreground);
+
+  /* Menu / dropdown semantics — cool neutral gray, not gold/beige accent */
+  --menu-surface: var(--surface-1);
+  --menu-item-hover: oklch(0.94 0.006 250);
+  --menu-item-selected: oklch(0.91 0.008 250);
+  --menu-item-destructive-hover: oklch(0.95 0.025 27);
+  --menu-item-focus-ring: var(--ring);
+
+  /* Deep navy primary, paired with the Redmont Market Access wordmark. */
+  --primary: oklch(0.24 0.05 260);
+  --primary-foreground: oklch(0.98 0 0);
+  --primary-glow: oklch(0.38 0.08 264);
+
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+
+  --muted: oklch(0.94 0.01 85);
+  --muted-foreground: oklch(0 0 0 / 58%);
+
+  /* Muted gold secondary accent */
+  --accent: oklch(0.72 0.1 78); /* #C9A45C */
+  --accent-foreground: oklch(0.18 0.012 250);
+  --gold: oklch(0.72 0.1 78);
+  --gold-soft: oklch(0.82 0.08 80);
+
+  --destructive: oklch(0.52 0.14 28);
+  --destructive-foreground: oklch(0.98 0 0);
+  --success: oklch(0.5 0.13 162); /* #047857 */
+  --danger: oklch(0.52 0.14 28);
+
+  --border: oklch(0.18 0.022 256 / 10%); /* #DDD6C8-ish on ivory */
+  --border-strong: oklch(0.18 0.022 256 / 18%);
+  --input: oklch(0.18 0.022 256 / 12%);
+  --ring: oklch(0.38 0.08 264);
+
+  --chart-1: oklch(0.5 0.13 162);
+  --chart-2: oklch(0.72 0.1 78);
+  --chart-3: oklch(0.38 0.08 264);
+  --chart-4: oklch(0.52 0.14 28);
+  --chart-5: oklch(0.48 0.022 250);
+
+  --sidebar: var(--surface-1);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: oklch(0.98 0 0);
+  --sidebar-accent: var(--surface-2);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  --gradient-hero: radial-gradient(
+    ellipse 80% 60% at 50% 0%,
+    oklch(0.72 0.1 78 / 0.18),
+    transparent 70%
+  );
+  --gradient-gold: linear-gradient(135deg, oklch(0.72 0.1 78), oklch(0.82 0.08 80));
+  --gradient-surface: linear-gradient(180deg, oklch(1 0 0), oklch(0.972 0.012 85));
+  --shadow-elegant:
+    0 1px 0 0 oklch(0.18 0.022 256 / 0.03), 0 12px 32px -16px oklch(0.18 0.022 256 / 0.12);
+  --shadow-glow: 0 0 40px -10px oklch(0.72 0.1 78 / 0.35);
+  --shadow-card:
+    0 1px 0 0 oklch(1 0 0 / 0.6) inset, 0 1px 2px 0 oklch(0.18 0.022 256 / 0.04),
+    0 8px 24px -12px oklch(0.18 0.022 256 / 0.1);
+  --shadow-elevated:
+    0 1px 0 0 oklch(1 0 0 / 0.7) inset, 0 2px 4px 0 oklch(0.18 0.022 256 / 0.05),
+    0 20px 48px -20px oklch(0.18 0.022 256 / 0.18);
+
+  --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-display);
+  --font-mono: var(--font-display);
+}
+
+.dark {
+  --background: oklch(0.13 0.012 250);
+  --foreground: oklch(1 0 0);
+  --surface-1: oklch(0.17 0.014 252);
+  --surface-2: oklch(0.22 0.018 256);
+  --card: var(--surface-1);
+  --card-foreground: oklch(1 0 0);
+  --popover: var(--surface-1);
+  --popover-foreground: oklch(1 0 0);
+
+  --menu-surface: var(--surface-1);
+  --menu-item-hover: oklch(0.24 0.014 252);
+  --menu-item-selected: oklch(0.27 0.016 252);
+  --menu-item-destructive-hover: oklch(0.28 0.04 27);
+  --menu-item-focus-ring: var(--ring);
+
+  --primary: oklch(0.32 0.072 264);
+  --primary-foreground: oklch(0.98 0 0);
+  --primary-glow: oklch(0.42 0.09 264);
+
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+
+  --muted: oklch(0.22 0.012 250);
+  --muted-foreground: oklch(1 0 0 / 64%);
+
+  --accent: oklch(0.78 0.11 85);
+  --accent-foreground: oklch(0.18 0.012 250);
+  --gold: oklch(0.78 0.11 85);
+  --gold-soft: oklch(0.86 0.08 85);
+
+  --destructive: oklch(0.7 0.12 28);
+  --destructive-foreground: oklch(0.14 0.012 250);
+  --success: oklch(0.72 0.105 151);
+  --danger: oklch(0.7 0.12 28);
+
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(1 0 0 / 18%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.78 0.11 85);
+
+  --chart-1: oklch(0.72 0.105 151);
+  --chart-2: oklch(0.78 0.11 85);
+  --chart-3: oklch(0.62 0.12 264);
+  --chart-4: oklch(0.7 0.12 28);
+  --chart-5: oklch(0.7 0.018 250);
+
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+  --sidebar-border: oklch(1 0 0 / 8%);
+
+  --gradient-hero: radial-gradient(
+    ellipse 80% 60% at 50% 0%,
+    oklch(0.32 0.072 264 / 0.5),
+    transparent 70%
+  );
+  --gradient-surface: linear-gradient(180deg, oklch(0.17 0.014 252), oklch(0.14 0.012 250));
+  --shadow-elegant: 0 30px 80px -30px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.04);
+  --shadow-glow: 0 0 60px -10px oklch(0.42 0.09 264 / 0.5);
+  --shadow-card: 0 1px 0 0 oklch(1 0 0 / 0.04) inset, 0 24px 48px -24px oklch(0 0 0 / 0.5);
+  --shadow-elevated: 0 1px 0 0 oklch(1 0 0 / 0.06) inset, 0 32px 80px -32px oklch(0 0 0 / 0.7);
+}
+
+@theme inline {
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-border-strong: var(--border-strong);
+  --font-sans: var(--font-display);
+  --font-display: var(--font-display);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-display);
+    font-feature-settings: "ss01", "cv11", "tnum";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    transition:
+      background-color 0.4s ease,
+      color 0.4s ease;
+  }
+
+  textarea {
+    resize: none;
+  }
+
+  /* Hide browser increment/decrement controls on number inputs.
+     Wheel events redirect to page scroll in NumberInputScrollGuard (see __root.tsx). */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
+  /* Safari iOS: prevent text-size auto-bumping on orientation change. */
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  /* Safari iOS momentum scrolling for any overflow container. */
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* ── Global Inter typography system ── */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    letter-spacing: -0.025em;
+    font-feature-settings: "ss01", "ss02";
+  }
+  h1 {
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+  }
+  h2 {
+    line-height: 1.04;
+  }
+  h3 {
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  input[type="button"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="reset"]:not(:disabled),
+  input[type="file"]::file-selector-button {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :where(
+    button,
+    [role="button"],
+    [role="tab"],
+    a[href],
+    summary,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+    textarea,
+    select
+  ) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 160ms;
+    transition-timing-function: ease-out;
+  }
+
+  .font-mono,
+  .tabular {
+    font-family: var(--font-mono);
+    font-feature-settings: "tnum";
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .glass {
+    background: linear-gradient(180deg, oklch(1 0 0 / 0.6), oklch(1 0 0 / 0.4));
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid var(--border);
+  }
+  .dark .glass {
+    background: linear-gradient(180deg, oklch(1 0 0 / 0.04), oklch(1 0 0 / 0.01));
+  }
+
+  .text-gradient-gold {
+    background: var(--gradient-gold);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Subtle paper texture for light-mode hero/elevated surfaces. */
+  .paper-grain {
+    position: relative;
+  }
+  .paper-grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    mix-blend-mode: multiply;
+    background-image: radial-gradient(oklch(0.18 0.022 256 / 0.05) 1px, transparent 1px);
+    background-size: 3px 3px;
+    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black, transparent 75%);
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black, transparent 75%);
+  }
+  .dark .paper-grain::after {
+    opacity: 0;
+  }
+
+  /* Dark-mode grain — fine luminance noise for premium depth. */
+  .grain-dark {
+    position: relative;
+  }
+  .grain-dark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    mix-blend-mode: overlay;
+    background-image: radial-gradient(oklch(1 0 0 / 0.06) 1px, transparent 1px);
+    background-size: 3px 3px;
+  }
+  .dark .grain-dark::after {
+    opacity: 0.5;
+  }
+
+  /* Hairline border — etched-feeling 0.5px line on retina. */
+  .hairline {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  @media (min-resolution: 1.5dppx) {
+    .hairline {
+      box-shadow: inset 0 0 0 0.5px var(--border-strong);
+    }
+  }
+
+  /* Premium card mount: fade + subtle rise. */
+  @keyframes premium-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .animate-rise {
+    animation: premium-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* In-app route content swap inside persistent layouts. */
+  .route-page-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .shadow-card {
+    box-shadow: var(--shadow-card);
+  }
+  .shadow-elevated {
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .hero-grid {
+    background-image:
+      linear-gradient(oklch(0.18 0.022 256 / 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, oklch(0.18 0.022 256 / 0.06) 1px, transparent 1px);
+    background-size: 64px 64px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 50% at 50% 30%, black 30%, transparent 80%);
+    mask-image: radial-gradient(ellipse 70% 50% at 50% 30%, black 30%, transparent 80%);
+  }
+  .dark .hero-grid {
+    background-image:
+      linear-gradient(oklch(1 0 0 / 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, oklch(1 0 0 / 0.04) 1px, transparent 1px);
+  }
+
+  .ticker-up {
+    color: var(--success);
+  }
+  .ticker-down {
+    color: var(--danger);
+  }
+
+  /* Global focus ring for non-field controls — institutional, subtle. */
+  *:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 3px var(--gold);
+    border-radius: 6px;
+  }
+
+  /*
+    Typing fields: one border on focus — never stack a ring/offset on top of
+    the field border (that reads as a double outline site-wide).
+  */
+  input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="hidden"]):not([type="image"]):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  [role="combobox"]:focus-visible {
+    outline: none;
+    --tw-ring-shadow: 0 0 #0000;
+    --tw-ring-offset-shadow: 0 0 #0000;
+    box-shadow: none;
+    border-radius: inherit;
+    border-color: color-mix(in oklab, var(--gold) 55%, var(--border));
+  }
+
+  /* ── Redmont Market Access typography system (Display / UI / Numeric) ── */
+  .type-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+
+  .type-display {
+    font-family: var(--font-serif);
+    font-size: clamp(2.75rem, 5.5vw, 4.75rem);
+    font-weight: 400;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+    font-feature-settings: "ss01", "ss02";
+  }
+
+  .type-display-governance {
+    font-family: var(--font-serif);
+    font-size: clamp(3.25rem, 8vw, 6.5rem);
+    font-weight: 400;
+    line-height: 0.92;
+    letter-spacing: -0.035em;
+    text-transform: none;
+    font-feature-settings: "ss01", "ss02";
+  }
+
+  .type-section-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .type-meta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .type-meta-accent {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+
+  .type-meta-sm {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .type-body {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .type-body-sm {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .type-nav {
+    font-family: var(--font-display);
+    font-size: 13px;
+    letter-spacing: 0.02em;
+  }
+
+  .type-subnav {
+    font-family: var(--font-display);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+
+  .type-subnav-mono {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .type-ui-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .type-finance {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .type-finance-sm {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .type-finance-md {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .type-finance-lg {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .type-finance-xl {
+    font-family: var(--font-mono);
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .type-finance-hero {
+    font-family: var(--font-mono);
+    font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .metric-value-cell {
+    container-type: inline-size;
+    min-width: 0;
+    --metric-value-max: 1.75rem;
+  }
+
+  .metric-value-cell--hero {
+    --metric-value-max: 2.75rem;
+  }
+
+  .metric-value-fit {
+    max-width: 100%;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+    line-height: 1.1;
+    font-size: clamp(0.875rem, calc(100cqw / 11), var(--metric-value-max));
+  }
+
+  /* Skeleton — restrained institutional shimmer / pulse. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: color-mix(in oklab, var(--surface-2) 72%, transparent);
+    border-radius: 6px;
+    pointer-events: none;
+    user-select: none;
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--foreground) 3.5%, transparent),
+      transparent
+    );
+    animation: robinhood-shimmer 1.8s ease-in-out infinite;
+  }
+  @keyframes robinhood-shimmer {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton::after {
+      display: none;
+      animation: none;
+    }
+    .skeleton {
+      opacity: 0.72;
+    }
+  }
+
+  /* Safari: native selects need explicit appearance reset when styled. */
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-color: var(--surface-2);
+    color: var(--foreground);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23526071' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 1rem;
+    padding-right: 2.25rem;
+  }
+  .dark select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a8b0bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  /* Client-side PDF capture — mirror print colors so exports match the preview. */
+  .statement-document--pdf-export {
+    background: white !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: black !important;
+  }
+
+  .statement-document--pdf-export .text-foreground,
+  .statement-document--pdf-export .font-semibold {
+    color: black !important;
+  }
+
+  .statement-document--pdf-export .text-muted-foreground {
+    color: #525252 !important;
+  }
+
+  .statement-document--pdf-export .text-gold {
+    color: #525252 !important;
+  }
+
+  .statement-document--pdf-export header {
+    border-color: black !important;
+  }
+
+  .statement-document--pdf-export section,
+  .statement-document--pdf-export tr {
+    border-color: #d4d4d4 !important;
+  }
+
+  .statement-document--pdf-export .statement-document__stat {
+    background: transparent !important;
+  }
+
+  @media print {
+    @page {
+      size: letter;
+      margin: 0.65in 0.75in;
+    }
+
+    html,
+    body {
+      background: white !important;
+      color: black !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    header[class*="sticky"],
+    nav,
+    footer,
+    [class~="print:hidden"],
+    .page-shell-hero {
+      display: none !important;
+    }
+
+    .statement-print-page > header,
+    .statement-print-page > footer {
+      display: none !important;
+    }
+
+    .statement-document article,
+    .statement-document__page {
+      box-shadow: none !important;
+      border: none !important;
+    }
+
+    .statement-document__stat {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .statement-document__transactions table {
+      width: 100%;
+    }
+
+    .statement-document__transactions thead {
+      display: table-header-group;
+    }
+
+    .statement-document__row {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+  }
+}
+
+/* Redmont Market Access operator console — dense ops layout */
+.internal-shell {
+  font-size: 13px;
+  line-height: 1.45;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+/*
+ * Lock document scroll while the console is mounted. Size the app column under the
+ * optional UI Lab banner to the remaining viewport so `<main.internal-main>` scrolls.
+ */
+html:has(.internal-shell),
+body:has(.internal-shell) {
+  overflow: hidden;
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+body:has(.internal-shell) .flex.min-h-screen {
+  min-height: 0;
+  height: var(--internal-shell-available-height);
+  max-height: var(--internal-shell-available-height);
+  overflow: hidden;
+}
+
+.internal-shell-column {
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.internal-main {
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.internal-console-content .internal-page > section + section,
+.internal-console-content .internal-page > div + section {
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 767px) {
+  .internal-sidebar {
+    display: none;
+  }
+
+  .internal-shell {
+    flex-direction: column;
+  }
+
+  .internal-contextual-nav {
+    overflow-x: hidden;
+    padding-inline-end: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+
+  .internal-contextual-nav-mobile {
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+  }
+
+  .internal-contextual-nav-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-inline-end: 0.5rem;
+  }
+
+  .internal-contextual-nav-more {
+    position: relative;
+    z-index: 1;
+    background: var(--background);
+  }
+}
+
+@media (min-width: 768px) {
+  .internal-mobile-nav-trigger {
+    display: none;
+  }
+}
+
+/* Horizontally scrollable ops tables — visible edge fade cue */
+.ops-table-scroll {
+  position: relative;
+}
+
+.ops-table-scroll[data-can-scroll-x="true"]::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.25rem;
+  background: linear-gradient(to right, transparent, color-mix(in srgb, var(--background) 88%, transparent));
+  border-radius: 0 inherit inherit 0;
+}
+
+.ops-table-scroll-hint {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .ops-table-scroll[data-can-scroll-x="true"] .ops-table-scroll-hint {
+    display: block;
+  }
+}
+
+.ops-table-col-sticky-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--surface-1) 92%, var(--background));
+  box-shadow: -6px 0 8px -6px color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+thead .ops-table-col-sticky-end {
+  background: color-mix(in srgb, var(--surface-2) 92%, var(--background));
+}
+
+/* Workspace tab strip scroll cue */
+.workspace-tabs-scroll {
+  position: relative;
+}
+
+.workspace-tabs-scroll[data-can-scroll-x="true"]::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2rem;
+  background: linear-gradient(to right, transparent, var(--background));
+}
+
+/* Redmont Market Access brokerage shell */
+:where(.terminal-shell, body:has(.terminal-shell)) {
+  --terminal-bg: #ffffff;
+  --terminal-surface: #f7f8f5;
+  --terminal-surface-2: #eef0eb;
+  --terminal-border: rgba(4, 13, 20, 0.1);
+  --terminal-border-strong: rgba(4, 13, 20, 0.18);
+  --terminal-text: oklch(0 0 0);
+  --terminal-muted: oklch(0 0 0 / 58%);
+  --terminal-green: oklch(0.49 0.1 151);
+  --terminal-green-fill: oklch(0.76 0.1 151);
+  --terminal-red: oklch(0.5 0.12 28);
+  --terminal-red-fill: oklch(0.53 0.13 28);
+  --terminal-red-foreground: oklch(0.98 0 0);
+  --background: var(--terminal-bg);
+  --foreground: var(--terminal-text);
+  --surface-1: var(--terminal-surface);
+  --surface-2: var(--terminal-surface-2);
+  --card: var(--terminal-surface);
+  --card-foreground: var(--terminal-text);
+  --popover: var(--terminal-surface);
+  --popover-foreground: var(--terminal-text);
+  --menu-surface: var(--terminal-surface);
+  /* Cool gray with a whisper of green — not brown/gold */
+  --menu-item-hover: color-mix(in srgb, var(--terminal-surface-2) 88%, var(--terminal-green) 12%);
+  --menu-item-selected: color-mix(in srgb, var(--terminal-surface-2) 78%, var(--terminal-green) 22%);
+  --menu-item-destructive-hover: color-mix(in srgb, var(--terminal-surface) 85%, var(--terminal-red) 15%);
+  --menu-item-focus-ring: var(--terminal-green);
+  --muted: var(--terminal-surface-2);
+  --muted-foreground: var(--terminal-muted);
+  --border: var(--terminal-border);
+  --border-strong: var(--terminal-border-strong);
+  --input: var(--terminal-border);
+  --success: var(--terminal-green);
+  --danger: var(--terminal-red);
+  --chart-1: var(--terminal-green);
+  --chart-4: var(--terminal-red);
+  --ring: var(--terminal-green);
+  --gold: var(--terminal-green);
+}
+
+.terminal-shell {
+  color: var(--terminal-text);
+  background: var(--terminal-bg);
+  min-height: 100dvh;
+  font-family: var(--font-display);
+  color-scheme: light;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.dark :where(.terminal-shell, body:has(.terminal-shell)) {
+  --terminal-bg: #0a0b0d;
+  --terminal-surface: #111318;
+  --terminal-surface-2: #171a1f;
+  --terminal-border: rgba(255, 255, 255, 0.08);
+  --terminal-border-strong: rgba(255, 255, 255, 0.16);
+  --terminal-text: oklch(1 0 0);
+  --terminal-muted: oklch(1 0 0 / 64%);
+  --terminal-green: oklch(0.73 0.105 151);
+  --terminal-green-fill: oklch(0.72 0.1 151);
+  --terminal-red: oklch(0.72 0.11 28);
+  --terminal-red-fill: oklch(0.64 0.12 28);
+  --terminal-red-foreground: oklch(0.13 0.01 250);
+  --menu-surface: #111318;
+  --menu-item-hover: #1a1e24;
+  --menu-item-selected: #1f242b;
+  --menu-item-destructive-hover: color-mix(in srgb, #111318 80%, var(--terminal-red) 20%);
+}
+
+.dark .terminal-shell {
+  color-scheme: dark;
+}
+
+.terminal-shell h1,
+.terminal-shell h2,
+.terminal-shell h3 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.terminal-shell *:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--terminal-bg),
+    0 0 0 3px var(--terminal-green);
+}
+
+.terminal-shell
+  input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="hidden"]):not([type="image"]):focus-visible,
+.terminal-shell textarea:focus-visible,
+.terminal-shell select:focus-visible,
+.terminal-shell [role="combobox"]:focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+  box-shadow: none;
+  border-color: var(--terminal-green);
+}
+
+.terminal-shell .ticker-up {
+  color: var(--terminal-green);
+}
+
+.terminal-shell .ticker-down {
+  color: var(--terminal-red);
+}
+
+.terminal-content {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 1rem 1rem 5.5rem;
+}
+
+@media (min-width: 768px) {
+  .terminal-content {
+    padding: 1.25rem 1.5rem 2.5rem;
+  }
+}
+
+.terminal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.terminal-table th {
+  color: var(--terminal-muted);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--terminal-border);
+}
+
+/* Beat base th { text-align: left } so utility alignment matches body cells. */
+.terminal-table th.text-right {
+  text-align: right;
+}
+
+.terminal-table th.text-left {
+  text-align: left;
+}
+
+.terminal-table th.text-center {
+  text-align: center;
+}
+
+.terminal-table td {
+  padding: 0.85rem 0.75rem;
+  border-bottom: 1px solid var(--terminal-border);
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.terminal-table tbody tr {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.terminal-table tbody tr:hover {
+  background: color-mix(in oklab, var(--terminal-surface-2) 80%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Terminal entrance — full-viewport brokerage sign-in */
+.terminal-entrance {
+  --terminal-pointer-x: 62%;
+  --terminal-pointer-y: 38%;
+  background: var(--terminal-bg);
+}
+
+.terminal-entrance-frame {
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+  padding-inline: max(1.25rem, env(safe-area-inset-left))
+    max(1.25rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 768px) {
+  .terminal-entrance-frame {
+    padding-inline: max(2rem, env(safe-area-inset-left))
+      max(2rem, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 1280px) {
+  .terminal-entrance-frame {
+    max-width: 1400px;
+    padding-inline: max(2.5rem, env(safe-area-inset-left))
+      max(2.5rem, env(safe-area-inset-right));
+  }
+}
+
+.terminal-entrance-hero {
+  /* Left-weighted on desktop; stacked full-width on mobile */
+  width: 100%;
+  max-width: 34rem;
+  margin-inline: 0;
+}
+
+@media (min-width: 1024px) {
+  .terminal-entrance-hero {
+    width: min(52%, 45rem);
+    max-width: none;
+  }
+}
+
+.terminal-entrance-cta {
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--terminal-green) 35%, transparent),
+    0 10px 28px color-mix(in oklch, var(--terminal-green) 18%, transparent);
+}
+
+.terminal-entrance-cta:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--terminal-bg),
+    0 0 0 3px var(--terminal-green),
+    0 10px 28px color-mix(in oklch, var(--terminal-green) 18%, transparent);
+}
+
+.terminal-entrance-backdrop {
+  overflow: hidden;
+}
+
+.terminal-entrance-ambient {
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 18% 22%,
+      color-mix(in oklch, var(--terminal-green) 10%, transparent),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 55% 45% at 82% 68%,
+      color-mix(in oklch, var(--terminal-green) 8%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse 80% 50% at 50% 100%,
+      color-mix(in oklch, var(--terminal-border) 55%, transparent),
+      transparent 55%
+    );
+  opacity: 0.9;
+}
+
+.dark .terminal-entrance-ambient {
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 18% 22%,
+      color-mix(in oklch, var(--terminal-green) 12%, transparent),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 55% 45% at 82% 68%,
+      color-mix(in oklch, var(--terminal-green) 9%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse 80% 50% at 50% 100%,
+      color-mix(in oklch, var(--terminal-surface) 70%, transparent),
+      transparent 55%
+    );
+}
+
+.terminal-entrance-pointer-glow {
+  background: radial-gradient(
+    circle 26rem at var(--terminal-pointer-x) var(--terminal-pointer-y),
+    color-mix(in oklch, var(--terminal-green) 14%, transparent),
+    transparent 62%
+  );
+  opacity: 0.55;
+  transition: opacity 180ms ease;
+}
+
+.dark .terminal-entrance-pointer-glow {
+  background: radial-gradient(
+    circle 28rem at var(--terminal-pointer-x) var(--terminal-pointer-y),
+    color-mix(in oklch, var(--terminal-green) 16%, transparent),
+    transparent 64%
+  );
+  opacity: 0.65;
+}
+
+.terminal-entrance-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in oklch, var(--terminal-border) 70%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklch, var(--terminal-border) 70%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 85% 70% at 50% 45%, #000 20%, transparent 78%);
+  opacity: 0.09;
+}
+
+.dark .terminal-entrance-grid {
+  opacity: 0.11;
+}
+
+.terminal-entrance-graph {
+  opacity: 0.72;
+}
+
+.dark .terminal-entrance-graph {
+  opacity: 0.8;
+}
+
+.terminal-entrance-graph-line {
+  opacity: 0.95;
+}
+
+.terminal-entrance-graph-fade {
+  background: linear-gradient(
+    to top,
+    var(--terminal-bg) 0%,
+    color-mix(in oklch, var(--terminal-bg) 55%, transparent) 32%,
+    transparent 68%
+  );
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .terminal-entrance-pointer-glow {
+    background: radial-gradient(
+      ellipse 48% 36% at 62% 38%,
+      color-mix(in oklch, var(--terminal-green) 12%, transparent),
+      transparent 68%
+    );
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-entrance-pointer-glow {
+    background: radial-gradient(
+      ellipse 48% 36% at 62% 38%,
+      color-mix(in oklch, var(--terminal-green) 12%, transparent),
+      transparent 68%
+    );
+    opacity: 0.4;
+    transition: none;
+  }
+
+  .terminal-entrance-graph-line {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-entrance-graph-line {
+    stroke-dasharray: 1800;
+    stroke-dashoffset: 1800;
+    animation: terminal-entrance-draw 1.4s ease-out forwards;
+  }
+}
+
+@keyframes terminal-entrance-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+

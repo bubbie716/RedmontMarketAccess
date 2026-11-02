@@ -1,0 +1,32 @@
+# Redmont Market Access Authentication
+
+Redmont Market Access uses a dedicated Discord OAuth application, PostgreSQL-backed sessions, and a separate `robinhood_session` cookie. It does not use another product's single sign-on, banking credentials, or company memberships.
+
+## Discord OAuth setup
+
+1. Create or select a Discord application dedicated to this Redmont Market Access deployment.
+2. Under OAuth2, register the exact callback URLs:
+   - Local: `http://localhost:3000/api/auth/discord/callback`
+   - LAN development (optional): `http://YOUR_LAN_IP:3000/api/auth/discord/callback`
+   - Production: `https://YOUR_RMA_DOMAIN/api/auth/discord/callback`
+3. Request only the `identify` scope.
+4. Set `ROBINHOOD_DISCORD_CLIENT_ID`, `ROBINHOOD_DISCORD_CLIENT_SECRET`, and `ROBINHOOD_DISCORD_REDIRECT_URI` in the Redmont Market Access deployment environment.
+
+Never reuse OAuth credentials from another product or Discord application. Secrets must remain server-side.
+
+## Local development
+
+1. Copy `.env.example` to `.env` and configure a new, dedicated PostgreSQL database plus unique session and OAuth secrets.
+2. Generate the Prisma client with `npm run db:generate`.
+3. Start the development server with `npm run dev` and open `http://localhost:3000`.
+4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie.
+
+The application uses a dedicated Redmont Market Access-only Prisma schema and a consolidated baseline migration. Apply it only to a new, empty Redmont Market Access database; never point this app at another product's database.
+
+## Staff access
+
+The web operator console has been removed, and website sessions do not receive admin tags or website admin access. Discord bot access is restricted to the RMA guild. Owners are set in `ROBINHOOD_DISCORD_OWNER_USER_IDS`; staff can use the optional static `ROBINHOOD_DISCORD_STAFF_USER_IDS` list or be granted bot staff access with `/give-admin`. `/remove-admin` revokes that database-backed bot access. These commands are owner-only; no Discord staff role is required.
+
+## Route boundary
+
+Only the customer workspace under `/terminal`, Discord OAuth endpoints, and Redmont Market Access scheduled-job endpoints are exposed. The operator workspace has been removed. Other paths redirect to Redmont Market Access sign-in or the customer workspace.

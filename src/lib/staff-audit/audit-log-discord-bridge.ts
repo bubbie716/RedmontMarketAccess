@@ -1,0 +1,114 @@
+import type { WriteAuditLogInput } from "@/lib/internal/audit.types";
+import { isUiLabMode } from "@/lib/auth/ui-lab";
+import { isDiscordLiveDeliveryDisabled } from "@/lib/discord/discord-delivery-guard";
+import type { StaffAuditSeverity, StaffAuditSource } from "@/lib/staff-audit/staff-audit-types";
+import { sendStaffAuditMessage } from "@/server/staff-audit-notification.service";
+import { dispatchStaffAuditDiscordMessage } from "@/server/staff-audit-discord-dispatch.service";
+
+const SKIPPED_ACTIONS = new Set([
+  "ROBINHOOD_RELATIONSHIP_RECOMMENDATION_VIEWED",
+  "TERMINAL_CRYPTO_QUOTE_PREVIEWED",
+]);
+
+function isAuditDiscordDisabled(): boolean {
+  return isDiscordLiveDeliveryDisabled() || isUiLabMode() || process.env.VITE_UI_LAB_MODE === "true";
+}
+
+function labelForAction(action: string): string {
+  const normalized = action.trim().replace(/[_\s]+/g, " ").toLowerCase();
+  return normalized.replace(/\b\w/g, (letter) => letter.toUpperCase()) || "System event";
+}
+
+function severityFor(input: WriteAuditLogInput): StaffAuditSeverity {
+  const severity = input.metadata?.severity;
+  if (severity === "critical") return "CRITICAL";
+  if (severity === "warning") return "WARNING";
+  if (severity === "action") return "ACTION";
+  return "INFO";
+}
+
+function sourceFor(input: WriteAuditLogInput): StaffAuditSource {
+  const source = input.metadata?.source;
+  if (source === "DISCORD_BOT" || source === "discord_bot") return "discord_bot";
+  if (source === "CRON" || source === "cron") return "cron";
+  if (source === "SYSTEM" || source === "system") return "system";
+  return "website";
+}
+
+function safeDetails(input: WriteAuditLogInput): string {
+  const reason = input.metadata?.reason;
+  const parts = [input.description.trim()];
+  if (typeof reason === "string" && reason.trim()) parts.push(`Reason: ${reason.trim()}`);
+  const reference = input.metadata?.referenceCode;
+  if (typeof reference === "string" && reference.trim()) parts.push(`Ref ${reference.trim()}`);
+  return parts.filter(Boolean).join(" · ").slice(0, 900);
+}
+
+function safeCommandText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return value
+    .trim()
+    .replace(/[\r\n\t\u0000-\u001f\u007f]+/g, " ")
+    .replace(/@/g, "@\u200b")
+    .replace(/([\\`*_~|>])/g, "\\$1")
+    .slice(0, maxLength);
+}
+
+/** Mirror Redmont Market Access audit rows to its own staff channel. Never routes through another product. */
+export function notifyDiscordFromAuditLog(input: WriteAuditLogInput): void {
+  if (isAuditDiscordDisabled() || SKIPPED_ACTIONS.has(input.action)) return;
+
+  if (sourceFor(input) === "discord_bot") {
+    const commandSucceeded = input.action === "DISCORD_BOT_COMMAND_SUCCEEDED";
+    const commandAttempted =
+      input.action === "DISCORD_BOT_COMMAND_FAILED" ||
+      input.action === "DISCORD_BOT_COMMAND_DENIED";
+    if (!commandSucceeded && !commandAttempted) {
+      return;
+    }
+
+    const discordId = input.actorDiscordId?.trim();
+    if (!discordId) return;
+
+    const actorName = safeCommandText(input.metadata?.actorDisplayName, 80) ?? "Discord user";
+    const rawCommand = input.metadata?.commandName;
+    const commandName =
+      typeof rawCommand === "string"
+        ? rawCommand.trim().replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 60)
+        : "command";
+
+    const commandDetail = safeCommandText(input.metadata?.commandDetail, 200);
+    const reason = safeCommandText(input.metadata?.reason, 180);
+    const failureReason = safeCommandText(input.metadata?.failureReason, 160)?.replace(/_/g, " ");
+    const message = [
+      commandSucceeded
+        ? `Command succeeded by ${actorName} (Discord ID ${discordId}): /${commandName || "command"}`
+        : `Command attempted by ${actorName} (Discord ID ${discordId}): /${commandName || "command"}`,
+      commandDetail,
+      failureReason ? `Issue: ${failureReason}` : undefined,
+      reason ? `Reason: ${reason}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    void dispatchStaffAuditDiscordMessage(message, {
+      product: "terminal",
+      channelClass: "staff_ops",
+    }).catch((error) => {
+      console.error("[audit] Discord bot command notification failed", error);
+    });
+    return;
+  }
+
+  sendStaffAuditMessage({
+    product: "Redmont Market Access",
+    action: labelForAction(input.action),
+    eventType: input.action,
+    actorUserId: input.actorUserId,
+    actorName: input.actorDiscordId ? "Discord ID " + input.actorDiscordId : undefined,
+    details: safeDetails(input),
+    severity: severityFor(input),
+    requiresAction: severityFor(input) === "CRITICAL" || severityFor(input) === "WARNING",
+    source: sourceFor(input),
+    dedupeKey: `robinhood-audit:${input.action}:${input.entityId ?? input.targetUserId ?? "global"}`,
+  });
+}

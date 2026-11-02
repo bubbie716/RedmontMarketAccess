@@ -1,0 +1,117 @@
+# Redmont Market Access — Project Handoff
+
+Use this note when continuing RMA in a new ChatGPT Project/repository. It records decisions and current state; the application source remains the source of truth for implementation details. Never put `.env` values, Discord credentials, database URLs, or other secrets into the new repository or project instructions.
+
+## Product overview
+
+Redmont Market Access (RMA) is a fictional brokerage-style app for the Redmont role-play economy. Users sign in with Discord, link a Minecraft account for deposits, and manage personal portfolios. Use **Redmont**, **Dollars**, and **$** in customer-facing copy. This is an in-game product, not a real-world brokerage.
+
+Redmont Market Access is being continued here as a standalone repository. The local Git repository is initialized on `main` but has no commits yet. No production deployment exists. The user has explicitly preferred local work without deployment; do not deploy unless they later ask.
+
+## Product decisions to preserve
+
+- **Fees:** one flat RMA fee of **2.5% per side** for every order. Do not add the TSE 0.1% fee to the customer charge or estimate. The estimate should show only the RMA fee. No maker/taker split, margin, or external equity transfer feature is planned now.
+- **Cash:** reserve buying power when an order is placed. Cash transfers are only between portfolios owned by the same user and only move cash.
+- **Crypto:** keep implementation in the codebase, but do not expose crypto pages, symbols, or links on the customer-facing site. Do not delete the retained crypto code unless asked.
+- **Deposits:** the user enters an amount and receives `/db pay into RMA {amount}` to copy into Minecraft. Minecraft linking is verified once by sending a randomized amount from $0.01 to $10.00; a challenge lasts 15 minutes, and the modal has a one-use **Check now** action. Incoming payments without an open matching deposit instruction go to the user’s oldest portfolio.
+- **Deposit polling:** the user requested a 20-second poll for local testing. A local process cannot run 24/7 when the machine/server is stopped; an always-on worker or scheduler is needed for continuous operation. No deployment was requested. Recheck deposit matching and cash credit end-to-end before relying on it.
+- **Withdrawals:** requests are manual. Keep cash reserved while a request is pending; denying it must release the reservation. Staff must explicitly record when a manually approved payout is actually paid.
+- **Scheduled trades:** buy schedules only; scheduled sell orders were removed.
+- **Legal UI:** the old legal documents and agreement popups were removed at the user’s request.
+
+## Accepted UI direction
+
+- Inter font system throughout; black text in light mode and white text in dark mode.
+- Softened green and red colors. Buttons are pill-shaped across the site; menus remain conventional rather than pill-shaped.
+- Larger brand/header, search placed beside the Redmont Market Access brand, compact rounded search field, and compact theme/account controls. Account control still says **Account**.
+- The stock-data-unavailable message is a temporary shared header notice. It scrolls behind the sticky header and should disappear when market data becomes available. Duplicate notices were removed from Portfolio, Watchlist, and Activity.
+- Home has a create-portfolio card the same size as portfolio cards. Deposit/Withdraw controls match the Trade button size. Deposit and withdrawal dialogs have portfolio switching.
+- The former Orders page is **Activity**, with Orders, Scheduled, and Cash flow tabs. Home shows the latest **3** recent-activity items and a View all link. Transfers in home recent activity say “Transfer” and use a neutral amount; individual portfolio activity/cash flow retains directional transfer details.
+- The site uses the supplied icon asset for logos; favicon uses the green-background version. Light-mode logo icon is black and dark-mode icon is white.
+
+## Current application state
+
+- Main customer routes are under `/terminal`: Home, Markets, Portfolio, Watchlist, and Activity. Customer routes require sign-in.
+- The web operator console has been removed from active routing. Its prior route source is in `archive/internal-web-console/`; the generated route tree no longer includes it, and `/internal/*` redirects to the customer app. Backend services remain for the planned bot.
+- The stock market connection currently reports unavailable. This notice is not intended to remain permanently.
+- Deposit/withdraw dialogs and Minecraft linking have been iterated on, but earlier testing exposed confusing verification state and uncertainty about whether a credited payment appeared in portfolio cash. Retest the whole flow after the repository move: link, deposit command, API detection, portfolio cash credit, modal state/close behavior, and unlinked/random payment routing.
+- Build and lint passed after removing the internal pages. Build emits existing dependency/API deprecation notices. No tests were run for that route removal.
+
+## Database and admin caveats
+
+- The local `.env` points to a single Neon database branch. Neon labels that branch `production`, but the user clarified that there is no production deployment; do not infer deployment status from the branch name. Verify the target before future database writes or migrations.
+- `$FTLCEO` was granted the `ROBINHOOD_ADMIN` tag in that database for bot staff access. Website sessions ignore this tag; it does not grant website admin access. The database originally had an older `UserTag` enum value (`TERMINAL_ADMIN`); `ROBINHOOD_ADMIN` was added directly and assigned. That enum alteration is **not recorded in a Prisma migration**. Reconcile migration history/schema before applying migrations or resetting anything.
+- Environment variable, Prisma schema, and some source identifiers still use the legacy `ROBINHOOD_*` / `robinhood` names. Treat those as compatibility identifiers, not customer-facing copy. Avoid mass-renaming them as part of unrelated work.
+
+## Discord bot plan
+
+The bot replaces the web operator console. Keep it as a Discord interface over shared RMA services and ledger rules; do not duplicate balance, withdrawal, or trade logic in the bot.
+
+### Planned commands
+
+- `/maintenance on`, `/maintenance off`, `/maintenance status` (optional customer-facing message).
+- `/give-admin` and `/remove-admin`.
+- `/freeze` and `/unfreeze`.
+- `/money-add` and `/money-remove` with target user, portfolio, amount, and mandatory reason.
+- Added support commands: `/user-info`, `/withdrawals pending`, `/status`, and `/audit-search`.
+
+Resolve Discord members by Discord member/ID and Minecraft users only by exact, verified linked username. If a target is missing or ambiguous, do not guess. Restrict commands to the RMA guild. Owners are configured by Discord user ID in the environment; staff may be configured there or granted/revoked database-backed bot access through `/give-admin` and `/remove-admin`. Those commands are owner-only. Money adjustments should be ledger entries with idempotency and available-cash checks, never direct balance overwrites.
+
+Accepted Discord implementation details:
+
+- Owner access uses the direct Discord user ID allowlist in `ROBINHOOD_DISCORD_OWNER_USER_IDS`. Staff access can use the optional static `ROBINHOOD_DISCORD_STAFF_USER_IDS` list or the database-backed `ROBINHOOD_ADMIN` assignment; `/give-admin` and `/remove-admin` manage that bot access. The website ignores the assignment. Do not require a Discord staff role.
+- Slash command replies are ephemeral. Target-user inputs should use Discord autocomplete where practical.
+- Account freeze and unfreeze actions are owner-allowlist only.
+- `/maintenance on` and `/maintenance off` are owner-allowlist only; `/maintenance status` is available to staff. `on` can set an optional customer-facing message.
+- `/money-add` and `/money-remove` are staff/owner commands. They require a target account, one of that account’s active portfolios, an amount, a reason, and explicit confirmation. They update available cash through the cash ledger and activity history in one transaction; removal cannot use reserved cash and cannot exceed available cash. The Discord interaction ID is the idempotency key, and the transaction includes an audit event.
+- On creation of a new RMA account, attempt to grant the configured Investor role using `ROBINHOOD_DISCORD_INVESTOR_ROLE_ID`. A Discord role failure must not block RMA sign-in.
+- Keep the existing withdrawal states `PENDING`, `PAID`, and `REJECTED`; do not add an `APPROVED` state. Denial releases reserved cash. Record `PAID` only after staff have actually sent the manual payout.
+- For audited bot actions, always record the actor's Discord ID. Also record the actor's RMA user ID when that Discord ID is linked to an RMA account; otherwise record only the Discord ID.
+
+The bot lives in the standalone `bot/` workspace and connects through Discord Gateway; it runs separately from the website and needs no public interactions endpoint or tunnel. Its process reads a separate `bot/.env`; the website reads the repository root `.env`. For separate hosting, use the repository root as the install/build context and `npm run start --workspace redmont-market-access-discord-bot` as the start command. This runs only the bot process while keeping shared RMA server services and the Prisma schema available. The bot defines `/status`, `/user-info`, `/maintenance`, `/freeze`, `/unfreeze`, `/money-add`, `/money-remove`, `/give-admin`, `/remove-admin`, `/withdrawals`, and `/audit-search`; user, portfolio, and withdrawal-request inputs use Discord autocomplete where practical, and replies are ephemeral. Maintenance changes, freeze/unfreeze, and bot staff-access changes are owner-only. Owners are environment-allowlisted; tagged staff receive standard staff commands only, and the website ignores these tags. Cash and staff-access changes require explicit confirmation. Cash adjustments use a single transaction for available-cash update, cash ledger entry, portfolio activity, and detailed audit event. Customer withdrawal requests reserve cash, write a durable audit event, and attempt to post a private queue message with Mark paid and Reject buttons; `/withdrawals pending` recovers the queue when a Discord message is missing. Decisions use atomic `PENDING` transitions; rejection releases reserved cash, while `PAID` requires an explicit payout-sent confirmation and is recorded only after staff confirm the manual payout was sent. The audit search returns event summaries and omits sensitive metadata. Freezing updates account status and pauses active schedules; it attempts to cancel open TSE orders and reports any that cannot be confirmed. Unfreezing leaves schedules paused. Fresh account-status/maintenance guards protect trade submission, scheduled trade creation/resumption/execution, withdrawals, and transfers. Deposit instructions and treasury deposit ingestion remain outside the maintenance gate. The guards fail closed if account or maintenance state cannot be read. The website still grants the Investor role at signup and posts initial withdrawal queue messages, so it currently needs its own copy of the bot token, guild, Investor role, and withdrawals channel settings. Move both Discord actions to the bot before removing those Discord settings from the website environment. Guild command registration has not been run and the bot has not been deployed. The audit-actor migration is applied on the configured Neon branch; bot audit events can persist Discord actor IDs.
+
+The wider app-event audit checklist still needs coverage in the existing account, portfolio, transfer, deposit, Minecraft-link, and stock-order service flows. Do not treat the bot audit work as completing those events yet.
+
+### Withdrawal queue
+
+Send requests to a private staff-only channel. The message should identify the user, portfolio, amount, request ID, and time. Use one-time, atomic decisions so two staff members cannot process the same request. **Deny** releases reserved cash. Staff record **Paid** only after the manual payout has actually been sent. Keep a `/withdrawals pending` view so the work queue is recoverable if a Discord message is lost. Use only the existing `PENDING`, `PAID`, and `REJECTED` states; do not introduce a separate approval state.
+
+### Freeze and maintenance behavior
+
+- Freeze blocks new trades, withdrawals, and transfers in server-side services, not only in Discord. The owner command cancels open orders where the market adapter supports it and pauses active schedules so they cannot execute after the freeze. Report failed cancellations for staff review. Keep deposits processing; credited funds remain locked until unfreeze. Unfreezing does not resume schedules automatically.
+- Maintenance should block new trades, transfers, and withdrawal requests while leaving deposit ingestion active so incoming money is not lost.
+
+### Audit requirements
+
+Every staff command attempt—including unauthorized attempts, failures, and successes—must be recorded. Also audit signups, account links/unlinks, deposit detection and crediting, withdrawal request/approval/denial/payment, transfers, portfolio creation, and all user trading lifecycle events (placed, canceled, rejected, filled, scheduled, and executed).
+
+Write the durable audit event to the database first. Keep detailed actor, target, timestamp, reason, portfolio/order/request IDs, amount/currency where relevant, and outcome in the database. For Discord bot command activity, send one short plain-text line with the actor name, Discord ID, command action, what changed, and the supplied reason when present: say “succeeded” for successful commands, and “attempted” for denied or failed commands. Do not send a separate notification for the initial attempt or use embeds. Never log passwords, tokens, or verification codes. The project already has an audit writer and Discord audit bridge; see `src/server/audit.service.ts` and `src/lib/staff-audit/audit-log-discord-bridge.ts`.
+
+### Build sequence
+
+1. Confirm database/migration state and bot guild/role IDs; define owner/staff permission tiers.
+2. Centralize audit events and shared server-side checks for freeze/maintenance.
+3. Add staff commands and review/confirmation UX for money/admin actions.
+4. Add the private withdrawal queue with approve, deny, and mark-paid states.
+5. Add health and log-search commands, then test in a private Discord test server before any live enablement.
+
+## Master RMA action plan
+
+Preserve this overall product plan and its order. Keep the Discord bot plan as a separate implementation plan; do not substitute one for the other. No completion statuses are inferred here.
+
+1. Finish the operator workflow for manually processing withdrawals, with suitable logs and controls.
+2. Ensure deposit polling runs continuously in the hosted environment at the agreed interval.
+3. Finish the TSE connection so market data and trading are available.
+4. Fix remaining functional bugs, especially around cash balances, deposit status, and withdrawal requests.
+5. Continue UI polish, with a specific focus on redesigning the skeleton loaders so they look clean and intentional.
+
+Earlier revisions marked item 1 complete and inserted deposit/withdrawal modal UI between items 1 and 2. The user emphasized that all other items remain unchanged; this handoff preserves the current five-item plan as supplied.
+
+## Existing documentation to revisit
+
+- `README.md` now reflects that the web operator console is gone and crypto is not public-facing.
+- `docs/terminal-crypto-operations.md` and `docs/terminal-crypto-disaster-recovery.md` still refer to old `/internal/terminal/crypto` pages. Those web instructions are stale; retain relevant accounting/runbook information but rewrite the operator steps for the future bot when its command flow is implemented.
+
+## New-project startup prompt
+
+> Read `PROJECT_HANDOFF.md`, `README.md`, and the project docs before making changes. Continue Redmont Market Access as a standalone repo. Preserve the accepted product decisions and keep the old master product action plan separate from the Discord bot plan. The internal web console is removed; staff operations are moving to Discord. Work locally and do not deploy unless I explicitly ask. Do not expose crypto publicly. Before any database write or migration, verify the current target and migration history. Start by reviewing the repository state and tell me what you think the next concrete step should be.

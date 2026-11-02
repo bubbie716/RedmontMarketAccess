@@ -1,0 +1,56 @@
+# Redmont Market Access
+
+Standalone Redmont Market Access-branded application for a fictional Redmont role-play brokerage.
+
+Redmont Market Access is a fictional in-game product for the Redmont role-play economy. It is not a real-world financial service.
+
+## What is isolated
+
+- Customer sign-in uses its own Discord OAuth application and the `robinhood_session` cookie.
+- User provisioning and portfolios are personal-account-only.
+- Customer pages are Home, Markets, Portfolio, Watchlist, and Activity. Crypto is not exposed on the public-facing site.
+- The web operator console has been removed from active routes; `/internal/*` redirects away. Its old page source is archived under `archive/internal-web-console/`. Staff operations use the separate local Discord bot in `bot/`; it has not been registered or deployed.
+- The market adapter defaults to unavailable and fails closed until a Redmont/TSE connection is configured.
+
+## Local setup
+
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and fill in a dedicated Discord OAuth app and unique secrets. The app reads only `ROBINHOOD_DISCORD_CLIENT_ID`, `ROBINHOOD_DISCORD_CLIENT_SECRET`, and `ROBINHOOD_DISCORD_REDIRECT_URI`; legacy `DISCORD_*` values are intentionally ignored. Website-side signup role grants and initial withdrawal messages also use the Discord settings in the root `.env` until those actions move into the bot.
+3. For local development, register `http://localhost:3000/api/auth/discord/callback` in Discord Developer Portal → OAuth2 → Redirects. For hosting, add the exact deployed callback URL (`https://YOUR-RMA-DOMAIN/api/auth/discord/callback`) both there and to `ROBINHOOD_DISCORD_REDIRECT_URI`. Multiple URLs can be comma-separated.
+4. Create a new, empty PostgreSQL database named for Redmont Market Access. Set `ROBINHOOD_DATABASE_URL` to that database only.
+5. Generate the Prisma client with `npm run db:generate`.
+6. Start the app with `npm run dev` from this folder. Restart the dev server after editing `.env`; Vite reads it at startup.
+
+For Vercel, set the Redmont Market Access variables in the Redmont Market Access Vercel project with this folder as its Root Directory. A local `.env` does not configure Vercel. `.env.example` contains placeholders only.
+
+Use a dedicated Redmont Market Access database and credentials. No secret values belong in source control.
+
+## Local Discord bot
+
+The Discord bot is a separate app under `bot/` and connects to Discord through the Gateway. It shares RMA server services for permissions, audit, account controls, cash, and withdrawals, but runs independently from the website.
+
+After installing dependencies from the repository root, copy `bot/.env.example` to `bot/.env` and configure the bot's settings there. Start it with:
+
+```bash
+cd bot
+npm run dev
+```
+
+Start the website separately from the repository root with `npm run dev`. Guild commands are registered or updated from `bot/` with `npm run register-commands`.
+
+## Database migrations
+
+Redmont Market Access’s application schema is `prisma/robinhood/schema.prisma`; its fresh-database baseline is under `prisma/robinhood/migrations/`. It creates Redmont Market Access identity, consent, portfolios, orders, crypto, notifications, and operator records.
+
+Use the dedicated, empty Redmont Market Access database configured by `ROBINHOOD_DATABASE_URL`:
+
+```bash
+npm run db:generate
+npm run db:migrate
+```
+
+`db:migrate` runs `prisma migrate dev` against the Redmont Market Access schema. For a deployment, use `npm run db:deploy` only after confirming the target is the intended Redmont Market Access database. The baseline is intended for a fresh database and must not be applied over another product’s migration history.
+
+## Current market boundary
+
+Stock quotes and stock execution remain unavailable until the Redmont/TSE adapter is implemented and configured. Crypto-related implementation remains in the codebase for future use, but crypto is not exposed in the customer pages. UI Lab data is demonstration-only.

@@ -1,0 +1,100 @@
+import { createServerFn } from "@tanstack/react-start";
+
+async function requireCashManagementUser() {
+  const { requireAuth } = await import("@/server/auth.service");
+  return requireAuth();
+}
+
+export const getTerminalCashManagementStateFn = createServerFn({ method: "GET" })
+  .inputValidator((input?: { portfolioId?: string | null }) => input ?? {})
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { getTerminalCashManagementState } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return getTerminalCashManagementState(user, data.portfolioId);
+  });
+
+export const fetchTerminalCashFlowFn = createServerFn({ method: "GET" })
+  .inputValidator((input?: { portfolioId?: string | null }) => input ?? {})
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { isUiLabMode } = await import("@/lib/auth/ui-lab");
+    if (isUiLabMode()) return [];
+    const { getTerminalCashFlowActivity } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return getTerminalCashFlowActivity(user, data.portfolioId);
+  });
+
+export const startMinecraftVerificationFn = createServerFn({ method: "POST" })
+  .inputValidator((input: { minecraftUsername: string; portfolioId?: string | null }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { startMinecraftVerification } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return startMinecraftVerification(user, data);
+  });
+
+export const getMinecraftVerificationStateFn = createServerFn({ method: "GET" })
+  .inputValidator((input?: { challengeId?: string }) => input ?? {})
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { getMinecraftVerificationState } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    const result = await getMinecraftVerificationState(user, data.challengeId);
+    if (result.verified) {
+      const [{ loadRobinhoodUserById }, { setSessionUserCacheForCurrentRequest }] =
+        await Promise.all([
+          import("@/server/robinhood-user.service"),
+          import("@/server/auth.service"),
+        ]);
+      const refreshed = await loadRobinhoodUserById(user.id);
+      if (refreshed) setSessionUserCacheForCurrentRequest(refreshed);
+    }
+    return result;
+  });
+
+export const checkMinecraftVerificationNowFn = createServerFn({ method: "POST" })
+  .inputValidator((input: { challengeId: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { checkMinecraftVerificationNow } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return checkMinecraftVerificationNow(user, data.challengeId);
+  });
+
+export const createTerminalDepositInstructionFn = createServerFn({ method: "POST" })
+  .inputValidator((input: { portfolioId: string; amount: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { createTerminalDepositInstruction } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return createTerminalDepositInstruction(user, data);
+  });
+
+export const requestTerminalWithdrawalFn = createServerFn({ method: "POST" })
+  .inputValidator((input: { portfolioId: string; amount: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { createManualWithdrawalRequest } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return createManualWithdrawalRequest(user, data);
+  });
+
+export const transferTerminalCashFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    (input: { fromPortfolioId: string; toPortfolioId: string; amount: string }) => input,
+  )
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { transferCashBetweenPortfolios } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return transferCashBetweenPortfolios(user, data);
+  });

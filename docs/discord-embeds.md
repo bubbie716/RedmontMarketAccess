@@ -1,0 +1,37 @@
+# Redmont Market Access Discord messages
+
+The Redmont Market Access operator console has been removed. The staff bot lives in the separate `bot/` app and connects to Discord through the Gateway. It does not require a public website endpoint or tunnel for slash commands. This app uses one Redmont Market Access bot configuration and never falls back to another product's bot.
+
+## Configuration
+
+Keep bot credentials and staff access settings in `bot/.env` (see `bot/.env.example`). Keep website OAuth settings in the repository root `.env` (see the root `.env.example`). The website still has a temporary Discord integration for signup role grants and initial withdrawal queue messages, so those website settings remain separate until those actions move into the bot.
+
+| Variable | Purpose |
+| --- | --- |
+| `ROBINHOOD_DISCORD_BOT_TOKEN` | Redmont Market Access bot token |
+| `ROBINHOOD_DISCORD_APPLICATION_ID` | Discord application ID |
+| `ROBINHOOD_DISCORD_GUILD_ID` | Only guild where staff commands are available |
+| `ROBINHOOD_DISCORD_STAFF_USER_IDS` | Optional static staff user ID allowlist; owners can also grant staff access with `/give-admin` |
+| `ROBINHOOD_DISCORD_OWNER_USER_IDS` | Direct Discord user ID allowlist for owner-only commands and staff access changes |
+| `ROBINHOOD_DISCORD_STAFF_AUDIT_CHANNEL_ID` | Default operator audit channel |
+| `ROBINHOOD_DISCORD_WITHDRAWALS_CHANNEL_ID` | Private staff channel; the website currently posts new withdrawal requests there |
+| `ROBINHOOD_DISCORD_INVESTOR_ROLE_ID` | Investor role; the website currently grants it at signup and keeps its own copy |
+| `ROBINHOOD_DISCORD_SECURITY_CHANNEL_ID` | Optional separate security channel; otherwise uses the staff audit channel |
+| `ROBINHOOD_DISCORD_DELIVERY_CHANNEL_ID` | Optional separate delivery-failure channel; otherwise uses the staff audit channel |
+
+Never put a bot token in browser code or reuse another product's bot token. Keep Redmont Market Access channel IDs within the Redmont Market Access community server.
+
+## Sending behavior
+
+- Shared message builders validate Discord message and embed limits before sending.
+- Test and UI Lab environments simulate delivery and never call Discord.
+- Automated customer and staff notifications use product-aware routing and premium embeds by default. The platform delivery control can silence live sends.
+- Legacy outbox workers are disabled in this app; only the Redmont Market Access worker may claim rows.
+- Unknown or non-Redmont Market Access customer events fail closed instead of being branded or delivered as Redmont Market Access.
+- Staff commands are restricted to the RMA guild. Staff access comes from the static user ID list or the database-backed `ROBINHOOD_ADMIN` assignment managed by `/give-admin` and `/remove-admin`; owner-only actions remain restricted to owner IDs in the environment. Website sessions ignore this assignment. Command replies are ephemeral; the withdrawal queue channel must be private to RMA staff.
+- The staff audit channel gets one plain-text line per command outcome with the command action, what changed, and the supplied reason when present: successful commands say “succeeded”; denied or failed commands say “attempted.” The initial attempt is not sent separately, and command audit lines do not use embeds.
+- The staff-bot code is local and separate from the website. Run it from `bot/` with `npm run dev`; register or update guild commands there with `npm run register-commands`.
+
+## Brand safety
+
+Redmont Market Access embeds use a custom product label and green accent. The UI uses an original mark and does not ship third-party brand artwork.
