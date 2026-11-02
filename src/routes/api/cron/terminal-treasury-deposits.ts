@@ -9,7 +9,7 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Vercel schedules this route once per minute; keep the invocation alive for three checks.
+// The mini PC timer calls this route once per minute; keep each invocation to three checks.
 async function runExecutor() {
   const startedAt = Date.now();
   const polls: Array<Awaited<ReturnType<typeof pollTreasuryDeposits>>> = [];

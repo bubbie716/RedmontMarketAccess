@@ -1,0 +1,54 @@
+#!/usr/bin/python3
+"""Trigger the protected RMA Treasury polling route and report its result."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+def fail(message: str) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+site_url = os.environ.get("RMA_SITE_URL", "").rstrip("/")
+if not site_url.startswith("https://"):
+    fail("RMA_SITE_URL must be the HTTPS production website URL.")
+
+credentials_directory = os.environ.get("CREDENTIALS_DIRECTORY")
+if not credentials_directory:
+    fail("systemd did not provide the cron secret credential.")
+
+try:
+    secret = (Path(credentials_directory) / "cron_secret").read_text().strip()
+except OSError:
+    fail("Could not read the cron secret credential.")
+
+if len(secret) < 32 or any(character not in "0123456789abcdefABCDEF" for character in secret):
+    fail("The cron secret must be a 32-byte hexadecimal value.")
+
+request = Request(
+    f"{site_url}/api/cron/terminal-treasury-deposits",
+    headers={"Authorization": f"Bearer {secret}"},
+)
+
+try:
+    with urlopen(request, timeout=90) as response:
+        result = json.load(response)
+except HTTPError as error:
+    fail(f"RMA Treasury poll request returned HTTP {error.code}.")
+except (URLError, TimeoutError, json.JSONDecodeError, OSError):
+    fail("RMA Treasury poll request failed; check network and website logs.")
+
+if not isinstance(result, dict) or result.get("ok") is not True:
+    fail("RMA Treasury poll completed without reporting success; check website logs.")
+
+polls = result.get("treasuryDeposits", {}).get("polls", [])
+credited = sum(int(poll.get("credited", 0)) for poll in polls if isinstance(poll, dict))
+verified = sum(int(poll.get("verified", 0)) for poll in polls if isinstance(poll, dict))
+print(f"RMA Treasury poll succeeded (checks={len(polls)}, credited={credited}, verified={verified}).")

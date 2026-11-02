@@ -1,0 +1,11 @@
+[Unit]
+Description=Run RMA Treasury polling every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=rma-treasury-cron.service
+
+[Install]
+WantedBy=timers.target

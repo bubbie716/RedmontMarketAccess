@@ -1,0 +1,16 @@
+[Unit]
+Description=Poll the RMA Treasury deposit feed
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=rma-cron
+Group=rma-cron
+EnvironmentFile=/etc/rma-treasury-cron.env
+LoadCredential=cron_secret:/etc/rma-treasury-cron.secret
+ExecStart=/usr/local/libexec/rma-treasury-cron
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

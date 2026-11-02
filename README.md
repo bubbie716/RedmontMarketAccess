@@ -23,6 +23,8 @@ Redmont Market Access is a fictional in-game product for the Redmont role-play e
 
 For Vercel, set the Redmont Market Access variables in the Redmont Market Access Vercel project with this folder as its Root Directory. A local `.env` does not configure Vercel. `.env.example` contains placeholders only.
 
+Deposit polling is scheduled by a systemd timer on the Linux mini PC. See [the mini PC setup guide](./docs/mini-pc-treasury-cron.md). The timer calls the protected production route; it does not require the website checkout or Node.js on the mini PC.
+
 Use a dedicated Redmont Market Access database and credentials. No secret values belong in source control.
 
 ## Discord bot

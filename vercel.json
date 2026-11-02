@@ -2,12 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run vercel-build",
   "installCommand": "npm install",
-  "crons": [
-    {
-      "path": "/api/cron/terminal-treasury-deposits",
-      "schedule": "* * * * *"
-    }
-  ],
   "git": {
     "deploymentEnabled": true
   },
