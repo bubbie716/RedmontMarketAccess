@@ -1,10 +1,10 @@
 # Redmont Market Access Discord messages
 
-The Redmont Market Access operator console has been removed. The staff bot lives in the separate `bot/` app and connects to Discord through the Gateway. It does not require a public website endpoint or tunnel for slash commands. This app uses one Redmont Market Access bot configuration and never falls back to another product's bot.
+The Redmont Market Access operator console has been removed. The staff bot lives in its own repository and connects to Discord through the Gateway. It does not require a public website endpoint or tunnel for slash commands. The website uses one Redmont Market Access bot configuration and never falls back to another product's bot.
 
 ## Configuration
 
-Keep bot credentials and staff access settings in `bot/.env` (see `bot/.env.example`). Keep website OAuth settings in the repository root `.env` (see the root `.env.example`). The website still has a temporary Discord integration for signup role grants and initial withdrawal queue messages, so those website settings remain separate until those actions move into the bot.
+Keep bot credentials and staff access settings in the standalone bot repository's .env (see its .env.example). Keep website OAuth settings in this repository's root .env (see the root .env.example). The website still has a temporary Discord integration for signup role grants and initial withdrawal queue messages, so those website settings remain separate until those actions move into the bot.
 
 | Variable | Purpose |
 | --- | --- |
@@ -30,7 +30,7 @@ Never put a bot token in browser code or reuse another product's bot token. Keep
 - Unknown or non-Redmont Market Access customer events fail closed instead of being branded or delivered as Redmont Market Access.
 - Staff commands are restricted to the RMA guild. Staff access comes from the static user ID list or the database-backed `ROBINHOOD_ADMIN` assignment managed by `/give-admin` and `/remove-admin`; owner-only actions remain restricted to owner IDs in the environment. Website sessions ignore this assignment. Command replies are ephemeral; the withdrawal queue channel must be private to RMA staff.
 - The staff audit channel gets one plain-text line per command outcome with the command action, what changed, and the supplied reason when present: successful commands say “succeeded”; denied or failed commands say “attempted.” The initial attempt is not sent separately, and command audit lines do not use embeds.
-- The staff-bot code is local and separate from the website. Run it from `bot/` with `npm run dev`; register or update guild commands there with `npm run register-commands`.
+- The staff-bot code is maintained in a separate repository. Run it from that repository with npm run dev; register or update guild commands there with npm run register-commands.
 
 ## Brand safety
 

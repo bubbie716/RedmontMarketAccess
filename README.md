@@ -9,7 +9,7 @@ Redmont Market Access is a fictional in-game product for the Redmont role-play e
 - Customer sign-in uses its own Discord OAuth application and the `robinhood_session` cookie.
 - User provisioning and portfolios are personal-account-only.
 - Customer pages are Home, Markets, Portfolio, Watchlist, and Activity. Crypto is not exposed on the public-facing site.
-- The web operator console has been removed from active routes; `/internal/*` redirects away. Its old page source is archived under `archive/internal-web-console/`. Staff operations use the separate local Discord bot in `bot/`; it has not been registered or deployed.
+- The web operator console has been removed from active routes; /internal/* redirects away. Its old page source is archived under archive/internal-web-console/. Staff operations use a Discord bot maintained and deployed from its own repository.
 - The market adapter defaults to unavailable and fails closed until a Redmont/TSE connection is configured.
 
 ## Local setup
@@ -25,18 +25,11 @@ For Vercel, set the Redmont Market Access variables in the Redmont Market Access
 
 Use a dedicated Redmont Market Access database and credentials. No secret values belong in source control.
 
-## Local Discord bot
+## Discord bot
 
-The Discord bot is a separate app under `bot/` and connects to Discord through the Gateway. It shares RMA server services for permissions, audit, account controls, cash, and withdrawals, but runs independently from the website.
+The staff bot is maintained in its own repository and connects through Discord Gateway. It runs independently from this website and does not need a public website endpoint. See the bot repository README for local development and Linux hosting instructions.
 
-After installing dependencies from the repository root, copy `bot/.env.example` to `bot/.env` and configure the bot's settings there. Start it with:
-
-```bash
-cd bot
-npm run dev
-```
-
-Start the website separately from the repository root with `npm run dev`. Guild commands are registered or updated from `bot/` with `npm run register-commands`.
+The website still uses its own Discord integration for signup Investor role grants and initial withdrawal queue messages. Those website settings stay in the root .env until these actions move into the bot.
 
 ## Database migrations
 
