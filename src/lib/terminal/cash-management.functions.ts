@@ -77,6 +77,16 @@ export const createTerminalDepositInstructionFn = createServerFn({ method: "POST
     return createTerminalDepositInstruction(user, data);
   });
 
+export const cancelTerminalDepositInstructionFn = createServerFn({ method: "POST" })
+  .validator((input: { instructionId: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { cancelTerminalDepositInstruction } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return cancelTerminalDepositInstruction(user, data);
+  });
+
 export const requestTerminalWithdrawalFn = createServerFn({ method: "POST" })
   .validator((input: { portfolioId: string; amount: string }) => input)
   .handler(async ({ data }) => {

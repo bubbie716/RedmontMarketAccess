@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownUp } from "lucide-react";
 import {
+  cancelTerminalDepositInstructionFn,
   checkMinecraftVerificationNowFn,
   createTerminalDepositInstructionFn,
   getMinecraftVerificationStateFn,
@@ -664,15 +665,20 @@ function DepositDialog({
   const user = useCurrentUser();
   const stateFn = useServerFn(getTerminalCashManagementStateFn);
   const prepareFn = useServerFn(createTerminalDepositInstructionFn);
+  const cancelFn = useServerFn(cancelTerminalDepositInstructionFn);
   const [amount, setAmount] = useState("");
   const [instruction, setInstruction] = useState<DepositInstruction | null>(null);
   const [serviceConfigured, setServiceConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelConfirmationOpen, setCancelConfirmationOpen] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [credited, setCredited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { copied, copyError, copy } = useCopyCommand();
   const activePortfolioIdRef = useRef(portfolioId);
   const instructionRef = useRef<DepositInstruction | null>(null);
+  const ignoredDepositInstructionIdsRef = useRef<Set<string>>(new Set());
   activePortfolioIdRef.current = portfolioId;
 
   useEffect(() => {
@@ -680,6 +686,8 @@ function DepositDialog({
     instructionRef.current = null;
     setAmount("");
     setInstruction(null);
+    setCancelConfirmationOpen(false);
+    setCancelled(false);
     setCredited(false);
     setError(null);
   }, [portfolioId]);
@@ -688,14 +696,22 @@ function DepositDialog({
     const result = await stateFn({ data: { portfolioId } });
     if (activePortfolioIdRef.current !== portfolioId) return result;
     setServiceConfigured(result.depositConnectionConfigured);
-    if (result.depositInstruction) {
-      const cents = result.depositInstruction.amountCents;
+    const currentInstruction = result.depositInstruction;
+    if (currentInstruction && ignoredDepositInstructionIdsRef.current.has(currentInstruction.id)) {
+      instructionRef.current = null;
+      setInstruction(null);
+      setAmount("");
+      setCredited(false);
+      setCancelled(true);
+    } else if (currentInstruction) {
+      const cents = currentInstruction.amountCents;
       const nextInstruction = {
-        id: result.depositInstruction.id,
+        id: currentInstruction.id,
         amountCents: cents,
         command: `/db pay into RMA ${(cents / 100).toFixed(2)}`,
         status: "PENDING",
       } satisfies DepositInstruction;
+      setCancelled(false);
       instructionRef.current = nextInstruction;
       setInstruction(nextInstruction);
       setAmount((cents / 100).toFixed(2));
@@ -739,6 +755,7 @@ function DepositDialog({
   async function makeCommand() {
     setBusy(true);
     setError(null);
+    setCancelled(false);
     setCredited(false);
     try {
       const result = await prepareFn({ data: { portfolioId, amount } });
@@ -749,6 +766,34 @@ function DepositDialog({
       setError(errorMessage(prepareError));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function cancelInstruction() {
+    if (!instruction || cancelBusy) return;
+    const instructionToCancel = instruction;
+    ignoredDepositInstructionIdsRef.current.add(instructionToCancel.id);
+    setCancelBusy(true);
+    setError(null);
+    try {
+      await cancelFn({ data: { instructionId: instructionToCancel.id } });
+      instructionRef.current = null;
+      setInstruction(null);
+      setAmount("");
+      setCredited(false);
+      setCancelled(true);
+      setCancelConfirmationOpen(false);
+    } catch (cancelError) {
+      ignoredDepositInstructionIdsRef.current.delete(instructionToCancel.id);
+      setCancelConfirmationOpen(false);
+      setError(errorMessage(cancelError));
+      try {
+        await loadState();
+      } catch {
+        // Keep the cancellation error visible if refreshing also fails.
+      }
+    } finally {
+      setCancelBusy(false);
     }
   }
 
@@ -769,7 +814,7 @@ function DepositDialog({
           portfolioId={portfolioId}
           onChange={onPortfolioChange}
           purpose="Deposit"
-          disabled={busy}
+          disabled={busy || cancelBusy}
         />
 
         {!verified ? (
@@ -810,9 +855,48 @@ function DepositDialog({
             <div className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] leading-relaxed text-[var(--terminal-muted)]">
               This command is for the linked Minecraft account. Send the exact amount to direct this deposit to {portfolioName}. Other payments are credited automatically to your oldest portfolio after Treasury confirms them.
             </div>
+            {cancelConfirmationOpen ? (
+              <div className="space-y-3 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3">
+                <p className="text-[12px] leading-relaxed text-[var(--terminal-muted)]">
+                  Cancel this deposit command? If you already sent the payment, it may still be credited to your oldest portfolio.
+                </p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={cancelBusy}
+                    onClick={() => setCancelConfirmationOpen(false)}
+                    className="min-h-10 rounded-full border border-[var(--terminal-border)] px-4 text-[12px] text-[var(--terminal-text)] disabled:opacity-50"
+                  >
+                    Keep command
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelBusy}
+                    onClick={() => void cancelInstruction()}
+                    className="min-h-10 rounded-full border border-[var(--terminal-red)]/40 px-4 text-[12px] text-[var(--terminal-red)] disabled:opacity-50"
+                  >
+                    {cancelBusy ? "Cancelling…" : "Cancel command"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => setCancelConfirmationOpen(true)}
+                className="min-h-10 rounded-full border border-[var(--terminal-border)] px-4 text-[12px] text-[var(--terminal-muted)] hover:bg-[var(--terminal-surface-2)] disabled:opacity-50"
+              >
+                Cancel deposit command
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
+            {cancelled ? (
+              <p role="status" className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] text-[var(--terminal-muted)]">
+                Deposit command cancelled. You can create another whenever you’re ready.
+              </p>
+            ) : null}
             <p className="text-[12px] leading-relaxed text-[var(--terminal-muted)]">
               You can skip this form and pay any amount directly in Minecraft with{" "}
               <code className="rounded bg-[var(--terminal-bg)] px-1.5 py-0.5 text-[11px] text-[var(--terminal-text)]">

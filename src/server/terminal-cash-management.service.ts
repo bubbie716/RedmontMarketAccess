@@ -611,6 +611,69 @@ export async function createTerminalDepositInstruction(
   };
 }
 
+export async function cancelTerminalDepositInstruction(
+  user: RobinhoodUser,
+  input: { instructionId: string },
+) {
+  requireDatabase();
+  const instructionId = input.instructionId.trim();
+  if (!instructionId) {
+    throw new CashManagementError("That deposit command is unavailable.", "DEPOSIT_COMMAND_NOT_ACTIVE");
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const instruction = await tx.terminalDepositInstruction.findFirst({
+      where: { id: instructionId, userId: user.id },
+      select: {
+        id: true,
+        portfolioId: true,
+        amountCents: true,
+        status: true,
+        portfolio: { select: { name: true } },
+      },
+    });
+    if (!instruction || instruction.status !== "PENDING") {
+      throw new CashManagementError("That deposit command is no longer active.", "DEPOSIT_COMMAND_NOT_ACTIVE");
+    }
+
+    const cancelled = await tx.terminalDepositInstruction.updateMany({
+      where: { id: instruction.id, userId: user.id, status: "PENDING" },
+      data: { status: "CANCELLED", activeUserId: null },
+    });
+    if (cancelled.count !== 1) {
+      throw new CashManagementError("That deposit command is no longer active.", "DEPOSIT_COMMAND_NOT_ACTIVE");
+    }
+
+    const auditInput: WriteAuditLogInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      targetUserId: user.id,
+      action: "TERMINAL_DEPOSIT_INSTRUCTION_CANCELLED",
+      entityType: "USER",
+      entityId: instruction.id,
+      description: "Cancelled a pending deposit command",
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        instructionId: instruction.id,
+        portfolioId: instruction.portfolioId,
+        portfolioName: instruction.portfolio.name,
+        amount: formatDollarCents(instruction.amountCents),
+        amountCents: instruction.amountCents,
+        currency: "FLORIN",
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { auditInput, auditMetadata };
+  });
+
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
+  return { instructionId, status: "CANCELLED" as const };
+}
+
 export async function createManualWithdrawalRequest(
   user: RobinhoodUser,
   input: { portfolioId: string; amount: string },
