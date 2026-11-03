@@ -3,16 +3,7 @@ import {
   isDiscordProductAwareRoutingEnabled,
   resolveDiscordEventDefinition,
 } from "@/lib/discord/discord-event-registry";
-import { buildEventPremiumEmbed } from "@/lib/discord/discord-premium-embed";
-import {
-  buildProductPremiumNotification,
-  isDiscordProductPremiumEmbedsEnabled,
-} from "@/lib/discord/discord-product-notification-templates";
-import {
-  formatStaffAuditAction,
-  formatStaffAuditMessage,
-} from "@/lib/staff-audit/staff-audit-format";
-import { sanitizeStaffAuditDetails } from "@/lib/staff-audit/staff-audit-privacy";
+import { formatStaffAuditMessage } from "@/lib/staff-audit/staff-audit-format";
 import type { SendStaffAuditMessageInput } from "@/lib/staff-audit/staff-audit-types";
 import { formatRobinhoodUserHandle } from "@/lib/auth/user-display";
 import { prisma } from "@/server/db";
@@ -45,87 +36,30 @@ function shouldSkipDuplicate(dedupeKey: string | undefined): boolean {
 export async function resolveStaffAuditActorName(
   actorUserId: string | undefined,
   actorName?: string,
+  actorDiscordId?: string,
 ): Promise<string> {
   const trimmed = actorName?.trim();
   if (trimmed) return trimmed.slice(0, 100);
-  if (!actorUserId) return "System";
+  if (!actorUserId) {
+    return actorDiscordId ? `Discord ID ${actorDiscordId}` : "System";
+  }
 
   const user = await prisma.user.findUnique({
     where: { id: actorUserId },
-    select: { discordUsername: true, minecraftUsername: true },
+    select: { discordUsername: true, minecraftUsername: true, discordId: true },
   });
   if (!user) return "Unknown user";
 
-  return formatRobinhoodUserHandle(user).slice(0, 100);
+  const discordId = actorDiscordId ?? user.discordId;
+  const suffix = discordId ? ` (Discord ID ${discordId})` : "";
+  return `${formatRobinhoodUserHandle(user)}${suffix}`.slice(0, 120);
 }
 
-/** Build premium staff embed + plain-text fallback (single delivery payload). */
-export function buildStaffAuditPremiumPayload(
+/** Build the single plain-text staff audit line. */
+export function buildStaffAuditPayload(
   input: SendStaffAuditMessageInput & { actorLabel: string },
-): {
-  content: string;
-  embed: Record<string, unknown>;
-  components: Record<string, unknown>[];
-} {
-  const content = formatStaffAuditMessage(input);
-  const productSource = staffAuditProductToSource(input.product);
-  const details = sanitizeStaffAuditDetails(input.details);
-  const eventType = input.eventType?.trim() || input.action;
-
-  // Prefer typed Redmont Market Access templates when premium embeds are enabled.
-  if (isDiscordProductPremiumEmbedsEnabled() && productSource === "terminal") {
-    const premium = buildProductPremiumNotification({
-      eventType,
-      audience: "staff",
-      title: formatStaffAuditAction(input.action, input.source),
-      body: details ?? content,
-      linkUrl: input.internalUrl,
-      correlationId: input.dedupeKey,
-      severity: input.severity,
-      metadata: {
-        status: input.severity ?? undefined,
-      },
-    });
-    if (premium) {
-      // Keep Actor field for staff operational context.
-      const fields = Array.isArray(premium.embed.fields)
-        ? [...(premium.embed.fields as Array<Record<string, unknown>>)]
-        : [];
-      fields.unshift(
-        { name: "Actor", value: input.actorLabel, inline: true },
-        { name: "Product", value: input.product, inline: true },
-      );
-      return {
-        content: premium.plainText.slice(0, 2000) || content,
-        embed: { ...premium.embed, fields: fields.slice(0, 25) },
-        components: premium.components,
-      };
-    }
-  }
-
-  try {
-    const built = buildEventPremiumEmbed({
-      eventType,
-      product: productSource,
-      severity: input.severity,
-      title: formatStaffAuditAction(input.action, input.source),
-      description: details ?? undefined,
-      fields: [
-        { name: "Actor", value: input.actorLabel, inline: true },
-        { name: "Product", value: input.product, inline: true },
-      ],
-      linkUrl: input.internalUrl,
-      correlationId: input.dedupeKey,
-    });
-    return {
-      // Plain-text fallback for legacy paths; same message — never a second send.
-      content: built.plainText.slice(0, 2000) || content,
-      embed: built.embed,
-      components: built.components,
-    };
-  } catch {
-    return { content, embed: {}, components: [] };
-  }
+): string {
+  return formatStaffAuditMessage(input);
 }
 
 export async function sendStaffAuditMessageAsync(
@@ -149,10 +83,12 @@ export async function sendStaffAuditMessageAsync(
     return { sent: false, reason: "duplicate" };
   }
 
-  const actorLabel = await resolveStaffAuditActorName(input.actorUserId, input.actorName);
-  const premium = buildStaffAuditPremiumPayload({ ...input, actorLabel });
-  const content = premium.content;
-  const hasEmbed = Boolean(premium.embed && Object.keys(premium.embed).length > 0);
+  const actorLabel = await resolveStaffAuditActorName(
+    input.actorUserId,
+    input.actorName,
+    input.actorDiscordId,
+  );
+  const content = buildStaffAuditPayload({ ...input, actorLabel });
 
   const {
     enqueueStaffAuditOutbox,
@@ -200,8 +136,6 @@ export async function sendStaffAuditMessageAsync(
     action: input.action,
     eventType: input.eventType,
     content,
-    embed: hasEmbed ? premium.embed : undefined,
-    components: hasEmbed ? premium.components : undefined,
     actorUserId: input.actorUserId,
     severity: input.severity,
     dedupeKey: input.dedupeKey,
@@ -216,8 +150,6 @@ export async function sendStaffAuditMessageAsync(
   const result = await dispatchStaffAuditDiscordMessage(content, {
     product: productSource,
     channelClass,
-    embed: hasEmbed ? premium.embed : undefined,
-    components: hasEmbed ? premium.components : undefined,
   });
 
   if (!result.sent) {

@@ -42,6 +42,50 @@ async function isUiLab(): Promise<boolean> {
   return isUiLabMode();
 }
 
+async function recordTerminalOrderAudit(input: {
+  user: { id: string; discordId: string };
+  order: OrderPreviewInput;
+  action: string;
+  description: string;
+  outcome: "SUCCEEDED" | "FAILED";
+  entityId?: string;
+  reason?: string;
+  orderId?: string;
+  status?: string;
+}): Promise<void> {
+  try {
+    const { writeAuditLog } = await import("@/server/audit.service");
+    await writeAuditLog({
+      actorUserId: input.user.id,
+      actorDiscordId: input.user.discordId,
+      targetUserId: input.user.id,
+      action: input.action,
+      entityType: "USER",
+      entityId: input.entityId,
+      description: input.description,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: input.outcome === "SUCCEEDED" ? "action" : "warning",
+        outcome: input.outcome,
+        portfolioId: input.order.portfolioId,
+        orderId: input.orderId ?? input.entityId ?? null,
+        symbol: input.order.symbol.trim().toUpperCase(),
+        side: input.order.side,
+        quantity: input.order.quantity,
+        orderType: input.order.type,
+        status: input.status ?? null,
+        ...(input.reason ? { reason: input.reason.slice(0, 300) } : {}),
+      },
+    });
+  } catch (error) {
+    console.error("[audit] stock order event could not be recorded", error);
+  }
+}
+
+function auditErrorReason(error: unknown): string {
+  return error instanceof Error ? error.message : "The order could not be completed.";
+}
+
 export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async () => {
   const user = await requireTerminalUser();
 
@@ -645,9 +689,18 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
       throw new Error("This symbol is not available for trading.");
     }
     if (!data.portfolioId?.trim()) {
+      const reason = "Portfolio is required";
+      await recordTerminalOrderAudit({
+        user,
+        order: data,
+        action: "TERMINAL_ORDER_REJECTED",
+        description: `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
+        outcome: "FAILED",
+        reason,
+      });
       return {
         ok: false as const,
-        errors: ["Portfolio is required"],
+        errors: [reason],
         code: "portfolio_required" as const,
       };
     }
@@ -665,19 +718,71 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
       return getUiLabDemonstrationClient(user.id).submitOrder(data);
     }
 
-    const { assertRmaUserMutationAllowed } = await import(
-      "@/server/terminal-mutation-guard.service"
-    );
-    await assertRmaUserMutationAllowed(user.id, "trade");
+    try {
+      const { assertRmaUserMutationAllowed } = await import(
+        "@/server/terminal-mutation-guard.service"
+      );
+      await assertRmaUserMutationAllowed(user.id, "trade");
 
-    const { getTerminalPortfolioForUser, assertCanTradePortfolio } = await import(
-      "@/lib/terminal/terminal-portfolio.service"
-    );
-    const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
-    assertCanTradePortfolio(user, portfolio);
-    // Block before persistence — do not create rejected local orders merely because TSE is down.
-    const { getTseClient } = await import("@/lib/terminal/tse-client");
-    return getTseClient({ userId: user.id }).submitOrder(data);
+      const { getTerminalPortfolioForUser, assertCanTradePortfolio } = await import(
+        "@/lib/terminal/terminal-portfolio.service"
+      );
+      const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
+      assertCanTradePortfolio(user, portfolio);
+      // Block before persistence — do not create rejected local orders merely because TSE is down.
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const result = await getTseClient({ userId: user.id }).submitOrder(data);
+      if (!result.ok || result.order.status === "rejected") {
+        const reason = result.ok
+          ? result.order.rejectReason ?? "The market rejected this order."
+          : result.errors.join(" ");
+        await recordTerminalOrderAudit({
+          user,
+          order: data,
+          action: "TERMINAL_ORDER_REJECTED",
+          description: `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
+          outcome: "FAILED",
+          entityId: result.ok ? result.order.id : undefined,
+          reason,
+          status: result.ok ? result.order.status : undefined,
+        });
+        return result;
+      }
+
+      await recordTerminalOrderAudit({
+        user,
+        order: data,
+        action: "TERMINAL_ORDER_PLACED",
+        description: `Placed ${data.side} order for ${result.order.quantity} ${result.order.symbol}`,
+        outcome: "SUCCEEDED",
+        entityId: result.order.id,
+        orderId: result.order.id,
+        status: result.order.status,
+      });
+      if (result.order.status === "filled") {
+        await recordTerminalOrderAudit({
+          user,
+          order: data,
+          action: "TERMINAL_ORDER_FILLED",
+          description: `Filled ${data.side} order for ${result.order.filledQuantity} ${result.order.symbol}`,
+          outcome: "SUCCEEDED",
+          entityId: result.order.id,
+          orderId: result.order.id,
+          status: result.order.status,
+        });
+      }
+      return result;
+    } catch (error) {
+      await recordTerminalOrderAudit({
+        user,
+        order: data,
+        action: "TERMINAL_ORDER_REJECTED",
+        description: `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
+        outcome: "FAILED",
+        reason: auditErrorReason(error),
+      });
+      throw error;
+    }
   });
 
 export const cancelTerminalOrder = createServerFn({ method: "POST" })
@@ -698,13 +803,56 @@ export const cancelTerminalOrder = createServerFn({ method: "POST" })
       return getUiLabDemonstrationClient(user.id).cancelOrder(data.portfolioId, data.orderId);
     }
 
-    const { getTerminalPortfolioForUser, assertCanTradePortfolio } = await import(
-      "@/lib/terminal/terminal-portfolio.service"
-    );
-    const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
-    assertCanTradePortfolio(user, portfolio);
-    const { getTseClient } = await import("@/lib/terminal/tse-client");
-    return getTseClient({ userId: user.id }).cancelOrder(data.portfolioId, data.orderId);
+    const orderInput: OrderPreviewInput = {
+      portfolioId: data.portfolioId,
+      symbol: "",
+      side: "buy",
+      type: "market",
+      quantity: 0,
+    };
+    try {
+      const { getTerminalPortfolioForUser, assertCanTradePortfolio } = await import(
+        "@/lib/terminal/terminal-portfolio.service"
+      );
+      const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
+      assertCanTradePortfolio(user, portfolio);
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const result = await getTseClient({ userId: user.id }).cancelOrder(data.portfolioId, data.orderId);
+      if (!result.ok) {
+        await recordTerminalOrderAudit({
+          user,
+          order: orderInput,
+          action: "TERMINAL_ORDER_CANCEL_REJECTED",
+          description: `Order cancellation rejected for ${data.orderId}`,
+          outcome: "FAILED",
+          entityId: data.orderId,
+          reason: result.errors.join(" "),
+        });
+        return result;
+      }
+      await recordTerminalOrderAudit({
+        user,
+        order: orderInput,
+        action: "TERMINAL_ORDER_CANCELLED",
+        description: `Cancelled ${result.order.side} order for ${result.order.quantity} ${result.order.symbol}`,
+        outcome: "SUCCEEDED",
+        entityId: result.order.id,
+        orderId: result.order.id,
+        status: result.order.status,
+      });
+      return result;
+    } catch (error) {
+      await recordTerminalOrderAudit({
+        user,
+        order: orderInput,
+        action: "TERMINAL_ORDER_CANCEL_REJECTED",
+        description: `Order cancellation rejected for ${data.orderId}`,
+        outcome: "FAILED",
+        entityId: data.orderId,
+        reason: auditErrorReason(error),
+      });
+      throw error;
+    }
   });
 
 export const searchTerminalSymbols = createServerFn({ method: "GET" })

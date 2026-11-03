@@ -271,6 +271,10 @@ async function executeTerminalCryptoOrder(
   }
 
   let result: CryptoOrderFillResult;
+  const auditEvents: Array<{
+    input: import("@/lib/internal/audit.types").WriteAuditLogInput;
+    metadata: Record<string, unknown>;
+  }> = [];
 
   try {
     result = await prisma.$transaction(async (tx) => {
@@ -905,6 +909,41 @@ async function executeTerminalCryptoOrder(
         });
       }
 
+      const commonAuditMetadata = {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        orderId: order.id,
+        settlementId: settlement.id,
+        symbol: asset.symbol,
+        side: parsed.side,
+        quantity: serializeCryptoQuantity(quote.executedQuantity),
+        grossTradeValue: serializeCryptoMoney(grossTradeValue),
+        totalFee: serializeCryptoMoney(quote.fees.totalFee),
+      };
+      const placementAuditInput = {
+        actorUserId: user.id,
+        actorDiscordId: user.discordId,
+        targetUserId: portfolio.ownerUserId ?? user.id,
+        action: "TERMINAL_CRYPTO_ORDER_PLACED",
+        entityType: "TERMINAL_CRYPTO_ORDER" as const,
+        entityId: order.id,
+        description: `Placed ${parsed.side.toLowerCase()} order for ${serializeCryptoQuantity(quote.executedQuantity)} ${asset.symbol}`,
+        metadata: commonAuditMetadata,
+      };
+      const filledAuditInput = {
+        ...placementAuditInput,
+        action: "TERMINAL_CRYPTO_ORDER_FILLED",
+        description: `${parsed.side === "BUY" ? "Bought" : "Sold"} ${serializeCryptoQuantity(quote.executedQuantity)} ${asset.symbol}`,
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const placementMetadata = await writeAuditLogInTransaction(tx, placementAuditInput);
+      const filledMetadata = await writeAuditLogInTransaction(tx, filledAuditInput);
+      auditEvents.push(
+        { input: placementAuditInput, metadata: placementMetadata },
+        { input: filledAuditInput, metadata: filledMetadata },
+      );
+
       return fillResultFromSettlement({
         orderId: order.id,
         settlement,
@@ -981,28 +1020,9 @@ async function executeTerminalCryptoOrder(
     mapCryptoPricingError(error);
   }
 
-  // Post-commit audit + notification (never roll back settlement)
-  try {
-    const { writeAuditLog } = await import("@/server/audit.service");
-    await writeAuditLog({
-      actorUserId: user.id,
-      action: "TERMINAL_CRYPTO_ORDER_FILLED",
-      entityType: "TERMINAL_CRYPTO_ORDER",
-      entityId: result.orderId,
-      description: `${result.side === "BUY" ? "Bought" : "Sold"} ${result.executedQuantity} ${result.symbol}`,
-      targetUserId: portfolio.ownerUserId ?? user.id,
-      metadata: {
-        source: "CUSTOMER",
-        orderId: result.orderId,
-        settlementId: result.settlementId,
-        symbol: result.symbol,
-        side: result.side,
-        grossTradeValue: result.grossTradeValue,
-        totalFee: result.totalFee,
-      },
-    });
-  } catch {
-    /* ignore */
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  for (const event of auditEvents) {
+    await notifyAuditLogAfterCommit(event.input, event.metadata);
   }
 
   try {

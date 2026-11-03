@@ -29,7 +29,7 @@ Never put a bot token in browser code or reuse another product's bot token. Keep
 - Legacy outbox workers are disabled in this app; only the Redmont Market Access worker may claim rows.
 - Unknown or non-Redmont Market Access customer events fail closed instead of being branded or delivered as Redmont Market Access.
 - Staff commands are restricted to the RMA guild. Staff access comes from the static user ID list or the database-backed `ROBINHOOD_ADMIN` assignment managed by `/give-admin` and `/remove-admin`; owner-only actions remain restricted to owner IDs in the environment. Website sessions ignore this assignment. Command replies are ephemeral; the withdrawal queue channel must be private to RMA staff.
-- The staff audit channel gets one plain-text line per command outcome with the command action, what changed, and the supplied reason when present: successful commands say “succeeded”; denied or failed commands say “attempted.” The initial attempt is not sent separately, and command audit lines do not use embeds.
+- The staff audit channel gets one plain-text line per command outcome and app audit event. Command lines include the command action and say “succeeded” or “attempted”; app-event lines describe what changed and include a supplied reason. Staff audit lines do not use embeds. Customer notifications may keep their existing embed format.
 - The staff-bot code is maintained in a separate repository. Run it from that repository with npm run dev; register or update guild commands there with npm run register-commands.
 
 ## Brand safety

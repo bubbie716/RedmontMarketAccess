@@ -11,6 +11,7 @@ export type SendStaffAuditMessageInput = {
   eventType?: string;
   actorName?: string;
   actorUserId?: string;
+  actorDiscordId?: string;
   details?: string | string[];
   internalUrl?: string;
   severity?: StaffAuditSeverity;

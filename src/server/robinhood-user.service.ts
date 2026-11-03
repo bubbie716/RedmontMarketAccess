@@ -3,7 +3,7 @@ import type { RobinhoodUser, DiscordProfile } from "@/lib/auth/types";
 import { fromDbAccountStatus } from "@/server/enum-map";
 import { prisma } from "@/server/db";
 
-type RobinhoodUserRecord = Prisma.UserGetPayload<{}>;
+type RobinhoodUserRecord = Prisma.UserGetPayload<Prisma.UserDefaultArgs>;
 
 function toRobinhoodUser(user: RobinhoodUserRecord): RobinhoodUser {
   const avatarUrl = user.discordAvatar
@@ -53,10 +53,30 @@ export async function upsertRobinhoodUserFromDiscord(
   let user: RobinhoodUserRecord;
   let created = false;
   try {
-    user = await prisma.user.create({
-      data: createData,
+    const result = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({ data: createData });
+      const auditInput = {
+        actorUserId: createdUser.id,
+        actorDiscordId: createdUser.discordId,
+        targetUserId: createdUser.id,
+        action: "USER_SIGNED_UP",
+        entityType: "USER" as const,
+        entityId: createdUser.id,
+        description: "Signed up for Redmont Market Access",
+        metadata: {
+          source: "WEBSITE",
+          severity: "action",
+          outcome: "SUCCEEDED",
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const metadata = await writeAuditLogInTransaction(tx, auditInput);
+      return { user: createdUser, auditInput, metadata };
     });
+    user = result.user;
     created = true;
+    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+    await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
   } catch (error) {
     const isUniqueConflict =
       typeof error === "object" &&

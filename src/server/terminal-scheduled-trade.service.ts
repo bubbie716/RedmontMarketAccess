@@ -591,53 +591,64 @@ export async function createScheduledTrade(
       ? (input.florinAmount ?? null)
       : null;
 
-  const row = await prisma.terminalScheduledTradeInstruction.create({
-    data: {
-      portfolioId: input.portfolioId,
-      createdByUserId: user.id,
-      symbol,
-      side: input.side === "buy" ? "BUY" : "SELL",
-      orderType: "MARKET",
-      instrumentKind: instrumentKind === "CRYPTO" ? "CRYPTO" : "STOCK",
-      executionVenue: instrumentKind === "CRYPTO" ? "ROBINHOOD_CRYPTO" : "TSE",
-      sizingMode: sizingMode === "FLORIN_AMOUNT" ? "FLORIN_AMOUNT" : "QUANTITY",
-      quantity,
-      florinAmount,
-      maxPriceImpactPercent,
-      scheduleType: toDbScheduleType(input.scheduleType),
-      frequency: toDbFrequency(input.frequency),
-      startAt,
-      nextRunAt: startAt,
-      endAt,
-      timeZonePolicy: TERMINAL_SCHEDULED_TRADE_TIME_ZONE_POLICY,
-      status: "ACTIVE",
-    },
-    include: {
-      portfolio: { select: { name: true } },
-      occurrences: true,
-    },
-  });
-
-  const { writeAuditLog } = await import("@/server/audit.service");
-  const { auditSourceMetadata } = await import("@/lib/internal/audit-metadata");
   const sizeLabel =
     instrumentKind === "CRYPTO" && sizingMode === "FLORIN_AMOUNT"
       ? `$${florinAmount}`
       : String(quantity);
-  await writeAuditLog({
-    actorUserId: user.id,
-    action: "TERMINAL_SCHEDULED_TRADE_CREATED",
-    entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION",
-    entityId: row.id,
-    description: `Scheduled ${input.side} ${sizeLabel} ${symbol}`,
-    targetUserId: portfolio.ownerUserId ?? user.id,
-    metadata: auditSourceMetadata("website", {
-      portfolioId: input.portfolioId,
-      scheduleType: input.scheduleType,
-      instrumentKind,
-      startAt: startAt.toISOString(),
-    }),
+  const result = await prisma.$transaction(async (tx) => {
+    const row = await tx.terminalScheduledTradeInstruction.create({
+      data: {
+        portfolioId: input.portfolioId,
+        createdByUserId: user.id,
+        symbol,
+        side: input.side === "buy" ? "BUY" : "SELL",
+        orderType: "MARKET",
+        instrumentKind: instrumentKind === "CRYPTO" ? "CRYPTO" : "STOCK",
+        executionVenue: instrumentKind === "CRYPTO" ? "ROBINHOOD_CRYPTO" : "TSE",
+        sizingMode: sizingMode === "FLORIN_AMOUNT" ? "FLORIN_AMOUNT" : "QUANTITY",
+        quantity,
+        florinAmount,
+        maxPriceImpactPercent,
+        scheduleType: toDbScheduleType(input.scheduleType),
+        frequency: toDbFrequency(input.frequency),
+        startAt,
+        nextRunAt: startAt,
+        endAt,
+        timeZonePolicy: TERMINAL_SCHEDULED_TRADE_TIME_ZONE_POLICY,
+        status: "ACTIVE",
+      },
+      include: {
+        portfolio: { select: { name: true } },
+        occurrences: true,
+      },
+    });
+
+    const auditInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      action: "TERMINAL_SCHEDULED_TRADE_CREATED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: row.id,
+      description: `Scheduled ${input.side} ${sizeLabel} ${symbol}`,
+      targetUserId: portfolio.ownerUserId ?? user.id,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        portfolioId: input.portfolioId,
+        scheduleType: input.scheduleType,
+        instrumentKind,
+        startAt: startAt.toISOString(),
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { row, auditInput, metadata };
   });
+
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+  const row = result.row;
 
   const { notifyTerminalScheduledTradeCreated } = await import(
     "@/server/terminal-scheduled-trade-notification.service"
@@ -686,14 +697,38 @@ export async function pauseScheduledTrade(
   if (existing.createdByUserId !== user.id) badRequest("Only the creator can pause this schedule.");
   if (existing.status !== "ACTIVE") badRequest("Only active schedules can be paused.");
 
-  const row = await prisma.terminalScheduledTradeInstruction.update({
-    where: { id: instructionId },
-    data: { status: "PAUSED", pausedAt: new Date(), version: { increment: 1 } },
-    include: {
-      portfolio: { select: { name: true } },
-      occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const row = await tx.terminalScheduledTradeInstruction.update({
+      where: { id: instructionId },
+      data: { status: "PAUSED", pausedAt: new Date(), version: { increment: 1 } },
+      include: {
+        portfolio: { select: { name: true } },
+        occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
+      },
+    });
+    const auditInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      targetUserId: user.id,
+      action: "TERMINAL_SCHEDULED_TRADE_PAUSED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: row.id,
+      description: `Paused scheduled ${row.side.toLowerCase()} order for ${decimalToNumber(row.quantity)} ${row.symbol}`,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        portfolioId: row.portfolioId,
+        symbol: row.symbol,
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { row, auditInput, metadata };
   });
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+  const row = result.row;
 
   const { notifyTerminalScheduledTradePaused } = await import(
     "@/server/terminal-scheduled-trade-notification.service"
@@ -810,20 +845,45 @@ export async function resumeScheduledTrade(
   const nextRunAt = calculateResumeNextRunAt(existing, now);
   if (!nextRunAt) badRequest("This schedule has no upcoming runs.");
 
-  const row = await prisma.terminalScheduledTradeInstruction.update({
-    where: { id: instructionId },
-    data: {
-      status: "ACTIVE",
-      nextRunAt,
-      resumedAt: now,
-      consecutiveFailures: 0,
-      version: { increment: 1 },
-    },
-    include: {
-      portfolio: { select: { name: true } },
-      occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const row = await tx.terminalScheduledTradeInstruction.update({
+      where: { id: instructionId },
+      data: {
+        status: "ACTIVE",
+        nextRunAt,
+        resumedAt: now,
+        consecutiveFailures: 0,
+        version: { increment: 1 },
+      },
+      include: {
+        portfolio: { select: { name: true } },
+        occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
+      },
+    });
+    const auditInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      targetUserId: user.id,
+      action: "TERMINAL_SCHEDULED_TRADE_RESUMED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: row.id,
+      description: `Resumed scheduled ${row.side.toLowerCase()} order for ${decimalToNumber(row.quantity)} ${row.symbol}`,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        portfolioId: row.portfolioId,
+        symbol: row.symbol,
+        nextRunAt: nextRunAt.toISOString(),
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { row, auditInput, metadata };
   });
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+  const row = result.row;
 
   const { notifyTerminalScheduledTradeResumed } = await import(
     "@/server/terminal-scheduled-trade-notification.service"
@@ -843,14 +903,38 @@ export async function cancelScheduledTrade(
     badRequest("This schedule cannot be cancelled.");
   }
 
-  const row = await prisma.terminalScheduledTradeInstruction.update({
-    where: { id: instructionId },
-    data: { status: "CANCELLED", cancelledAt: new Date(), nextRunAt: null, version: { increment: 1 } },
-    include: {
-      portfolio: { select: { name: true } },
-      occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const row = await tx.terminalScheduledTradeInstruction.update({
+      where: { id: instructionId },
+      data: { status: "CANCELLED", cancelledAt: new Date(), nextRunAt: null, version: { increment: 1 } },
+      include: {
+        portfolio: { select: { name: true } },
+        occurrences: { orderBy: { scheduledRunAt: "desc" }, take: 12 },
+      },
+    });
+    const auditInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      targetUserId: user.id,
+      action: "TERMINAL_SCHEDULED_TRADE_CANCELLED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: row.id,
+      description: `Cancelled scheduled ${row.side.toLowerCase()} order for ${decimalToNumber(row.quantity)} ${row.symbol}`,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        portfolioId: row.portfolioId,
+        symbol: row.symbol,
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { row, auditInput, metadata };
   });
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+  const row = result.row;
 
   const { notifyTerminalScheduledTradeCancelled } = await import(
     "@/server/terminal-scheduled-trade-notification.service"

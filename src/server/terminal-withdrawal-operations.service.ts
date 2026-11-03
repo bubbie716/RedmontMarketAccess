@@ -224,7 +224,9 @@ export async function resolveWithdrawalFromDiscord(input: {
       action: input.action === "paid" ? "TERMINAL_WITHDRAWAL_PAID" : "TERMINAL_WITHDRAWAL_REJECTED",
       entityType: "USER",
       entityId: request.id,
-      description: input.action === "paid" ? "Marked manual withdrawal paid" : "Rejected withdrawal and released reserved cash",
+      description: input.action === "paid"
+        ? `Marked a ${(amountCents / 100).toFixed(2)} withdrawal from ${request.portfolio.name} as paid`
+        : `Rejected a ${(amountCents / 100).toFixed(2)} withdrawal from ${request.portfolio.name} and released reserved cash`,
       metadata: {
         source: "DISCORD_BOT",
         severity: "action",

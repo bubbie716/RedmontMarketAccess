@@ -2,7 +2,6 @@ import { resolvePublicLinkUrl } from "@/lib/discord/notification-dm";
 import { sanitizeStaffAuditDetails } from "@/lib/staff-audit/staff-audit-privacy";
 import type {
   SendStaffAuditMessageInput,
-  StaffAuditSeverity,
   StaffAuditSource,
 } from "@/lib/staff-audit/staff-audit-types";
 
@@ -24,23 +23,7 @@ export function formatStaffAuditAction(action: string, source?: StaffAuditSource
 export function formatStaffAuditMessage(
   input: SendStaffAuditMessageInput & { actorLabel: string },
 ): string {
-  const severity: StaffAuditSeverity = input.severity ?? "INFO";
-  const action = formatStaffAuditAction(input.action, input.source);
-  const segments = [
-    `[${severity}]`,
-    `[${input.product}]`,
-    `${action} — ${input.actorLabel}`,
-  ];
-
-  const details = sanitizeStaffAuditDetails(input.details);
-  if (details) {
-    segments.push(`— ${details}`);
-  }
-
-  const viewLink = buildStaffAuditViewLink(input.internalUrl);
-  if (viewLink) {
-    segments.push(`— View: ${viewLink}`);
-  }
-
-  return segments.join(" ").slice(0, 2000);
+  const action = sanitizeStaffAuditDetails(input.details) ?? formatStaffAuditAction(input.action, input.source);
+  const actor = sanitizeStaffAuditDetails(input.actorLabel) ?? "System";
+  return `${action} — by ${actor}`.slice(0, 1000);
 }

@@ -10,6 +10,11 @@ type AuditRowRecord = Prisma.AuditLogGetPayload<{
 type AuditLogWriteClient = Pick<Prisma.TransactionClient, "auditLog">;
 
 function mapAuditRow(row: AuditRowRecord, targetUsername: string | null): AuditLogRow {
+  const metadata =
+    row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      ? (row.metadata as Record<string, unknown>)
+      : null;
+  const source = metadata?.source;
   return {
     id: row.id,
     actorUserId: row.actorUserId,
@@ -18,17 +23,18 @@ function mapAuditRow(row: AuditRowRecord, targetUsername: string | null): AuditL
       ? formatRobinhoodUserHandle(row.actor)
       : row.actorDiscordId
         ? "Discord ID " + row.actorDiscordId
-        : "Unknown actor",
+        : source === "CRON"
+          ? "Treasury poll"
+          : source === "SYSTEM"
+            ? "System"
+            : "Unknown actor",
     targetUserId: row.targetUserId,
     targetUsername,
     action: row.action,
     entityType: row.entityType,
     entityId: row.entityId,
     description: row.description,
-    metadata:
-      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-        ? (row.metadata as Record<string, unknown>)
-        : null,
+    metadata,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -48,7 +54,8 @@ function buildAuditLogData(
 ) {
   const actorUserId = input.actorUserId?.trim() || null;
   const actorDiscordId = input.actorDiscordId?.trim() || null;
-  if (!actorUserId && !actorDiscordId) {
+  const systemSource = metadata.source === "CRON" || metadata.source === "SYSTEM";
+  if (!actorUserId && !actorDiscordId && !systemSource) {
     throw new Error("An audit event requires a Discord actor ID or an RMA user ID.");
   }
 

@@ -746,7 +746,7 @@ async function recordSuccess(
     endedAt = now;
   }
 
-  await prisma.$transaction(async (tx) => {
+  const auditResult = await prisma.$transaction(async (tx) => {
     await tx.terminalScheduledTradeOccurrence.update({
       where: { id: occurrenceId },
       data: {
@@ -776,7 +776,37 @@ async function recordSuccess(
         version: { increment: 1 },
       },
     });
+
+    const owner = await tx.user.findUniqueOrThrow({
+      where: { id: instruction.createdByUserId },
+      select: { discordId: true, discordUsername: true },
+    });
+    const auditInput = {
+      targetUserId: instruction.createdByUserId,
+      action: "TERMINAL_SCHEDULED_TRADE_EXECUTED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: occurrenceId,
+      description: `Executed scheduled ${instruction.side.toLowerCase()} order for ${decimalToNumber(instruction.quantity)} ${instruction.symbol} for ${owner.discordUsername} (Discord ID ${owner.discordId})`,
+      metadata: {
+        source: "CRON",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        instructionId: instruction.id,
+        occurrenceId,
+        orderId,
+        portfolioId: instruction.portfolioId,
+        symbol: instruction.symbol,
+        side: instruction.side,
+        quantity: decimalToNumber(instruction.quantity),
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { auditInput, metadata };
   });
+
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(auditResult.auditInput, auditResult.metadata);
 
   const { notifyTerminalScheduledTradeOrderSubmitted, notifyTerminalScheduledTradeCompleted, notifyTerminalScheduledTradeEnded } =
     await import("@/server/terminal-scheduled-trade-notification.service");
@@ -835,7 +865,7 @@ async function recordPermanentFailure(
     }
   }
 
-  await prisma.$transaction(async (tx) => {
+  const auditResult = await prisma.$transaction(async (tx) => {
     await tx.terminalScheduledTradeOccurrence.update({
       where: { id: occurrenceId },
       data: {
@@ -864,7 +894,36 @@ async function recordPermanentFailure(
         version: { increment: 1 },
       },
     });
+
+    const owner = await tx.user.findUniqueOrThrow({
+      where: { id: instruction.createdByUserId },
+      select: { discordId: true, discordUsername: true },
+    });
+    const auditInput = {
+      targetUserId: instruction.createdByUserId,
+      action: "TERMINAL_SCHEDULED_TRADE_REJECTED",
+      entityType: "TERMINAL_SCHEDULED_TRADE_INSTRUCTION" as const,
+      entityId: occurrenceId,
+      description: `Scheduled ${instruction.side.toLowerCase()} order for ${decimalToNumber(instruction.quantity)} ${instruction.symbol} was rejected for ${owner.discordUsername} (Discord ID ${owner.discordId})`,
+      metadata: {
+        source: "CRON",
+        severity: "warning",
+        outcome: "FAILED",
+        instructionId: instruction.id,
+        occurrenceId,
+        portfolioId: instruction.portfolioId,
+        symbol: instruction.symbol,
+        side: instruction.side,
+        reason: failure.customerSummary,
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const metadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { auditInput, metadata };
   });
+
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(auditResult.auditInput, auditResult.metadata);
 
   const { notifyTerminalScheduledTradeAttemptFailed } = await import(
     "@/server/terminal-scheduled-trade-notification.service"

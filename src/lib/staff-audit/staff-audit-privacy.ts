@@ -25,6 +25,8 @@ export function sanitizeStaffAuditDetails(details: string | string[] | undefined
     .replace(CARD_NUMBER_PATTERN, "****")
     .replace(LONG_TOKEN_PATTERN, "[redacted]")
     .replace(/https?:\/\/\S+/g, "[link]")
+    .replace(/@/g, "@\u200b")
+    .replace(/([\\`*_~|>])/g, "\\$1")
     .replace(/\s+/g, " ")
     .trim();
 

@@ -755,7 +755,7 @@ export async function createManualWithdrawalRequest(
         action: "TERMINAL_WITHDRAWAL_REQUESTED",
         entityType: "USER",
         entityId: withdrawal.id,
-        description: "Requested a manual withdrawal",
+        description: `Requested a ${formatDollarCents(amountCents)} withdrawal from ${portfolio.name}`,
         metadata: {
           source: "CUSTOMER_APP",
           severity: "action",
@@ -818,7 +818,7 @@ export async function transferCashBetweenPortfolios(
   const transferId = crypto.randomUUID();
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       await assertCashMutationAllowed(user.id, "transfer", tx);
       const portfolios = await tx.terminalPortfolio.findMany({
         where: {
@@ -937,15 +937,48 @@ export async function transferCashBetweenPortfolios(
         ],
       });
 
+      const auditInput: WriteAuditLogInput = {
+        actorUserId: user.id,
+        actorDiscordId: user.discordId,
+        targetUserId: user.id,
+        action: "TERMINAL_CASH_TRANSFERRED",
+        entityType: "USER",
+        entityId: transferId,
+        description: `Transferred ${formatDollarCents(amountCents)} from ${fromPortfolio.name} to ${toPortfolio.name}`,
+        metadata: {
+          source: "CUSTOMER_APP",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          transferId,
+          fromPortfolioId: fromPortfolio.id,
+          fromPortfolioName: fromPortfolio.name,
+          toPortfolioId: toPortfolio.id,
+          toPortfolioName: toPortfolio.name,
+          amount: formatDollarCents(amountCents),
+          amountCents,
+          currency: "FLORIN",
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+
       return {
-        id: transferId,
-        amountCents,
-        fromPortfolioId: fromPortfolio.id,
-        fromPortfolioName: fromPortfolio.name,
-        toPortfolioId: toPortfolio.id,
-        toPortfolioName: toPortfolio.name,
+        transfer: {
+          id: transferId,
+          amountCents,
+          fromPortfolioId: fromPortfolio.id,
+          fromPortfolioName: fromPortfolio.name,
+          toPortfolioId: toPortfolio.id,
+          toPortfolioName: toPortfolio.name,
+        },
+        auditInput,
+        auditMetadata,
       };
     });
+
+    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+    await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
+    return result.transfer;
   } catch (error) {
     if (error instanceof CashManagementError) throw error;
     throw new CashManagementError(
@@ -1273,6 +1306,8 @@ async function processTreasuryTransaction(
     where: { minecraftUuid: initiatorUuid },
     select: {
       id: true,
+      discordId: true,
+      discordUsername: true,
       minecraftUuid: true,
       minecraftUsername: true,
       minecraftVerifiedAt: true,
@@ -1292,7 +1327,7 @@ async function processTreasuryTransaction(
     });
 
     try {
-      const credited = await prisma.$transaction(async (tx) => {
+      const creditResult = await prisma.$transaction(async (tx) => {
         let portfolioId: string;
         if (instruction) {
           portfolioId = instruction.portfolioId;
@@ -1327,9 +1362,39 @@ async function processTreasuryTransaction(
           sourceId: instruction?.id ?? `treasury:${accountId}:${posting.postingId}`,
           minecraftUsername: verifiedMinecraftUsername,
         });
-        return true;
+        const portfolio = await tx.terminalPortfolio.findUniqueOrThrow({
+          where: { id: portfolioId },
+          select: { name: true },
+        });
+        const auditInput: WriteAuditLogInput = {
+          targetUserId: linkedUser.id,
+          action: "TERMINAL_DEPOSIT_CREDITED",
+          entityType: "USER",
+          entityId: instruction?.id ?? `treasury:${accountId}:${posting.postingId}`,
+          description: `Detected and credited ${formatDollarCents(amountCents)} deposit for ${linkedUser.discordUsername} (Discord ID ${linkedUser.discordId}) to ${portfolio.name}`,
+          metadata: {
+            source: "CRON",
+            severity: "action",
+            outcome: "SUCCEEDED",
+            depositInstructionId: instruction?.id ?? null,
+            treasuryAccountId: accountId.toString(),
+            postingId: posting.postingId,
+            transactionId: posting.txnId,
+            portfolioId,
+            portfolioName: portfolio.name,
+            amount: formatDollarCents(amountCents),
+            amountCents,
+            currency: "FLORIN",
+          },
+        };
+        const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+        const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+        return { auditInput, auditMetadata };
       });
-      return credited ? "credited" : "ignored";
+      if (!creditResult) return "ignored";
+      const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+      await notifyAuditLogAfterCommit(creditResult.auditInput, creditResult.auditMetadata);
+      return "credited";
     } catch (error) {
       if (
         error instanceof CashManagementError &&
@@ -1358,7 +1423,7 @@ async function processTreasuryTransaction(
   if (!challenge) return "ignored";
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const linkResult = await prisma.$transaction(async (tx) => {
       const linked = await tx.user.updateMany({
         where: { id: challenge.userId, minecraftVerifiedAt: null, minecraftUuid: null },
         data: {
@@ -1395,7 +1460,31 @@ async function processTreasuryTransaction(
         sourceId: challenge.id,
         minecraftUsername: challenge.minecraftUsername,
       });
+      const linkedRmaUser = await tx.user.findUniqueOrThrow({
+        where: { id: challenge.userId },
+        select: { discordId: true, discordUsername: true },
+      });
+      const auditInput: WriteAuditLogInput = {
+        targetUserId: challenge.userId,
+        action: "TERMINAL_MINECRAFT_ACCOUNT_LINKED",
+        entityType: "USER",
+        entityId: challenge.id,
+        description: `Linked Minecraft account ${challenge.minecraftUsername} for ${linkedRmaUser.discordUsername} (Discord ID ${linkedRmaUser.discordId})`,
+        metadata: {
+          source: "CRON",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          challengeId: challenge.id,
+          minecraftUsername: challenge.minecraftUsername,
+          treasuryPostingId: posting.postingId,
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+      return { auditInput, auditMetadata };
     });
+    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+    await notifyAuditLogAfterCommit(linkResult.auditInput, linkResult.auditMetadata);
     return "verification";
   } catch (error) {
     if (

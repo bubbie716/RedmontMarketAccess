@@ -305,7 +305,7 @@ export async function createTerminalPortfolio(
 
   const prisma = await requirePrisma();
   try {
-    const row = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const personalCount = await tx.terminalPortfolio.count({
         where: { ownerType: "PERSONAL", ownerUserId: user.id, status: "ACTIVE" },
       });
@@ -342,8 +342,30 @@ export async function createTerminalPortfolio(
         });
       }
 
-      return created;
+      const auditInput = {
+        actorUserId: user.id,
+        actorDiscordId: user.discordId,
+        targetUserId: user.id,
+        action: "TERMINAL_PORTFOLIO_CREATED",
+        entityType: "USER" as const,
+        entityId: created.id,
+        description: `Created portfolio ${created.name}`,
+        metadata: {
+          source: "CUSTOMER_APP",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          portfolioId: created.id,
+          portfolioName: created.name,
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const metadata = await writeAuditLogInTransaction(tx, auditInput);
+      return { row: created, auditInput, metadata };
     });
+
+    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+    await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+    const row = result.row;
 
     return toSummary(
       {
