@@ -14,6 +14,7 @@ export const getRouter = () => {
       site: getDefaultSiteConfig(),
       maintenanceScopes: emptyMaintenanceScopeFlags(),
       } satisfies RobinhoodRouterContext,
+    notFoundMode: "root",
     scrollRestoration: false,
     defaultPreloadStaleTime: 30_000,
     defaultStaleTime: 30_000,

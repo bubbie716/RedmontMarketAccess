@@ -6,6 +6,13 @@ export const fetchMaintenanceMode = createServerFn({ method: "GET" }).handler(as
   return getMaintenanceMode();
 });
 
+/** Public customer-facing maintenance notice; excludes operator identity and audit metadata. */
+export const fetchMaintenancePageNotice = createServerFn({ method: "GET" }).handler(async () => {
+  const { getMaintenanceMode } = await import("@/server/robinhood-platform-settings.service");
+  const maintenance = await getMaintenanceMode();
+  return { message: maintenance.message };
+});
+
 export const fetchMaintenanceModeSettings = createServerFn({ method: "GET" }).handler(async () => {
   const { getMaintenanceModeSettings } = await import("@/server/robinhood-platform-settings.service");
   return getMaintenanceModeSettings();

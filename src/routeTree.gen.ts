@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as MaintenanceRouteImport } from './routes/maintenance'
 import { Route as TerminalRouteRouteImport } from './routes/terminal/route'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TerminalIndexRouteImport } from './routes/terminal/index'
@@ -34,6 +35,11 @@ import { Route as ApiAuthDiscordRouteImport } from './routes/api/auth/discord'
 import { Route as TerminalOrdersScheduledInstructionIdRouteImport } from './routes/terminal/orders/scheduled.$instructionId'
 import { Route as ApiAuthDiscordCallbackRouteImport } from './routes/api/auth/discord/callback'
 
+const MaintenanceRoute = MaintenanceRouteImport.update({
+  id: '/maintenance',
+  path: '/maintenance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TerminalRouteRoute = TerminalRouteRouteImport.update({
   id: '/terminal',
   path: '/terminal',
@@ -164,6 +170,7 @@ const ApiAuthDiscordCallbackRoute = ApiAuthDiscordCallbackRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/terminal': typeof TerminalRouteRouteWithChildren
+  '/maintenance': typeof MaintenanceRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -189,6 +196,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/maintenance': typeof MaintenanceRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -215,6 +223,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/terminal': typeof TerminalRouteRouteWithChildren
+  '/maintenance': typeof MaintenanceRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -243,6 +252,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/terminal'
+    | '/maintenance'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -268,6 +278,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/maintenance'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -293,6 +304,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/terminal'
+    | '/maintenance'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -320,6 +332,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   TerminalRouteRoute: typeof TerminalRouteRouteWithChildren
+  MaintenanceRoute: typeof MaintenanceRoute
   LegalDocIdRoute: typeof LegalDocIdRoute
   LegalIndexRoute: typeof LegalIndexRoute
   ApiAuthDiscordRoute: typeof ApiAuthDiscordRouteWithChildren
@@ -331,6 +344,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/maintenance': {
+      id: '/maintenance'
+      path: '/maintenance'
+      fullPath: '/maintenance'
+      preLoaderRoute: typeof MaintenanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terminal': {
       id: '/terminal'
       path: '/terminal'
@@ -575,6 +595,7 @@ const ApiAuthDiscordRouteWithChildren = ApiAuthDiscordRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   TerminalRouteRoute: TerminalRouteRouteWithChildren,
+  MaintenanceRoute: MaintenanceRoute,
   LegalDocIdRoute: LegalDocIdRoute,
   LegalIndexRoute: LegalIndexRoute,
   ApiAuthDiscordRoute: ApiAuthDiscordRouteWithChildren,

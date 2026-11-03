@@ -39,9 +39,15 @@ const MARKET_AREA_PATH = `${MARKET_LINE_PATH} L1560 420 L-40 420 Z`;
 export function TerminalSignInPage({
   redirectTo = "/terminal",
   error,
+  variant = "landing",
+  message,
+  onRetry,
 }: {
   redirectTo?: string;
   error?: string;
+  variant?: "landing" | "maintenance" | "not-found" | "error";
+  message?: string;
+  onRetry?: () => void;
 }) {
   const user = useCurrentUser();
   const { theme, toggle } = useTheme();
@@ -84,7 +90,9 @@ export function TerminalSignInPage({
 
         <main className="flex flex-1 flex-col justify-center py-6 sm:py-10 lg:py-14">
           <div className="terminal-entrance-hero">
-            {user && displayName ? (
+            {variant !== "landing" ? (
+              <StatusHero variant={variant} message={message} onRetry={onRetry} />
+            ) : user && displayName ? (
               <SignedInContinue displayName={displayName} destination={destination} />
             ) : (
               <SignedOutHero
@@ -97,6 +105,74 @@ export function TerminalSignInPage({
 
       </div>
     </div>
+  );
+}
+
+function StatusHero({
+  variant,
+  message,
+  onRetry,
+}: {
+  variant: "maintenance" | "not-found" | "error";
+  message?: string;
+  onRetry?: () => void;
+}) {
+  const copy = {
+    maintenance: {
+      eyebrow: "TEMPORARILY UNAVAILABLE",
+      title: "We’ll be back soon.",
+      description: message || "Redmont Market Access is temporarily unavailable. Please check back shortly.",
+      action: "Check again",
+    },
+    "not-found": {
+      eyebrow: "PAGE NOT FOUND · 404",
+      title: "That page isn’t here.",
+      description: "The link may be out of date, or the address may have been entered incorrectly.",
+      action: "Return to Redmont Market Access",
+    },
+    error: {
+      eyebrow: "SOMETHING WENT WRONG",
+      title: "We hit a snag.",
+      description: "This page couldn’t load as expected. Please try again.",
+      action: "Try again",
+    },
+  }[variant];
+
+  return (
+    <>
+      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--terminal-muted)]">
+        {copy.eyebrow}
+      </p>
+      <h1 className="mt-3 text-[2.125rem] font-medium leading-[1.08] tracking-tight text-[var(--terminal-text)] sm:text-[2.75rem] lg:text-[3.25rem]">
+        {copy.title}
+      </h1>
+      <p className="mt-4 max-w-md text-[15px] leading-relaxed text-[var(--terminal-muted)] sm:text-[16px]">
+        {copy.description}
+      </p>
+
+      {variant === "not-found" ? (
+        <Link
+          to="/terminal"
+          className={cn(
+            "terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md px-5 py-2.5 text-[14px] font-medium",
+            "bg-[var(--terminal-green-fill)] text-black transition-opacity hover:opacity-95",
+          )}
+        >
+          {copy.action}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={onRetry ?? (() => window.location.reload())}
+          className={cn(
+            "terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md px-5 py-2.5 text-[14px] font-medium",
+            "bg-[var(--terminal-green-fill)] text-black transition-opacity hover:opacity-95",
+          )}
+        >
+          {copy.action}
+        </button>
+      )}
+    </>
   );
 }
 

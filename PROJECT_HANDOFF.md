@@ -80,6 +80,7 @@ Send requests to a private staff-only channel. The message should identify the u
 
 - Freeze blocks new trades, withdrawals, and transfers in server-side services, not only in Discord. The owner command cancels open orders where the market adapter supports it and pauses active schedules so they cannot execute after the freeze. Report failed cancellations for staff review. Keep deposits processing; credited funds remain locked until unfreeze. Unfreezing does not resume schedules automatically.
 - Maintenance should block new trades, transfers, and withdrawal requests while leaving deposit ingestion active so incoming money is not lost.
+- When either maintenance scope is enabled, customer page requests redirect to `/maintenance`, which shows the configured customer-facing message. RMA admins can bypass the page redirect; Discord OAuth and scheduled job endpoints remain available.
 
 ### Audit requirements
 
