@@ -354,16 +354,31 @@ export function CashManagementActions({
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [verificationOpen, setVerificationOpen] = useState(false);
+  const verificationTimerRef = useRef<number | null>(null);
 
   const selectedPortfolio =
     portfolios.find((portfolio) => portfolio.id === selectedPortfolioId) ?? portfolios[0];
+
+  useEffect(() => () => {
+    if (verificationTimerRef.current !== null) {
+      window.clearTimeout(verificationTimerRef.current);
+    }
+  }, []);
 
   if (!user || !selectedPortfolio) return null;
 
   function openVerification() {
     setDepositOpen(false);
     setWithdrawalOpen(false);
-    setVerificationOpen(true);
+    if (verificationTimerRef.current !== null) {
+      window.clearTimeout(verificationTimerRef.current);
+    }
+    // Let the current dialog finish closing before mounting the next one. Opening
+    // both in the same click lets Radix's dismiss/focus handling close verification.
+    verificationTimerRef.current = window.setTimeout(() => {
+      verificationTimerRef.current = null;
+      setVerificationOpen(true);
+    }, 250);
   }
 
   return (
