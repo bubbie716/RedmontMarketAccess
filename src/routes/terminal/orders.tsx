@@ -78,6 +78,10 @@ export type TerminalOrdersSearch = {
   scheduleSymbol?: string;
 };
 
+type TerminalOrdersSearchPatch = Partial<Omit<TerminalOrdersSearch, "instructionId">> & {
+  instructionId?: string | null;
+};
+
 export const Route = createFileRoute("/terminal/orders")({
   validateSearch: (search: Record<string, unknown>): TerminalOrdersSearch => ({
     portfolioId: typeof search.portfolioId === "string" ? search.portfolioId : undefined,
@@ -169,7 +173,7 @@ function TerminalActivityPage() {
 
   if (dedicatedScheduledDetail) return <Outlet />;
 
-  function updateSearch(patch: Partial<TerminalOrdersSearch>) {
+  function updateSearch(patch: TerminalOrdersSearchPatch) {
     void navigate({
       search: (prev) => ({
         portfolioId: patch.portfolioId !== undefined ? patch.portfolioId : prev.portfolioId,
@@ -177,7 +181,11 @@ function TerminalActivityPage() {
         side: patch.side ?? prev.side ?? "all",
         tab: patch.tab ?? prev.tab ?? "orders",
         instructionId:
-          patch.instructionId !== undefined ? patch.instructionId : prev.instructionId,
+          patch.instructionId === null
+            ? undefined
+            : patch.instructionId !== undefined
+              ? patch.instructionId
+              : prev.instructionId,
       }),
     });
   }
@@ -223,7 +231,7 @@ function TerminalActivityPage() {
           <button
             key={value}
             type="button"
-            onClick={() => updateSearch({ tab: value, instructionId: undefined })}
+            onClick={() => updateSearch({ tab: value, instructionId: null })}
             className={cn(
               "rounded-md px-3 py-2 text-[12px] min-h-11",
               tab === value
@@ -351,7 +359,7 @@ function TerminalActivityPage() {
 
       <Dialog
         open={Boolean(search.instructionId && scheduledDetail)}
-        onOpenChange={(open) => !open && updateSearch({ instructionId: undefined })}
+        onOpenChange={(open) => !open && updateSearch({ instructionId: null })}
       >
         <DialogContent className="border-[var(--terminal-border)] bg-[var(--terminal-surface)] text-[var(--terminal-text)]">
           {scheduledDetail ? (
