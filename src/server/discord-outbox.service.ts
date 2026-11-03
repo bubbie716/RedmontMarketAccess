@@ -376,9 +376,9 @@ export type EnqueueStaffAuditOutboxInput = {
 
 export async function enqueueStaffAuditOutbox(
   input: EnqueueStaffAuditOutboxInput,
-): Promise<string | null> {
+): Promise<{ rowId: string; idempotencyKey: string } | null> {
   let product = staffAuditProductToSource(input.product);
-  let channelClass: DiscordEventEnvelope["channelClass"] = "staff_ops";
+  const channelClass: DiscordEventEnvelope["channelClass"] = "staff_ops";
   let severity = input.severity;
   let deliveryPolicy: DiscordEventEnvelope["deliveryPolicy"] = "queued";
   const eventType = input.eventType?.trim() || input.action;
@@ -386,7 +386,6 @@ export async function enqueueStaffAuditOutbox(
     try {
       const def = resolveDiscordEventDefinition(eventType);
       product = def.product;
-      channelClass = def.channelClass === "customer_dm" ? "staff_ops" : def.channelClass;
       severity = severity ?? def.severity;
       deliveryPolicy = def.deliveryPolicy;
     } catch {
@@ -413,7 +412,7 @@ export async function enqueueStaffAuditOutbox(
     eventType,
   });
 
-  return enqueueDiscordOutboxEvent({
+  const rowId = await enqueueDiscordOutboxEvent({
     envelope: {
       idempotencyKey,
       product,
@@ -432,6 +431,7 @@ export async function enqueueStaffAuditOutbox(
       deliveryPolicy,
     },
   });
+  return rowId ? { rowId, idempotencyKey } : null;
 }
 
 function parseDisplayPayload(raw: unknown): DiscordSafeDisplayPayload | null {
@@ -555,15 +555,10 @@ async function terminalDeliveryDeps(): Promise<DiscordOutboxDeliveryDeps> {
     dispatchStaffAudit: async (content, options) => {
       const productLabel = options?.product;
       const product = productLabel ? staffAuditProductToSource(productLabel) : "terminal";
-      const channelClass =
-        options?.channelClass === "security_audit" ||
-        options?.channelClass === "delivery_alert" ||
-        options?.channelClass === "staff_ops"
-          ? options.channelClass
-          : "staff_ops";
+      // Every audit notification belongs in the main staff logs channel.
       return dispatchTerminalStaffMessage(content, {
         product,
-        channelClass,
+        channelClass: "staff_ops",
         embed: options?.embed,
         components: options?.components,
       });
@@ -830,6 +825,32 @@ export async function processDiscordOutboxForBot(
     } else {
       result.dead += 1;
       healthByBot[bot].lastError = truncateError(deliveryResult.reason);
+      // Do not report a failed delivery-failure notice as another audit alert.
+      if (payload.kind === "staff_audit" && row.eventType !== "STAFF_AUDIT_MESSAGE_FAILED") {
+        try {
+          const { recordStaffAuditMessageFailure } = await import(
+            "@/server/notification-delivery-audit.service"
+          );
+          await recordStaffAuditMessageFailure({
+            product: payload.product ?? "Redmont Market Access",
+            action: payload.action ?? row.eventType,
+            reason: deliveryResult.reason ?? "max_attempts_exceeded",
+            retryable: false,
+            entityId: row.id,
+            metadata: {
+              outboxId: row.id,
+              attempts: row.attempts + 1,
+              maxAttempts: row.maxAttempts,
+              permanentFailure: true,
+            },
+          });
+        } catch (error) {
+          logOutbox("failed to record permanent staff-audit delivery failure", {
+            id: row.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
     }
   }
 

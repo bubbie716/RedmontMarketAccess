@@ -148,35 +148,20 @@ export async function processNotificationRetryQueue(
       const { recordCustomerDmDeliveryFailure } = await import(
         "@/server/notification-delivery-audit.service"
       );
-      const { writeAuditLog } = await import("@/server/audit.service");
       await recordCustomerDmDeliveryFailure({
-        actorUserId: row.userId,
         userId: row.userId,
         title: payload.title,
         reason: result.reason ?? "max_retries_exceeded",
         retryable: false,
+        source: "SYSTEM",
         sourceAction: row.sourceAction ?? undefined,
+        entityId: payload.notificationId ?? row.id,
         metadata: {
           queueId: row.id,
           attempts,
           maxAttempts: row.maxAttempts,
           permanentFailure: true,
-        },
-      });
-      await writeAuditLog({
-        actorUserId: row.userId,
-        action: "OPS_NOTIFICATION_DELIVERY_FAILED",
-        entityType: "USER",
-        entityId: row.userId,
-        targetUserId: row.userId,
-        description: `Customer DM permanently failed after ${attempts} attempts`,
-        metadata: {
-          source: "CRON",
-          severity: "warning",
-          queueId: row.id,
-          attempts,
-          reason: result.reason ?? "max_retries_exceeded",
-          requiresAction: true,
+          notificationId: payload.notificationId ?? null,
         },
       });
       continue;

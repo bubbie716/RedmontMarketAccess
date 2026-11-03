@@ -1,8 +1,4 @@
 import { staffAuditProductToSource } from "@/lib/discord/discord-event-envelope";
-import {
-  isDiscordProductAwareRoutingEnabled,
-  resolveDiscordEventDefinition,
-} from "@/lib/discord/discord-event-registry";
 import { formatStaffAuditMessage } from "@/lib/staff-audit/staff-audit-format";
 import type { SendStaffAuditMessageInput } from "@/lib/staff-audit/staff-audit-types";
 import { formatRobinhoodUserHandle } from "@/lib/auth/user-display";
@@ -10,27 +6,65 @@ import { prisma } from "@/server/db";
 import { dispatchStaffAuditDiscordMessage } from "@/server/staff-audit-discord-dispatch.service";
 
 const DEDUPE_TTL_MS = 10_000;
-const recentDedupeKeys = new Map<string, number>();
+const recentlyHandledDedupeKeys = new Map<string, number>();
+const pendingDedupeKeys = new Set<string>();
 
 function logStaffAudit(message: string, meta?: Record<string, unknown>): void {
   if (process.env.NODE_ENV === "test") return;
   console.info(`[staff-audit] ${message}`, meta ?? {});
 }
 
-function shouldSkipDuplicate(dedupeKey: string | undefined): boolean {
+function reserveDedupeKey(dedupeKey: string | undefined): boolean {
   if (!dedupeKey) return false;
   const now = Date.now();
-  const last = recentDedupeKeys.get(dedupeKey);
+  const last = recentlyHandledDedupeKeys.get(dedupeKey);
   if (last && now - last < DEDUPE_TTL_MS) return true;
-  recentDedupeKeys.set(dedupeKey, now);
+  if (pendingDedupeKeys.has(dedupeKey)) return true;
+  pendingDedupeKeys.add(dedupeKey);
 
-  if (recentDedupeKeys.size > 200) {
-    for (const [key, ts] of recentDedupeKeys) {
-      if (now - ts > DEDUPE_TTL_MS) recentDedupeKeys.delete(key);
+  if (recentlyHandledDedupeKeys.size > 200) {
+    for (const [key, ts] of recentlyHandledDedupeKeys) {
+      if (now - ts > DEDUPE_TTL_MS) recentlyHandledDedupeKeys.delete(key);
     }
   }
 
   return false;
+}
+
+function markDedupeKeyHandled(dedupeKey: string | undefined): void {
+  if (dedupeKey) recentlyHandledDedupeKeys.set(dedupeKey, Date.now());
+}
+
+function releaseDedupeKey(dedupeKey: string | undefined): void {
+  if (dedupeKey) pendingDedupeKeys.delete(dedupeKey);
+}
+
+function isDeliveryFailureNotice(input: SendStaffAuditMessageInput): boolean {
+  return input.eventType?.trim() === "STAFF_AUDIT_MESSAGE_FAILED";
+}
+
+async function recordStaffAuditDeliveryFailure(
+  input: SendStaffAuditMessageInput,
+  reason: string,
+): Promise<void> {
+  if (isDeliveryFailureNotice(input)) return;
+  try {
+    const { recordStaffAuditMessageFailure } = await import(
+      "@/server/notification-delivery-audit.service"
+    );
+    await recordStaffAuditMessageFailure({
+      product: input.product,
+      action: input.action,
+      reason,
+      entityId: input.dedupeKey,
+      metadata: { dedupeKey: input.dedupeKey ?? null },
+    });
+  } catch (error) {
+    logStaffAudit("failed to record delivery failure", {
+      action: input.action,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function resolveStaffAuditActorName(
@@ -78,114 +112,103 @@ export async function sendStaffAuditMessageAsync(
     return { sent: false, reason: "disabled" };
   }
 
-  if (shouldSkipDuplicate(input.dedupeKey)) {
+  if (reserveDedupeKey(input.dedupeKey)) {
     logStaffAudit("skipped duplicate", { dedupeKey: input.dedupeKey });
     return { sent: false, reason: "duplicate" };
   }
 
-  const actorLabel = await resolveStaffAuditActorName(
-    input.actorUserId,
-    input.actorName,
-    input.actorDiscordId,
-  );
-  const content = buildStaffAuditPayload({ ...input, actorLabel });
-
-  const {
-    enqueueStaffAuditOutbox,
-    markDiscordOutboxSent,
-    markDiscordOutboxDead,
-    resolveProductOutboxIdempotencyKey,
-  } = await import("@/server/discord-outbox.service");
-  const {
-    buildStaffAuditIdempotencyKey,
-    resolveOutboxTargetBot,
-    staffAuditProductToSource,
-  } = await import("@/lib/discord/discord-event-envelope");
-  const baseOutboxIdempotencyKey = buildStaffAuditIdempotencyKey(
-    input.dedupeKey,
-    `${input.action}:${input.actorUserId ?? "system"}`,
-  );
-  const productSourceEarly = staffAuditProductToSource(input.product);
-  let earlyChannel: "staff_ops" | "security_audit" | "delivery_alert" = "staff_ops";
-  if (isDiscordProductAwareRoutingEnabled() && input.eventType) {
-    try {
-      const def = resolveDiscordEventDefinition(input.eventType);
-      if (
-        def.channelClass === "security_audit" ||
-        def.channelClass === "delivery_alert" ||
-        def.channelClass === "staff_ops"
-      ) {
-        earlyChannel = def.channelClass;
-      }
-    } catch {
-      /* keep staff_ops */
-    }
-  }
-  const productTargetBot = resolveOutboxTargetBot({
-    product: productSourceEarly,
-    channelClass: earlyChannel,
-    eventType: input.eventType?.trim() || input.action,
-  });
-  const outboxIdempotencyKey = resolveProductOutboxIdempotencyKey(
-    baseOutboxIdempotencyKey,
-    productTargetBot,
-  );
-  // Dual-write (feature-flagged): durable outbox beside the primary staff dispatch.
-  void enqueueStaffAuditOutbox({
-    product: input.product,
-    action: input.action,
-    eventType: input.eventType,
-    content,
-    actorUserId: input.actorUserId,
-    severity: input.severity,
-    dedupeKey: input.dedupeKey,
-    correlationId: input.dedupeKey,
-    actorLabel,
-    internalUrl: input.internalUrl,
-  }).catch(() => {});
-
-  const productSource = productSourceEarly;
-  const channelClass = earlyChannel;
-
-  const result = await dispatchStaffAuditDiscordMessage(content, {
-    product: productSource,
-    channelClass,
-  });
-
-  if (!result.sent) {
-    logStaffAudit("Discord message not sent", {
-      product: input.product,
-      action: input.action,
-      reason: result.reason,
-    });
-    const { recordStaffAuditMessageFailure } = await import(
-      "@/server/notification-delivery-audit.service"
+  try {
+    const actorLabel = await resolveStaffAuditActorName(
+      input.actorUserId,
+      input.actorName,
+      input.actorDiscordId,
     );
-    void recordStaffAuditMessageFailure({
-      actorUserId: input.actorUserId,
+    const content = buildStaffAuditPayload({ ...input, actorLabel });
+
+    const {
+      enqueueStaffAuditOutbox,
+      markDiscordOutboxSent,
+      markDiscordOutboxDead,
+    } = await import("@/server/discord-outbox.service");
+    const { staffAuditProductToSource } = await import("@/lib/discord/discord-event-envelope");
+    const productSource = staffAuditProductToSource(input.product);
+    const channelClass = "staff_ops" as const;
+    // Wait for the outbox row before dispatching. Otherwise the direct send can
+    // mark "sent" before this insert finishes and the worker later posts a duplicate.
+    const outbox = await enqueueStaffAuditOutbox({
       product: input.product,
       action: input.action,
-      reason: result.reason ?? "not_sent",
-      metadata: { dedupeKey: input.dedupeKey ?? null },
+      eventType: input.eventType,
+      content,
+      actorUserId: input.actorUserId,
+      severity: input.severity,
+      dedupeKey: input.dedupeKey,
+      correlationId: input.dedupeKey,
+      actorLabel,
+      internalUrl: input.internalUrl,
     });
-    // Leave PENDING for outbox worker when channel/config may recover; permanent local skips go DEAD.
-    if (
-      result.reason === "duplicate" ||
-      result.reason === "disabled" ||
-      result.reason === "disabled_in_test"
-    ) {
-      void markDiscordOutboxDead(outboxIdempotencyKey, result.reason).catch(() => {});
-    }
-    return { sent: false, reason: result.reason };
-  }
 
-  void markDiscordOutboxSent(outboxIdempotencyKey).catch(() => {});
-  logStaffAudit("Discord message sent", {
-    product: input.product,
-    action: input.action,
-    via: result.via,
-  });
-  return { sent: true };
+    let result: { sent: boolean; via: "direct" | "bot" | "none"; reason?: string };
+    try {
+      result = await dispatchStaffAuditDiscordMessage(content, {
+        product: productSource,
+        channelClass,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      logStaffAudit("Discord dispatch threw", { product: input.product, action: input.action, error: reason });
+      if (outbox) {
+        markDedupeKeyHandled(input.dedupeKey);
+        logStaffAudit("retry queued after dispatch error", { action: input.action, outboxId: outbox.rowId });
+        return { sent: false, reason };
+      }
+      await recordStaffAuditDeliveryFailure(input, reason);
+      return { sent: false, reason };
+    }
+
+    if (!result.sent) {
+      logStaffAudit("Discord message not sent", {
+        product: input.product,
+        action: input.action,
+        reason: result.reason,
+      });
+      if (
+        result.reason === "duplicate" ||
+        result.reason === "disabled" ||
+        result.reason === "disabled_in_test"
+      ) {
+        if (outbox) await markDiscordOutboxDead(outbox.idempotencyKey, result.reason);
+        return { sent: false, reason: result.reason };
+      }
+
+      if (outbox) {
+        // The primary send failed, but the durable retry is pending. Wait for
+        // the worker's final result before reporting this as a failed audit.
+        markDedupeKeyHandled(input.dedupeKey);
+        logStaffAudit("direct send failed; queued for retry", {
+          product: input.product,
+          action: input.action,
+          reason: result.reason,
+          outboxId: outbox.rowId,
+        });
+        return { sent: false, reason: result.reason };
+      }
+
+      await recordStaffAuditDeliveryFailure(input, result.reason ?? "not_sent");
+      return { sent: false, reason: result.reason };
+    }
+
+    markDedupeKeyHandled(input.dedupeKey);
+    if (outbox) await markDiscordOutboxSent(outbox.idempotencyKey);
+    logStaffAudit("Discord message sent", {
+      product: input.product,
+      action: input.action,
+      via: result.via,
+    });
+    return { sent: true };
+  } finally {
+    releaseDedupeKey(input.dedupeKey);
+  }
 }
 
 /** Fire-and-forget staff audit Discord message. Never throws. */
@@ -197,5 +220,6 @@ export function sendStaffAuditMessage(input: SendStaffAuditMessageInput): void {
 
 /** Test helper — clears in-memory dedupe cache. */
 export function resetStaffAuditDedupeCacheForTests(): void {
-  recentDedupeKeys.clear();
+  recentlyHandledDedupeKeys.clear();
+  pendingDedupeKeys.clear();
 }

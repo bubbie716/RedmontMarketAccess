@@ -2,10 +2,9 @@ import type { AuditEntityType } from "@prisma/client";
 import { buildAuditMetadata } from "@/lib/internal/audit-metadata";
 import { normalizeFailedActionSource } from "@/lib/internal/failed-action-source";
 import { writeAuditLog } from "@/server/audit.service";
-import { resolveSystemActorUserId } from "@/server/system-actor.service";
 
 export type CustomerDmDeliveryFailureInput = {
-  actorUserId: string;
+  actorUserId?: string;
   userId: string;
   title: string;
   reason: string;
@@ -20,15 +19,16 @@ export type CustomerDmDeliveryFailureInput = {
 export async function recordCustomerDmDeliveryFailure(
   input: CustomerDmDeliveryFailureInput,
 ): Promise<void> {
+  const source = input.source ?? "SYSTEM";
   await writeAuditLog({
-    actorUserId: input.actorUserId,
+    ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
     action: "CUSTOMER_DM_DELIVERY_FAILED",
     entityType: input.entityType ?? "USER",
     entityId: input.entityId ?? input.userId,
     targetUserId: input.userId,
     description: `Customer DM not delivered: ${input.title}`,
     metadata: buildAuditMetadata(
-      { source: normalizeFailedActionSource(input.source), severity: "warning", reason: input.reason },
+      { source: normalizeFailedActionSource(source), severity: "warning", reason: input.reason },
       {
         notificationTitle: input.title,
         deliveryChannel: "DISCORD_DM",
@@ -41,21 +41,20 @@ export async function recordCustomerDmDeliveryFailure(
 }
 
 export async function recordStaffAuditMessageFailure(input: {
-  actorUserId?: string;
   product: string;
   action: string;
   reason: string;
   retryable?: boolean;
+  entityId?: string;
   metadata?: Record<string, unknown>;
 }): Promise<void> {
-  const actorUserId = input.actorUserId ?? (await resolveSystemActorUserId());
   await writeAuditLog({
-    actorUserId,
     action: "STAFF_AUDIT_MESSAGE_FAILED",
     entityType: "PLATFORM",
-    description: `Staff audit message not delivered: ${input.product} · ${input.action}`,
+    entityId: input.entityId,
+    description: `Staff audit delivery attempt failed: ${input.product} · ${input.action}`,
     metadata: buildAuditMetadata(
-      { source: "OPERATOR", severity: "warning", reason: input.reason },
+      { source: "SYSTEM", severity: "warning", reason: input.reason },
       {
         product: input.product,
         staffAction: input.action,

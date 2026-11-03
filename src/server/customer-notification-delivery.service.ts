@@ -94,7 +94,7 @@ export async function deliverCustomerNotificationDm(
       "terminal",
     );
     // Dual-write (feature-flagged): durable Redmont Market Access outbox beside the primary DM.
-    void enqueueCustomerDmOutbox({
+    await enqueueCustomerDmOutbox({
       notificationId: input.notificationId,
       userId: input.userId,
       type: input.type,
@@ -146,7 +146,7 @@ export async function deliverCustomerNotificationDm(
 
     if (result.sent) {
       await markDiscordDelivered(input.notificationId);
-      void markDiscordOutboxSent(outboxIdempotencyKey).catch(() => {});
+      await markDiscordOutboxSent(outboxIdempotencyKey);
       logDelivery("DM sent", {
         userId: input.userId,
         type: input.type,
@@ -162,24 +162,10 @@ export async function deliverCustomerNotificationDm(
       reason: result.reason,
     });
 
-    const actorUserId = input.actorUserId ?? input.userId;
     const { recordCustomerDmDeliveryFailure, isRetryableDeliveryFailure } = await import(
       "@/server/notification-delivery-audit.service"
     );
     const retryable = isRetryableDeliveryFailure(result.reason);
-    await recordCustomerDmDeliveryFailure({
-      actorUserId,
-      userId: input.userId,
-      title: input.title,
-      reason: result.reason ?? "not_sent",
-      retryable,
-      sourceAction: input.type,
-      metadata: {
-        notificationId: input.notificationId,
-        notificationType: input.type,
-        ...input.metadata,
-      },
-    });
 
     if (retryable) {
       const entityId =
@@ -202,9 +188,24 @@ export async function deliverCustomerNotificationDm(
         reason: result.reason,
       });
       // Legacy retry queue owns redelivery — outbox worker must not double-send.
-      void markDiscordOutboxHandedOff(outboxIdempotencyKey, result.reason).catch(() => {});
+      await markDiscordOutboxHandedOff(outboxIdempotencyKey, result.reason);
     } else {
-      void markDiscordOutboxDead(outboxIdempotencyKey, result.reason).catch(() => {});
+      await markDiscordOutboxDead(outboxIdempotencyKey, result.reason);
+      await recordCustomerDmDeliveryFailure({
+        userId: input.userId,
+        title: input.title,
+        reason: result.reason ?? "not_sent",
+        retryable: false,
+        source: "SYSTEM",
+        sourceAction: input.type,
+        entityId: input.notificationId,
+        metadata: {
+          notificationId: input.notificationId,
+          notificationType: input.type,
+          permanentFailure: true,
+          ...input.metadata,
+        },
+      });
     }
 
     return { sent: false, reason: result.reason };

@@ -9,7 +9,7 @@ import {
   isDiscordLiveDeliveryDisabledAsync,
 } from "@/lib/discord/discord-delivery-guard";
 import { isDiscordTerminalDeliveryEnabled } from "@/lib/discord/discord-event-envelope";
-import { terminalStaffAuditChannelId } from "@/lib/discord/discord-channel-routing";
+import { resolveStaffDiscordChannel } from "@/lib/discord/discord-channel-routing";
 import { sanitizeStaffAuditDetails } from "@/lib/staff-audit/staff-audit-privacy";
 
 function logDispatch(message: string, meta?: Record<string, unknown>): void {
@@ -73,17 +73,14 @@ function resolveTerminalChannel(options?: TerminalDispatchOptions): {
     return { channelId: options.channelId.trim(), routeKey: "explicit" };
   }
 
-  // Redmont Market Access posts only to its own staff channel.
-  const channel = terminalStaffAuditChannelId();
-  if (!channel) {
-    return {
-      channelId: null,
-      reason: "terminal_staff_channel_not_configured",
-      routeKey: "terminal_staff_audit",
-    };
+  const route = resolveStaffDiscordChannel({
+    product: "terminal",
+    channelClass: options?.channelClass ?? "staff_ops",
+  });
+  if (!route.ok) {
+    return { channelId: null, reason: route.reason, routeKey: route.routeKey };
   }
-
-  return { channelId: channel, routeKey: "robinhood_staff_audit" };
+  return { channelId: route.channelId, routeKey: route.routeKey };
 }
 
 function redactTerminalContent(content: string): string {
