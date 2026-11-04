@@ -39,7 +39,7 @@ type DepositInstruction = {
   amountCents: number;
   command: string;
   status: "PENDING" | "ROUTING";
-  routingStatus?: "PENDING" | "FAILED" | "RECONCILIATION";
+  routingStatus?: "PENDING" | "WAITING_FOR_TSE" | "FAILED" | "RECONCILIATION";
 };
 
 function dollars(cents: number): string {
@@ -850,16 +850,20 @@ function DepositDialog({
               <p className="font-medium text-[var(--terminal-text)]">
                 {instruction.routingStatus === "FAILED"
                   ? "Transfer needs support"
-                  : instruction.routingStatus === "RECONCILIATION"
-                    ? "Transfer is being checked"
-                    : "Payment received"}
+                  : instruction.routingStatus === "WAITING_FOR_TSE"
+                    ? "Waiting for TSE confirmation"
+                    : instruction.routingStatus === "RECONCILIATION"
+                      ? "Transfer is being checked"
+                      : "Payment received"}
               </p>
               <p>
                 {instruction.routingStatus === "FAILED"
                   ? "A Treasury transfer was rejected after RMA received your payment. Contact support to resolve it. Do not send the payment again."
-                  : instruction.routingStatus === "RECONCILIATION"
-                    ? "RMA received your payment, but the transfer result needs to be checked before your portfolio can be credited. Contact support if this status remains. Do not send the payment again."
-                    : `RMA is transferring the funds to TSE custody and checking the TSE balance before adding them to ${portfolioName}. This can take a few minutes. You do not need to send the payment again.`}
+                  : instruction.routingStatus === "WAITING_FOR_TSE"
+                    ? "RMA sent the funds to TSE custody and is waiting for TSE to report the updated balance. RMA keeps checking every 20 seconds, including while this message is shown. You do not need to send the payment again."
+                    : instruction.routingStatus === "RECONCILIATION"
+                      ? "RMA received your payment, but the transfer result needs to be checked before your portfolio can be credited. Contact support if this status remains. Do not send the payment again."
+                      : `RMA is transferring the funds to TSE custody and checking the TSE balance before adding them to ${portfolioName}. TSE may take time to report the deposit. You do not need to send the payment again.`}
               </p>
             </div>
           ) : (

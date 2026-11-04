@@ -30,10 +30,11 @@ Do not put any key in Git or in customer-facing code. The customer UI only shows
 
 ## Failure handling
 
-- New deposit commands are unavailable until the business Treasury, personal Treasury, and TSE balance-read connections are configured and responding.
+- New deposit commands are unavailable until the business Treasury, personal Treasury, and TSE balance-read connections are configured and responding, and the target TSE firm is verified.
 - A definite Treasury rejection fails only that deposit flow.
 - A timeout, server error, or interrupted transfer attempt is marked for reconciliation. Transfer POSTs are never retried automatically because the result may be unclear.
-- After the personal transfer succeeds, the TSE `CASH` balance may be checked again for up to five minutes. If the expected increase is not visible, the flow is held for reconciliation and RMA cash is not credited.
+- If the TSE `CASH` balance has not increased after five minutes, the flow enters reconciliation. The 20-second poll continues read-only balance checks for that flow; when TSE later reports the increase, RMA credits the portfolio. If multiple already-sent transfers share the same pre-transfer balance snapshot, RMA waits for their combined increase before crediting any of them. Treasury transfer POSTs are never repeated.
+- If the TSE balance endpoint is unavailable, no RMA credit is made until a later check succeeds. An unclear Treasury transfer result remains in reconciliation and is never retried blindly.
 - Feed polling remains the recovery mechanism for missed checks. Its cursor is advanced only after incoming postings have been durably handled, and posting IDs deduplicate repeated feed pages.
 
-The migration adding durable transfer stages is prepared locally at `prisma/robinhood/migrations/20261103010000_treasury_to_tse_deposit_routing`. It has not been applied to any database. Verify the intended target and migration history again before applying it.
+The migration adding durable transfer stages is at `prisma/robinhood/migrations/20261103010000_treasury_to_tse_deposit_routing`. It is recorded as applied on the current RMA Neon branch. Verify the intended target and migration history again before any future database migration.

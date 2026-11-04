@@ -51,4 +51,20 @@ if not isinstance(result, dict) or result.get("ok") is not True:
 polls = result.get("treasuryDeposits", {}).get("polls", [])
 credited = sum(int(poll.get("credited", 0)) for poll in polls if isinstance(poll, dict))
 verified = sum(int(poll.get("verified", 0)) for poll in polls if isinstance(poll, dict))
-print(f"RMA Treasury poll succeeded (checks={len(polls)}, credited={credited}, verified={verified}).")
+def total(field: str) -> int:
+    return sum(int(poll.get(field, 0)) for poll in polls if isinstance(poll, dict))
+
+
+transfer_statuses = [
+    str(poll.get("transferStatus"))
+    for poll in polls
+    if isinstance(poll, dict) and poll.get("transferStatus")
+]
+transfer_status = ",".join(transfer_statuses) if transfer_statuses else "unknown"
+print(
+    "RMA Treasury poll succeeded "
+    f"(checks={len(polls)}, scanned={total('scanned')}, queued={total('queued')}, "
+    f"credited={credited}, verified={verified}, ignored={total('ignored')}, "
+    f"duplicates={total('duplicates')}, failed={total('failed')}, "
+    f"reconciliation={total('reconciliation')}, transferStatus={transfer_status})."
+)

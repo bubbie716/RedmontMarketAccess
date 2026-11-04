@@ -1,6 +1,6 @@
 # Run RMA deposit polling from the Linux mini PC
 
-This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 20 seconds. Each request checks the Treasury feed and advances one queued deposit through its Treasury transfers and TSE balance confirmation. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 20 seconds. Each request checks the Treasury feed and advances one queued deposit through its Treasury transfers and TSE balance confirmation. If TSE reports receipt later, subsequent polls keep checking without repeating either Treasury transfer. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
 
 Keep the Discord bot deployment plan separate. This timer is a small systemd service for the website's Treasury poller; it does not run the bot or require a website checkout after installation.
 
@@ -92,7 +92,7 @@ Paste the same 64-character hexadecimal secret used for Vercel's Production `CRO
 
 ## 6. Run once and inspect the result
 
-Only do this after step 3 confirms the production database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. Verify the configured Treasury keys, firm name, and TSE custody account before starting it.
+Only do this after step 3 confirms the database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. If TSE processes the transfer later, the 20-second poll keeps checking; it does not repeat the transfers. Verify the configured API keys and firm name before starting it.
 
 ```bash
 sudo systemctl daemon-reload

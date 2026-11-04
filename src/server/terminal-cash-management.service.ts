@@ -229,9 +229,13 @@ export async function getTerminalCashManagementState(
     depositInstruction?.status === "ROUTING"
       ? await prisma.terminalDepositTransfer.findFirst({
           where: { sourceType: "DEPOSIT", sourceId: depositInstruction.id },
-          select: { status: true },
+          select: { status: true, failureCode: true },
         })
       : null;
+  const waitingForTseConfirmation =
+    depositTransfer?.status === "PENDING_TSE_CONFIRMATION" ||
+    (depositTransfer?.status === "RECONCILIATION" &&
+      depositTransfer.failureCode === "tse_balance_not_confirmed");
 
   return {
     minecraftVerified: Boolean(user.minecraftVerifiedAt),
@@ -253,9 +257,11 @@ export async function getTerminalCashManagementState(
           routingStatus:
             depositTransfer?.status === "FAILED"
               ? ("FAILED" as const)
-              : depositTransfer?.status === "RECONCILIATION"
-                ? ("RECONCILIATION" as const)
-                : ("PENDING" as const),
+              : waitingForTseConfirmation
+                ? ("WAITING_FOR_TSE" as const)
+                : depositTransfer?.status === "RECONCILIATION"
+                  ? ("RECONCILIATION" as const)
+                  : ("PENDING" as const),
         }
       : null,
     pendingWithdrawalRequests: pendingWithdrawalRequests.map((request) => ({
@@ -1698,10 +1704,17 @@ async function finalizeDepositTransfer(
 ): Promise<boolean> {
   const result = await prisma.$transaction(async (tx) => {
     const flow = await tx.terminalDepositTransfer.findUnique({ where: { id: flowId } });
-    if (!flow || flow.status !== "PENDING_TSE_CONFIRMATION") return null;
+    if (!flow) return null;
+    const recoverableBalanceWait =
+      flow.status === "RECONCILIATION" &&
+      flow.failureCode === "tse_balance_not_confirmed" &&
+      flow.personalTransferTxnId !== null &&
+      flow.personalTransferredAt !== null;
+    if (flow.status !== "PENDING_TSE_CONFIRMATION" && !recoverableBalanceWait) return null;
+    if (!flow.personalTransferTxnId || !flow.personalTransferredAt) return null;
     if (flow.tseAccountId?.toLowerCase() !== tseBalance.accountId.toLowerCase()) {
       await tx.terminalDepositTransfer.updateMany({
-        where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+        where: { id: flow.id, status: flow.status },
         data: { status: "RECONCILIATION", failureCode: "tse_account_changed" },
       });
       return null;
@@ -1710,9 +1723,10 @@ async function finalizeDepositTransfer(
     const creditedAt = new Date();
     const finalBalance = centsDecimal(tseBalance.cashCents);
     const claimed = await tx.terminalDepositTransfer.updateMany({
-      where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+      where: { id: flow.id, status: flow.status },
       data: {
         status: "CREDITED",
+        tseAccountId: flow.tseAccountId ?? tseBalance.accountId,
         tseBalanceAfter: finalBalance,
         lastTseCheckedAt: creditedAt,
         creditedAt,
@@ -1775,9 +1789,10 @@ async function finalizeDepositTransfer(
         transactionId: flow.transactionId.toString(),
         businessTransferTransactionId: flow.businessTransferTxnId?.toString() ?? null,
         personalTransferTransactionId: flow.personalTransferTxnId?.toString() ?? null,
-        tseAccountId: flow.tseAccountId,
+        tseAccountId: flow.tseAccountId ?? tseBalance.accountId,
         tseCashBalanceBefore: flow.tseBalanceBefore?.toFixed(2) ?? null,
         tseCashBalanceAfter: finalBalance.toFixed(2),
+        tseBalanceIncreaseObserved: true,
         portfolioId: flow.portfolioId,
         portfolioName: portfolio.name,
         amount: formatDollarCents(flow.amountCents),
@@ -1802,7 +1817,12 @@ async function advanceDepositTransfer(flowId: string): Promise<DepositTransferAd
     if (!flow) return "none";
     if (flow.status === "CREDITED") return "credited";
     if (flow.status === "FAILED") return "failed";
-    if (flow.status === "RECONCILIATION") return "reconciliation";
+    const recoverableBalanceWait =
+      flow.status === "RECONCILIATION" &&
+      flow.failureCode === "tse_balance_not_confirmed" &&
+      flow.personalTransferTxnId !== null &&
+      flow.personalTransferredAt !== null;
+    if (flow.status === "RECONCILIATION" && !recoverableBalanceWait) return "reconciliation";
     if (
       flow.status === "BUSINESS_TRANSFER_IN_FLIGHT" ||
       flow.status === "PERSONAL_TRANSFER_IN_FLIGHT"
@@ -1890,43 +1910,60 @@ async function advanceDepositTransfer(flowId: string): Promise<DepositTransferAd
       continue;
     }
 
-    if (flow.status === "PENDING_TSE_CONFIRMATION") {
+    if (flow.status === "PENDING_TSE_CONFIRMATION" || recoverableBalanceWait) {
+      const personalTransferredAt = flow.personalTransferredAt;
+      if (!flow.personalTransferTxnId || !personalTransferredAt) {
+        await prisma.terminalDepositTransfer.updateMany({
+          where: { id: flow.id, status: flow.status },
+          data: { status: "RECONCILIATION", failureCode: "personal_transfer_confirmation_missing" },
+        });
+        return "reconciliation";
+      }
       let tseBalance: Awaited<ReturnType<typeof fetchTseCustodyCashBalance>>;
       try {
         tseBalance = await fetchTseCustodyCashBalance();
       } catch {
-        return "pending";
+        return recoverableBalanceWait ? "reconciliation" : "pending";
       }
       if (flow.tseAccountId?.toLowerCase() !== tseBalance.accountId.toLowerCase()) {
         await prisma.terminalDepositTransfer.updateMany({
-          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          where: { id: flow.id, status: flow.status },
           data: { status: "RECONCILIATION", failureCode: "tse_account_changed" },
         });
         return "reconciliation";
       }
 
-      const beforeCents = flow.tseBalanceBefore
-        ? Number(flow.tseBalanceBefore.mul(100).toFixed(0))
-        : null;
-      if (beforeCents == null) {
+      const tseBalanceBefore = flow.tseBalanceBefore;
+      if (tseBalanceBefore == null) {
         await prisma.terminalDepositTransfer.updateMany({
-          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          where: { id: flow.id, status: flow.status },
           data: { status: "RECONCILIATION", failureCode: "tse_baseline_missing" },
         });
         return "reconciliation";
       }
+      const beforeCents = Number(tseBalanceBefore.mul(100).toFixed(0));
 
+      const sameBaselineTransfers = await prisma.terminalDepositTransfer.findMany({
+        where: {
+          tseAccountId: tseBalance.accountId,
+          tseBalanceBefore,
+          status: { in: ["PENDING_TSE_CONFIRMATION", "RECONCILIATION"] },
+          personalTransferTxnId: { not: null },
+          personalTransferredAt: { not: null },
+        },
+        select: { amountCents: true },
+      });
+      const expectedBalanceCents =
+        beforeCents +
+        sameBaselineTransfers.reduce((total, transfer) => total + transfer.amountCents, 0);
       const checkedAt = new Date();
-      if (tseBalance.cashCents >= beforeCents + flow.amountCents) {
+      if (tseBalance.cashCents >= expectedBalanceCents) {
         return (await finalizeDepositTransfer(flow.id, tseBalance)) ? "credited" : "pending";
       }
 
-      if (
-        flow.personalTransferredAt &&
-        checkedAt.getTime() - flow.personalTransferredAt.getTime() >= TSE_CONFIRMATION_TIMEOUT_MS
-      ) {
+      if (checkedAt.getTime() - personalTransferredAt.getTime() >= TSE_CONFIRMATION_TIMEOUT_MS) {
         await prisma.terminalDepositTransfer.updateMany({
-          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          where: { id: flow.id, status: flow.status },
           data: {
             status: "RECONCILIATION",
             tseBalanceAfter: centsDecimal(tseBalance.cashCents),
@@ -1938,13 +1975,13 @@ async function advanceDepositTransfer(flowId: string): Promise<DepositTransferAd
       }
 
       await prisma.terminalDepositTransfer.updateMany({
-        where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+        where: { id: flow.id, status: flow.status },
         data: {
           tseBalanceAfter: centsDecimal(tseBalance.cashCents),
           lastTseCheckedAt: checkedAt,
         },
       });
-      return "pending";
+      return recoverableBalanceWait ? "reconciliation" : "pending";
     }
   }
 
@@ -1971,13 +2008,23 @@ async function processOnePendingDepositTransfer(): Promise<DepositTransferAdvanc
 
   const flow = await prisma.terminalDepositTransfer.findFirst({
     where: {
-      status: {
-        in: [
-          "PENDING_BUSINESS_TRANSFER",
-          "PENDING_PERSONAL_TRANSFER",
-          "PENDING_TSE_CONFIRMATION",
-        ],
-      },
+      OR: [
+        {
+          status: {
+            in: [
+              "PENDING_BUSINESS_TRANSFER",
+              "PENDING_PERSONAL_TRANSFER",
+              "PENDING_TSE_CONFIRMATION",
+            ],
+          },
+        },
+        {
+          status: "RECONCILIATION",
+          failureCode: "tse_balance_not_confirmed",
+          personalTransferTxnId: { not: null },
+          personalTransferredAt: { not: null },
+        },
+      ],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
