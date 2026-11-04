@@ -1,8 +1,8 @@
 # RMA Treasury deposit routing
 
-RMA continues to discover deposits through the protected Treasury transaction-feed poller. The mini PC calls the website cron route every 20 seconds; there is no public webhook endpoint.
+RMA continues to discover deposits through the protected Treasury transaction-feed poller. The mini PC calls the website cron route every 5 seconds; there is no public webhook endpoint. This is at most 12 runs per minute, below the DemocracyCraft personal-key `/auth/me` limit of 30 requests per minute.
 
-Different users can create deposit instructions at the same time. The poller advances one queued transfer at a time, using a database-backed lock so overlapping timer and manual checks do not issue parallel Treasury transfers.
+Different users can create deposit instructions at the same time. The poller advances one new Treasury transfer at a time before revisiting older TSE balance waits, so a delayed pooled-balance update does not hold later deposits before transfer. A database-backed lock prevents overlapping timer and manual checks from issuing parallel Treasury transfers.
 
 For each eligible incoming player payment, the server:
 
@@ -33,7 +33,7 @@ Do not put any key in Git or in customer-facing code. The customer UI only shows
 - New deposit commands are unavailable until the business Treasury, personal Treasury, and TSE balance-read connections are configured and responding, and the target TSE firm is verified.
 - A definite Treasury rejection fails only that deposit flow.
 - A timeout, server error, or interrupted transfer attempt is marked for reconciliation. Transfer POSTs are never retried automatically because the result may be unclear.
-- If the TSE `CASH` balance has not increased after five minutes, the flow enters reconciliation. The 20-second poll continues read-only balance checks for that flow; when TSE later reports the increase, RMA credits the portfolio. If multiple already-sent transfers share the same pre-transfer balance snapshot, RMA waits for their combined increase before crediting any of them. Treasury transfer POSTs are never repeated.
+- If the TSE `CASH` balance has not increased after five minutes, the flow enters reconciliation. The 5-second poll continues read-only balance checks for that flow; when TSE later reports the increase, RMA credits the portfolio. If multiple already-sent transfers share the same pre-transfer balance snapshot, RMA waits for their combined increase before crediting any of them. Treasury transfer POSTs are never repeated.
 - If the TSE balance endpoint is unavailable, no RMA credit is made until a later check succeeds. An unclear Treasury transfer result remains in reconciliation and is never retried blindly.
 - Feed polling remains the recovery mechanism for missed checks. Its cursor is advanced only after incoming postings have been durably handled, and posting IDs deduplicate repeated feed pages.
 

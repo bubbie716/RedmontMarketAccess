@@ -1,6 +1,6 @@
 # Run RMA deposit polling from the Linux mini PC
 
-This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 20 seconds. Each request checks the Treasury feed and advances one queued deposit through its Treasury transfers and TSE balance confirmation. If TSE reports receipt later, subsequent polls keep checking without repeating either Treasury transfer. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 5 seconds after each poll completes. Each request checks the Treasury feed and advances one queued deposit through its Treasury transfers and TSE balance confirmation. If TSE reports receipt later, subsequent polls keep checking without repeating either Treasury transfer. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
 
 Keep the Discord bot deployment plan separate. This timer is a small systemd service for the website's Treasury poller; it does not run the bot or require a website checkout after installation.
 
@@ -92,7 +92,7 @@ Paste the same 64-character hexadecimal secret used for Vercel's Production `CRO
 
 ## 6. Run once and inspect the result
 
-Only do this after step 3 confirms the database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. If TSE processes the transfer later, the 20-second poll keeps checking; it does not repeat the transfers. Verify the configured API keys and firm name before starting it.
+Only do this after step 3 confirms the database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. If TSE processes the transfer later, the 5-second poll keeps checking; it does not repeat the transfers. Verify the configured API keys and firm name before starting it.
 
 ```bash
 sudo systemctl daemon-reload
@@ -102,7 +102,7 @@ sudo journalctl -u rma-treasury-cron.service -n 20 --no-pager
 
 The log should say `RMA Treasury poll succeeded (checks=1, ...)`. If it reports an error or does not report success, do not enable the timer yet; check the Vercel production logs and correct the configuration first.
 
-## 7. Enable the 20-second timer
+## 7. Enable the 5-second timer
 
 ```bash
 sudo systemctl enable --now rma-treasury-cron.timer
@@ -116,7 +116,7 @@ For later runs, view the service log with:
 sudo journalctl -u rma-treasury-cron.service --since "15 minutes ago" --no-pager
 ```
 
-The mini PC must stay powered on and connected to the internet. The timer runs shortly after boot and then 20 seconds after each poll completes, so runs do not overlap. If the mini PC is offline, polling resumes after it comes back online; the database cursor lets the poller continue through the Treasury feed.
+The mini PC must stay powered on and connected to the internet. The timer runs shortly after boot and then 5 seconds after each poll completes, so runs do not overlap. If the mini PC is offline, polling resumes after it comes back online; the database cursor lets the poller continue through the Treasury feed.
 
 To update an already-installed timer after pulling the latest website repository changes on the mini PC:
 

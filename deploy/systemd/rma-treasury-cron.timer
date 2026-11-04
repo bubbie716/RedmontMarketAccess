@@ -1,9 +1,9 @@
 [Unit]
-Description=Run RMA Treasury polling every 20 seconds
+Description=Run RMA Treasury polling every 5 seconds
 
 [Timer]
-OnBootSec=20s
-OnUnitInactiveSec=20s
+OnBootSec=5s
+OnUnitInactiveSec=5s
 AccuracySec=1s
 Unit=rma-treasury-cron.service
 

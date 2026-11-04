@@ -2006,29 +2006,30 @@ async function processOnePendingDepositTransfer(): Promise<DepositTransferAdvanc
     if (changed.count === 1) return "reconciliation";
   }
 
-  const flow = await prisma.terminalDepositTransfer.findFirst({
+  const pendingTransfer = await prisma.terminalDepositTransfer.findFirst({
     where: {
-      OR: [
-        {
-          status: {
-            in: [
-              "PENDING_BUSINESS_TRANSFER",
-              "PENDING_PERSONAL_TRANSFER",
-              "PENDING_TSE_CONFIRMATION",
-            ],
-          },
-        },
-        {
-          status: "RECONCILIATION",
-          failureCode: "tse_balance_not_confirmed",
-          personalTransferTxnId: { not: null },
-          personalTransferredAt: { not: null },
-        },
-      ],
+      status: { in: ["PENDING_BUSINESS_TRANSFER", "PENDING_PERSONAL_TRANSFER"] },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
+  const flow =
+    pendingTransfer ??
+    (await prisma.terminalDepositTransfer.findFirst({
+      where: {
+        OR: [
+          { status: "PENDING_TSE_CONFIRMATION" },
+          {
+            status: "RECONCILIATION",
+            failureCode: "tse_balance_not_confirmed",
+            personalTransferTxnId: { not: null },
+            personalTransferredAt: { not: null },
+          },
+        ],
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    }));
   return flow ? advanceDepositTransfer(flow.id) : "none";
 }
 

@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { handleCronRoute } from "@/lib/cron/cron-http";
 import { pollTreasuryDeposits } from "@/server/terminal-cash-management.service";
 
-// The mini PC timer calls this route every 20 seconds; run one check per invocation.
+// The mini PC timer calls this route every 5 seconds; run one check per invocation.
 async function runExecutor() {
   const result = await pollTreasuryDeposits();
   return { ok: result.ok, treasuryDeposits: { pollCount: 1, polls: [result] } };

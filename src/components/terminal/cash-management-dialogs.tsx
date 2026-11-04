@@ -860,7 +860,7 @@ function DepositDialog({
                 {instruction.routingStatus === "FAILED"
                   ? "A Treasury transfer was rejected after RMA received your payment. Contact support to resolve it. Do not send the payment again."
                   : instruction.routingStatus === "WAITING_FOR_TSE"
-                    ? "RMA sent the funds to TSE custody and is waiting for TSE to report the updated balance. RMA keeps checking every 20 seconds, including while this message is shown. You do not need to send the payment again."
+                    ? "RMA sent the funds to TSE custody and is waiting for TSE to report the updated balance. RMA keeps checking every 5 seconds, including while this message is shown. You do not need to send the payment again."
                     : instruction.routingStatus === "RECONCILIATION"
                       ? "RMA received your payment, but the transfer result needs to be checked before your portfolio can be credited. Contact support if this status remains. Do not send the payment again."
                       : `RMA is transferring the funds to TSE custody and checking the TSE balance before adding them to ${portfolioName}. TSE may take time to report the deposit. You do not need to send the payment again.`}
@@ -872,7 +872,7 @@ function DepositDialog({
               <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">Deposit amount</p>
               <p className="mt-1 text-[25px] font-medium">{dollars(instruction.amountCents)}</p>
               <p className="mt-1 text-[12px] text-[var(--terminal-muted)]">
-                Paste this command into Minecraft. RMA checks incoming payments around every 20 seconds, though Treasury delays can make it take longer.
+                Paste this command into Minecraft. RMA checks incoming payments around every 5 seconds, though Treasury delays can make it take longer.
               </p>
             </div>
             <CommandBox command={instruction.command} copied={copied} copy={copy} />
