@@ -420,6 +420,29 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
     };
   });
 
+export const fetchTerminalSecurityLiveQuote = createServerFn({ method: "GET" })
+  .validator((input: { symbol: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireTerminalUser();
+    const symbol = data.symbol.trim().toUpperCase();
+    if (!/^[A-Z0-9.-]{1,16}$/.test(symbol) || isTerminalCryptoSymbol(symbol)) {
+      throw new Error("NOT_FOUND");
+    }
+
+    if (await isUiLab()) {
+      const { getUiLabDemonstrationClient } = await import(
+        "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
+      );
+      const client = getUiLabDemonstrationClient(user.id);
+      return client.getQuote(symbol);
+    }
+
+    const { getTseClient } = await import("@/lib/terminal/tse-client");
+    const client = getTseClient({ userId: user.id });
+    if (client.mode !== "live") return null;
+    return client.getQuote(symbol);
+  });
+
 export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
   .validator((input?: { portfolioId?: string }) => input ?? {})
   .handler(async ({ data }) => {

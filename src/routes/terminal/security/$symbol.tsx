@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SecurityChart } from "@/components/terminal/portfolio-chart";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
 import { SecurityStatusBadge } from "@/components/terminal/market-status";
@@ -20,6 +20,7 @@ import {
 import {
   addTerminalWatchlistSymbol,
   fetchTerminalSecurity,
+  fetchTerminalSecurityLiveQuote,
   removeTerminalWatchlistSymbol,
 } from "@/lib/terminal/terminal.functions";
 import { isTerminalCryptoSymbol } from "@/lib/terminal/crypto/crypto-symbols";
@@ -47,6 +48,46 @@ type StockSecurityLoaderData = Awaited<ReturnType<typeof fetchTerminalSecurity>>
 };
 type SecurityLoaderData = StockSecurityLoaderData | { kind: "unavailable"; mode: "unavailable" };
 type InstrumentSearch = "stocks" | "crypto" | undefined;
+
+const LIVE_QUOTE_INTERVAL_MS = 5_000;
+const CHART_BUCKET_MS: Record<TerminalChartRange, number> = {
+  "1D": 60_000,
+  "1W": 15 * 60_000,
+  "1M": 60 * 60_000,
+  "3M": 24 * 60 * 60_000,
+  "1Y": 24 * 60 * 60_000,
+  ALL: 7 * 24 * 60 * 60_000,
+};
+const CHART_RANGE_MS: Partial<Record<TerminalChartRange, number>> = {
+  "1D": 24 * 60 * 60_000,
+  "1W": 7 * 24 * 60 * 60_000,
+  "1M": 30 * 24 * 60 * 60_000,
+  "3M": 90 * 24 * 60 * 60_000,
+  "1Y": 365 * 24 * 60 * 60_000,
+};
+
+function withLivePricePoint(
+  series: PricePoint[],
+  price: number,
+  range: TerminalChartRange,
+  asOf: number,
+): PricePoint[] {
+  const points = [...series];
+  const bucketSize = CHART_BUCKET_MS[range];
+  const bucketTime = Math.floor(asOf / bucketSize) * bucketSize;
+  const last = points.at(-1);
+
+  if (last && last.t >= bucketTime) {
+    points[points.length - 1] = { t: last.t, v: price };
+  } else {
+    points.push({ t: bucketTime, v: price });
+  }
+
+  const rangeDuration = CHART_RANGE_MS[range];
+  if (rangeDuration == null) return points;
+  const cutoff = asOf - rangeDuration;
+  return points.filter((point) => point.t >= cutoff);
+}
 
 export const Route = createFileRoute("/terminal/security/$symbol")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -98,15 +139,73 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
   const router = useRouter();
   const addWatch = useServerFn(addTerminalWatchlistSymbol);
   const removeWatch = useServerFn(removeTerminalWatchlistSymbol);
+  const liveQuoteFn = useServerFn(fetchTerminalSecurityLiveQuote);
   const [watchBusy, setWatchBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [liveSecurity, setLiveSecurity] = useState(data.security);
+  const [liveQuoteUpdatedAt, setLiveQuoteUpdatedAt] = useState<number | null>(null);
   const lastPickerTriggerRef = useRef<HTMLElement | null>(null);
   const pendingTradeFocusSideRef = useRef<OrderSide | null>(null);
   const suppressOrderSheetCloseRef = useRef(false);
   const positionHeadingId = useId();
-  const draft = useOrderTicketDraft(data.security?.lastPrice ?? 0);
+  const draft = useOrderTicketDraft(liveSecurity?.lastPrice ?? data.security?.lastPrice ?? 0);
+
+  useEffect(() => {
+    setLiveSecurity(data.security);
+    setLiveQuoteUpdatedAt(null);
+  }, [data.security]);
+
+  useEffect(() => {
+    const symbol = data.security?.symbol;
+    if (data.mode !== "live" || !symbol) return;
+
+    let stopped = false;
+    let inFlight = false;
+    let timer: number | undefined;
+
+    const scheduleNext = () => {
+      timer = window.setTimeout(poll, LIVE_QUOTE_INTERVAL_MS);
+    };
+
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      timer = undefined;
+      if (document.visibilityState !== "visible") {
+        scheduleNext();
+        return;
+      }
+
+      inFlight = true;
+      try {
+        const quote = await liveQuoteFn({ data: { symbol } });
+        if (!stopped && quote) {
+          setLiveSecurity((current) => current ? { ...current, ...quote } : current);
+          setLiveQuoteUpdatedAt(Date.now());
+        }
+      } catch {
+        // Keep the latest displayed quote if a refresh temporarily fails.
+      } finally {
+        inFlight = false;
+        if (!stopped) scheduleNext();
+      }
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== "visible" || inFlight) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      void poll();
+    };
+
+    scheduleNext();
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [data.mode, data.security?.symbol, liveQuoteFn]);
 
   useEffect(() => {
     if (orderSheetOpen) return;
@@ -121,7 +220,20 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
     return () => window.cancelAnimationFrame(id);
   }, [orderSheetOpen]);
 
-  const security = data.security;
+  const security = liveSecurity ?? data.security;
+  const liveHistoryByRange = useMemo(() => {
+    if (liveQuoteUpdatedAt == null || !security) return data.historyByRange;
+    return {
+      ...data.historyByRange,
+      [range]: withLivePricePoint(
+        data.historyByRange[range] ?? [],
+        security.lastPrice,
+        range,
+        liveQuoteUpdatedAt,
+      ),
+    };
+  }, [data.historyByRange, liveQuoteUpdatedAt, range, security]);
+
   if (!security) {
     return (
       <div className="rounded-lg border border-[var(--terminal-border)] px-4 py-10 text-center">
@@ -222,9 +334,14 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
               {security.name}
             </p>
             <div className="mt-2 flex flex-wrap items-end gap-2 max-[359px]:mt-1.5 sm:gap-3">
-              <MoneyValue value={security.lastPrice} asPrice size="lg" />
+              <MoneyValue value={security.lastPrice} asPrice size="lg" animateOnChange />
               <PriceChange amount={security.dayChange} percent={security.dayChangePercent} />
             </div>
+            {data.mode === "live" ? (
+              <p className="mt-1 text-[10px] text-[var(--terminal-muted)]">
+                Price and chart refresh every 5 seconds
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-col items-end gap-2">
             <button
@@ -253,7 +370,7 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
         </div>
 
         <SecurityChart
-          seriesByRange={data.historyByRange}
+          seriesByRange={liveHistoryByRange}
           range={range}
           onRangeChange={setChartRange}
           positive={security.dayChange >= 0}
