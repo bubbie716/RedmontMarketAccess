@@ -39,7 +39,6 @@ type DepositInstruction = {
   amountCents: number;
   command: string;
   status: "PENDING" | "ROUTING";
-  routingStatus?: "PENDING" | "WAITING_FOR_TSE" | "FAILED" | "RECONCILIATION";
 };
 
 function dollars(cents: number): string {
@@ -711,7 +710,6 @@ function DepositDialog({
         amountCents: cents,
         command: `/db pay into RMA ${(cents / 100).toFixed(2)}`,
         status: currentInstruction.status === "ROUTING" ? "ROUTING" : "PENDING",
-        routingStatus: currentInstruction.routingStatus,
       } satisfies DepositInstruction;
       setCancelled(false);
       instructionRef.current = nextInstruction;
@@ -838,7 +836,7 @@ function DepositDialog({
           </div>
         ) : !serviceConfigured && !instruction && !credited ? (
           <div role="status" className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 text-[13px] leading-relaxed text-[var(--terminal-muted)]">
-            Deposits are temporarily unavailable. The Treasury and TSE connections are not configured yet. Please wait for them to be enabled before sending money.
+            Deposits are temporarily unavailable. Please try again later.
           </div>
         ) : credited ? (
           <div role="status" className="rounded-xl border border-[var(--terminal-green)]/25 bg-[var(--terminal-green)]/10 p-4 text-[13px]">
@@ -847,24 +845,8 @@ function DepositDialog({
         ) : instruction ? (
           instruction.status === "ROUTING" ? (
             <div role="status" className="space-y-2 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 text-[13px] leading-relaxed text-[var(--terminal-muted)]">
-              <p className="font-medium text-[var(--terminal-text)]">
-                {instruction.routingStatus === "FAILED"
-                  ? "Transfer needs support"
-                  : instruction.routingStatus === "WAITING_FOR_TSE"
-                    ? "Waiting for TSE confirmation"
-                    : instruction.routingStatus === "RECONCILIATION"
-                      ? "Transfer is being checked"
-                      : "Payment received"}
-              </p>
-              <p>
-                {instruction.routingStatus === "FAILED"
-                  ? "A Treasury transfer was rejected after RMA received your payment. Contact support to resolve it. Do not send the payment again."
-                  : instruction.routingStatus === "WAITING_FOR_TSE"
-                    ? "RMA sent the funds to TSE custody and is waiting for TSE to report the updated balance. RMA keeps checking every 5 seconds, including while this message is shown. You do not need to send the payment again."
-                    : instruction.routingStatus === "RECONCILIATION"
-                      ? "RMA received your payment, but the transfer result needs to be checked before your portfolio can be credited. Contact support if this status remains. Do not send the payment again."
-                      : `RMA is transferring the funds to TSE custody and checking the TSE balance before adding them to ${portfolioName}. TSE may take time to report the deposit. You do not need to send the payment again.`}
-              </p>
+              <p className="font-medium text-[var(--terminal-text)]">Deposit received</p>
+              <p>Your balance will update automatically. You do not need to send the payment again.</p>
             </div>
           ) : (
           <div className="space-y-4">
@@ -872,12 +854,12 @@ function DepositDialog({
               <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">Deposit amount</p>
               <p className="mt-1 text-[25px] font-medium">{dollars(instruction.amountCents)}</p>
               <p className="mt-1 text-[12px] text-[var(--terminal-muted)]">
-                Paste this command into Minecraft. RMA checks incoming payments around every 5 seconds, though Treasury delays can make it take longer.
+                Paste this command into Minecraft to make your deposit.
               </p>
             </div>
             <CommandBox command={instruction.command} copied={copied} copy={copy} />
             <div className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-              This command is for the linked Minecraft account. Send the exact amount to direct this deposit to {portfolioName}. Other payments go to your oldest portfolio after Treasury transfers them to TSE and confirms the TSE balance.
+              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to your oldest portfolio.
             </div>
             {cancelConfirmationOpen ? (
               <div className="space-y-3 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3">
