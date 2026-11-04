@@ -200,12 +200,18 @@ export async function setRmaAccountFrozen(input: {
     if (openOrders.length > 0) {
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const client = getTseClient({ userId: targetUserId });
+      const { cancelTerminalStockOrder } = await import("@/server/terminal-stock-order.service");
       for (const order of openOrders) {
         openOrdersAttempted += 1;
         let outcome: "SUCCEEDED" | "FAILED" = "FAILED";
         let detail = "Cancellation was not confirmed.";
         try {
-          const result = await client.cancelOrder(order.portfolioId, order.id);
+          const result = await cancelTerminalStockOrder({
+            userId: targetUserId,
+            portfolioId: order.portfolioId,
+            orderId: order.id,
+            client,
+          });
           if (result.ok) {
             outcome = "SUCCEEDED";
             openOrdersCancelled += 1;

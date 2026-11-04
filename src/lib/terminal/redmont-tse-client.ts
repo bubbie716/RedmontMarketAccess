@@ -1,0 +1,713 @@
+import type {
+  CancelOrderResult,
+  ExternalTseOrderSnapshot,
+  MarketStatusSnapshot,
+  OrderPreviewInput,
+  OrderPreviewResult,
+  OrderRecord,
+  PricePoint,
+  SecurityDetail,
+  SecuritySummary,
+  SubmitOrderResult,
+  TerminalChartRange,
+  TseClient,
+  TseClientContext,
+} from "@/lib/terminal/types";
+import { validateOrderPreview } from "@/lib/terminal/order-validation";
+import { estimateTerminalTradingFee } from "@/lib/terminal/trading-fees";
+
+const DEFAULT_BASE_URL = "https://market.installe.us";
+const REQUEST_TIMEOUT_MS = 8_000;
+const MARKET_LIST_TTL_MS = 15_000;
+const QUOTE_TTL_MS = 5_000;
+const DETAIL_TTL_MS = 15_000;
+const CANDLE_TTL_MS = 30_000;
+const STATUS_TTL_MS = 3_000;
+
+type JsonObject = Record<string, unknown>;
+type CacheEntry = { expiresAt: number; value: Promise<unknown> };
+
+const cache = new Map<string, CacheEntry>();
+
+class TseHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    readonly ambiguous: boolean,
+  ) {
+    super(message);
+    this.name = "TseHttpError";
+  }
+}
+
+function record(value: unknown): JsonObject | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as JsonObject)
+    : null;
+}
+
+function field(source: JsonObject | null, ...keys: string[]): unknown {
+  if (!source) return undefined;
+  for (const key of keys) {
+    const value = source[key];
+    if (value !== undefined && value !== null) return value;
+  }
+  return undefined;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function numeric(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const parsed = typeof value === "number" ? value : Number(value.replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function apiBaseUrl(): string {
+  return (process.env.ROBINHOOD_TSE_API_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+}
+
+function tradingApiKey(): string | null {
+  return process.env.ROBINHOOD_TSE_TRADING_API_KEY?.trim() || null;
+}
+
+function cacheValue<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const existing = cache.get(key);
+  if (existing && existing.expiresAt > Date.now()) return existing.value as Promise<T>;
+
+  const value = load().catch((error) => {
+    cache.delete(key);
+    throw error;
+  });
+  cache.set(key, { expiresAt: Date.now() + ttlMs, value });
+  return value;
+}
+
+function parseArray(value: unknown, ...wrapperKeys: string[]): unknown[] {
+  if (Array.isArray(value)) return value;
+  const root = record(value);
+  for (const key of wrapperKeys) {
+    if (Array.isArray(root?.[key])) return root[key] as unknown[];
+  }
+  const data = record(root?.data);
+  for (const key of wrapperKeys) {
+    if (Array.isArray(data?.[key])) return data[key] as unknown[];
+  }
+  if (Array.isArray(root?.data)) return root.data;
+  return [];
+}
+
+async function fetchJson(
+  path: string,
+  options: { method?: "GET" | "POST" | "DELETE"; body?: JsonObject; authenticated?: boolean } = {},
+): Promise<unknown> {
+  const apiKey = options.authenticated ? tradingApiKey() : null;
+  if (options.authenticated && !apiKey) {
+    throw new TseHttpError("TSE trading is not configured.", 401, false);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      method: options.method ?? "GET",
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(apiKey ? { "X-API-Key": apiKey } : {}),
+      },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+  } catch {
+    throw new TseHttpError(
+      "TSE could not be reached. The order result needs reconciliation.",
+      null,
+      options.method === "POST",
+    );
+  }
+
+  if (!response.ok) {
+    const ambiguous = options.method === "POST" && response.status >= 500;
+    throw new TseHttpError(
+      ambiguous
+        ? "TSE returned an unclear order result. The order needs reconciliation."
+        : `TSE returned an unsuccessful response (${response.status}).`,
+      response.status,
+      ambiguous,
+    );
+  }
+
+  if (response.status === 204) return null;
+  try {
+    return await response.json();
+  } catch {
+    if (options.method === "POST") {
+      throw new TseHttpError("TSE accepted the request but returned no usable order record.", response.status, true);
+    }
+    throw new TseHttpError("TSE returned an invalid response.", response.status, false);
+  }
+}
+
+function getSymbol(row: JsonObject | null): string | null {
+  return text(field(row, "symbol", "ticker", "stock_symbol"))?.toUpperCase() ?? null;
+}
+
+function marketStatusFor(row: JsonObject | null): SecuritySummary["tradingStatus"] {
+  const rawStatus = String(field(row, "status", "trading_status", "tradingStatus") ?? "")
+    .trim()
+    .toLowerCase();
+  const halted = field(row, "trading_halted", "tradingHalted", "halted");
+  if (halted === true || ["halted", "suspended", "closed", "delisted"].includes(rawStatus)) {
+    return "halted";
+  }
+  if (["delayed", "delayed_data"].includes(rawStatus)) return "delayed";
+  if (["active", "open", "trading", "listed"].includes(rawStatus) || halted === false) {
+    return "trading";
+  }
+  return "trading";
+}
+
+function stockInstrument(row: JsonObject | null): boolean {
+  const kind = String(field(row, "instrumentType", "instrument_type", "type") ?? "stock")
+    .trim()
+    .toLowerCase();
+  return kind === "stock" || kind === "equity";
+}
+
+function mapSummary(stock: JsonObject, market: JsonObject | null): SecuritySummary | null {
+  const symbol = getSymbol(market) ?? getSymbol(stock);
+  if (!symbol || !stockInstrument(market)) return null;
+
+  const lastPrice = numeric(field(market, "lastPrice", "last_price", "currentPrice", "current_price"))
+    ?? numeric(field(stock, "currentPrice", "current_price", "lastPrice", "last_price", "ipo_price"));
+  if (lastPrice == null || lastPrice <= 0) return null;
+
+  const dayChange = numeric(field(market, "change", "day_change")) ?? 0;
+  const directPercent = numeric(field(market, "changePercent", "change_percent", "day_change_percent"));
+  const previousClose = lastPrice - dayChange > 0 ? lastPrice - dayChange : lastPrice;
+  const dayChangePercent = directPercent ?? (previousClose > 0 ? (dayChange / previousClose) * 100 : 0);
+  const name = text(field(market, "name", "companyName", "company_name"))
+    ?? text(field(stock, "companyName", "company_name", "name"))
+    ?? symbol;
+
+  return {
+    symbol,
+    name,
+    lastPrice,
+    previousClose,
+    dayChange,
+    dayChangePercent,
+    volume: numeric(field(market, "volume", "volume_24h", "volume24h"))
+      ?? numeric(field(stock, "volume_24h", "volume24h", "volume"))
+      ?? 0,
+    marketCap: numeric(field(stock, "market_cap", "marketCap"))
+      ?? numeric(field(market, "marketCap", "market_cap")),
+    tradingStatus: marketStatusFor(market ?? stock),
+    sparkline: [],
+    instrumentKind: "STOCK",
+  };
+}
+
+function parseMarketSymbols(value: unknown): Map<string, JsonObject> {
+  const symbols = parseArray(value, "symbols", "items");
+  const result = new Map<string, JsonObject>();
+  for (const item of symbols) {
+    const row = record(item);
+    const symbol = getSymbol(row);
+    if (row && symbol && stockInstrument(row)) result.set(symbol, row);
+  }
+  return result;
+}
+
+function parseStockRows(value: unknown): JsonObject[] {
+  return parseArray(value, "stocks", "items")
+    .map(record)
+    .filter((row): row is JsonObject => row !== null)
+    .filter((row) => stockInstrument(row));
+}
+
+function mapExternalStatus(value: unknown): ExternalTseOrderSnapshot["status"] {
+  const status = String(value ?? "").trim().toLowerCase();
+  if (status === "filled") return "filled";
+  if (status === "partial" || status === "partially_filled") return "partial";
+  if (["cancelled", "canceled", "expired"].includes(status)) return "cancelled";
+  if (["rejected", "failed"].includes(status)) return "rejected";
+  return "open";
+}
+
+function mapExternalOrder(value: unknown): ExternalTseOrderSnapshot | null {
+  const root = record(value);
+  const row = record(field(root, "order")) ?? root;
+  if (!row) return null;
+  const id = text(field(row, "order_id", "orderId", "id"));
+  if (!id) return null;
+
+  const rawTime = text(field(row, "updated_ts", "updatedAt", "updated_at", "created_ts"));
+  const parsedTime = rawTime ? new Date(rawTime) : null;
+  return {
+    id,
+    status: mapExternalStatus(field(row, "status", "state")),
+    quantity: numeric(field(row, "original_qty", "originalQty", "quantity")),
+    filledQuantity: numeric(field(row, "filled_qty", "filledQty", "filled_quantity")),
+    averageFillPrice: numeric(field(row, "avg_fill_price", "avgFillPrice", "average_fill_price")),
+    rejectReason: text(field(row, "rejection_reason", "rejectReason", "rejectionReason")),
+    updatedAt: parsedTime && Number.isFinite(parsedTime.getTime()) ? parsedTime.toISOString() : null,
+  };
+}
+
+function externalOrderRecord(
+  snapshot: ExternalTseOrderSnapshot,
+  input: OrderPreviewInput,
+  name: string,
+  estimatedValue: number,
+): OrderRecord {
+  const now = snapshot.updatedAt ?? new Date().toISOString();
+  return {
+    id: snapshot.id,
+    portfolioId: input.portfolioId,
+    symbol: input.symbol.toUpperCase(),
+    name,
+    side: input.side,
+    type: input.type,
+    status: snapshot.status,
+    quantity: snapshot.quantity ?? input.quantity,
+    filledQuantity: snapshot.filledQuantity ?? 0,
+    limitPrice: input.type === "limit" ? input.limitPrice ?? null : null,
+    averageFillPrice: snapshot.averageFillPrice,
+    estimatedValue,
+    fee: null,
+    platformFee: null,
+    marketFee: null,
+    submittedAt: now,
+    updatedAt: now,
+    rejectReason: snapshot.rejectReason,
+    instrumentKind: "STOCK",
+    executionVenue: "TSE",
+  };
+}
+
+function milliseconds(value: unknown): number | null {
+  if (typeof value === "number") return value < 10_000_000_000 ? value * 1000 : value;
+  const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function marketUnavailableStatus(): MarketStatusSnapshot {
+  return {
+    status: "closed",
+    label: "Market connection unavailable",
+    asOf: new Date().toISOString(),
+    nextOpenAt: null,
+    nextCloseAt: null,
+  };
+}
+
+export class RedmontTseClient implements TseClient {
+  readonly mode = "live" as const;
+  readonly tradingAvailable = Boolean(tradingApiKey());
+  readonly context: TseClientContext;
+
+  constructor(context: TseClientContext) {
+    this.context = context;
+  }
+
+  private async stockDirectory(): Promise<SecuritySummary[]> {
+    return cacheValue(`directory:${apiBaseUrl()}`, MARKET_LIST_TTL_MS, async () => {
+      const [stocksResult, symbolsResult] = await Promise.allSettled([
+        fetchJson("/api/v1/stocks?limit=100"),
+        fetchJson("/api/v1/market/symbols"),
+      ]);
+      const stocks = stocksResult.status === "fulfilled" ? parseStockRows(stocksResult.value) : [];
+      const markets = symbolsResult.status === "fulfilled" ? parseMarketSymbols(symbolsResult.value) : new Map();
+
+      const rows = new Map<string, SecuritySummary>();
+      for (const stock of stocks) {
+        const symbol = getSymbol(stock);
+        if (!symbol) continue;
+        const summary = mapSummary(stock, markets.get(symbol) ?? null);
+        if (summary) rows.set(symbol, summary);
+      }
+      for (const [symbol, market] of markets) {
+        if (rows.has(symbol)) continue;
+        const summary = mapSummary(market, market);
+        if (summary) rows.set(symbol, summary);
+      }
+      return [...rows.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
+    });
+  }
+
+  async getMarketStatus(): Promise<MarketStatusSnapshot> {
+    try {
+      return await cacheValue(`market-status:${apiBaseUrl()}`, STATUS_TTL_MS, async () => {
+        const root = record(await fetchJson("/api/v1/market/status/trading"));
+        if (!root) return marketUnavailableStatus();
+        const haltValue = field(root, "trading_halted", "tradingHalted", "halted");
+        const explicitStatus = String(field(root, "status", "market_status") ?? "").toLowerCase();
+        if (typeof haltValue !== "boolean" && !explicitStatus) return marketUnavailableStatus();
+        const halted = haltValue === true;
+        const closed = halted || ["closed", "holiday", "halted"].includes(explicitStatus);
+        return {
+          status: closed ? "closed" : "open",
+          label: halted ? "Trading halted" : closed ? "Market closed" : "Market open",
+          asOf: new Date().toISOString(),
+          nextOpenAt: null,
+          nextCloseAt: null,
+        } satisfies MarketStatusSnapshot;
+      });
+    } catch {
+      return marketUnavailableStatus();
+    }
+  }
+
+  async listSecurities(query?: string): Promise<SecuritySummary[]> {
+    try {
+      const rows = await this.stockDirectory();
+      const normalized = query?.trim().toLowerCase();
+      return normalized
+        ? rows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(normalized))
+        : rows;
+    } catch {
+      return [];
+    }
+  }
+
+  async getSecurity(symbol: string): Promise<SecurityDetail | null> {
+    const normalized = symbol.trim().toUpperCase();
+    if (!/^[A-Z0-9.-]{1,16}$/.test(normalized)) return null;
+    try {
+      return await cacheValue(`security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
+        const [stockResult, marketResult, directory] = await Promise.all([
+          fetchJson(`/api/v1/stocks/${encodeURIComponent(normalized)}`).catch(() => null),
+          fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}`).catch(() => null),
+          this.stockDirectory(),
+        ]);
+        const stockRoot = record(stockResult);
+        const marketRoot = record(marketResult);
+        const stock = record(field(stockRoot, "stock", "data")) ?? stockRoot;
+        const market = record(field(marketRoot, "market", "data")) ?? marketRoot;
+        const listed = directory.find((row) => row.symbol === normalized);
+        if (!stock && !market && !listed) return null;
+        if (stock && !stockInstrument(stock)) return null;
+
+        const summarySource = stock ?? (listed as unknown as JsonObject | undefined) ?? market;
+        const summary = summarySource
+          ? mapSummary(summarySource, market) ?? (listed ? { ...listed } : null)
+          : null;
+        if (!summary) return null;
+        const open = numeric(field(market, "open", "open_24h", "openPrice"))
+          ?? numeric(field(stock, "open", "open_24h", "openPrice"))
+          ?? summary.previousClose;
+        return {
+          ...summary,
+          open,
+          high: numeric(field(market, "high", "high_24h", "highPrice"))
+            ?? numeric(field(stock, "high_24h", "high", "highPrice"))
+            ?? summary.lastPrice,
+          low: numeric(field(market, "low", "low_24h", "lowPrice"))
+            ?? numeric(field(stock, "low_24h", "low", "lowPrice"))
+            ?? summary.lastPrice,
+          description: text(field(stock, "description", "overview"))
+            ?? `${summary.name} is listed on the TSE stock market.`,
+          sector: text(field(stock, "sector", "industry")) ?? "Other",
+        } satisfies SecurityDetail;
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async getQuote(symbol: string): Promise<SecuritySummary | null> {
+    const normalized = symbol.trim().toUpperCase();
+    try {
+      return await cacheValue(`quote:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
+        const rows = await this.stockDirectory();
+        const listed = rows.find((row) => row.symbol === normalized);
+        if (!listed) return null;
+        const market = record(await fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}`).catch(() => null));
+        const summary = mapSummary(listed as unknown as JsonObject, market) ?? listed;
+        const sparkline = await this.getPriceHistory(normalized, "1D");
+        return { ...summary, sparkline: sparkline.slice(-36) };
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async getPriceHistory(symbol: string, range: TerminalChartRange): Promise<PricePoint[]> {
+    const normalized = symbol.trim().toUpperCase();
+    const settings: Record<TerminalChartRange, { interval: string; limit: number; durationMs: number | null }> = {
+      "1D": { interval: "1m", limit: 1_500, durationMs: 24 * 60 * 60_000 },
+      "1W": { interval: "15m", limit: 1_000, durationMs: 7 * 24 * 60 * 60_000 },
+      "1M": { interval: "1h", limit: 800, durationMs: 30 * 24 * 60 * 60_000 },
+      "3M": { interval: "1d", limit: 250, durationMs: 90 * 24 * 60 * 60_000 },
+      "1Y": { interval: "1d", limit: 400, durationMs: 365 * 24 * 60 * 60_000 },
+      ALL: { interval: "1w", limit: 1_000, durationMs: null },
+    };
+    const selected = settings[range];
+    const key = `candles:${apiBaseUrl()}:${normalized}:${range}`;
+    try {
+      return await cacheValue(key, CANDLE_TTL_MS, async () => {
+        const params = new URLSearchParams({ interval: selected.interval, limit: String(selected.limit) });
+        const raw = await fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}/candles?${params}`);
+        const points = parseArray(raw, "candles", "items")
+          .map((entry) => {
+            const candle = record(entry);
+            const t = milliseconds(field(candle, "time", "timestamp", "ts", "t"));
+            const close = numeric(field(candle, "close", "price", "v"));
+            return t != null && close != null && close > 0 ? { t, v: close } : null;
+          })
+          .filter((point): point is PricePoint => point !== null)
+          .sort((a, b) => a.t - b.t);
+        const start = selected.durationMs == null ? -Infinity : Date.now() - selected.durationMs;
+        return points.filter((point) => point.t >= start);
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  private async orderQuote(input: OrderPreviewInput): Promise<JsonObject | null> {
+    const params = new URLSearchParams({
+      side: input.side,
+      quantity: String(input.quantity),
+      order_type: input.type,
+    });
+    if (input.type === "limit" && input.limitPrice != null) {
+      params.set("limit_price", String(input.limitPrice));
+    }
+    try {
+      const key = `order-quote:${apiBaseUrl()}:${input.symbol.toUpperCase()}:${input.side}:${input.type}:${input.quantity}:${input.limitPrice ?? ""}`;
+      return await cacheValue(key, 1_000, async () => record(await fetchJson(
+        `/api/v1/market/${encodeURIComponent(input.symbol.trim().toUpperCase())}/order-quote?${params}`,
+      )));
+    } catch {
+      return null;
+    }
+  }
+
+  async previewOrder(input: OrderPreviewInput): Promise<OrderPreviewResult> {
+    const normalizedInput = { ...input, symbol: input.symbol.trim().toUpperCase() };
+    const security = await this.getSecurity(normalizedInput.symbol);
+    const marketStatus = await this.getMarketStatus();
+    const { getLocalPortfolioSnapshot, listLocalOrders } = await import("@/lib/terminal/terminal-local.service");
+    const snapshot = await getLocalPortfolioSnapshot(normalizedInput.portfolioId).catch(() => null);
+    const actualHolding = snapshot?.holdings.find((holding) => holding.symbol === normalizedInput.symbol) ?? null;
+    const localOrders = await listLocalOrders(normalizedInput.portfolioId).catch(() => []);
+    const reservedShares = localOrders
+      .filter((order) => order.symbol === normalizedInput.symbol && order.side === "sell" && (order.status === "open" || order.status === "partial"))
+      .reduce((total, order) => total + Math.max(0, order.quantity - order.filledQuantity), 0);
+    const availableHolding = actualHolding
+      ? { ...actualHolding, quantity: Math.max(0, actualHolding.quantity - reservedShares) }
+      : null;
+    const buyingPower = snapshot?.buyingPower ?? 0;
+
+    const base = validateOrderPreview({
+      order: normalizedInput,
+      security,
+      marketStatus: marketStatus.status,
+      buyingPower,
+      holding: availableHolding,
+    });
+    if (!base.ok) return base;
+    if (!this.tradingAvailable) {
+      return { ...base, ok: false, errors: ["TSE trading is not configured. Add the server-side trading API key."] };
+    }
+
+    const quote = await this.orderQuote(normalizedInput);
+    if (!quote && normalizedInput.type === "market") {
+      return { ...base, ok: false, errors: ["A current TSE order quote is unavailable. Please try again."] };
+    }
+    const quoteCost = numeric(field(quote, "estimated_fill_cost", "estimatedFillCost"));
+    const worstPrice = numeric(field(quote, "worst_fill_price", "worstFillPrice"));
+    const fillableQuantity = numeric(field(quote, "fillable_quantity", "fillableQuantity"));
+    const estimatedValue = normalizedInput.type === "limit"
+      ? Number((normalizedInput.quantity * (normalizedInput.limitPrice ?? 0)).toFixed(2))
+      : quoteCost ?? base.estimatedValue;
+    const estimatedPlatformFee = estimateTerminalTradingFee(estimatedValue);
+    const reserveGross = normalizedInput.type === "market" && worstPrice != null
+      ? Math.max(estimatedValue, worstPrice * normalizedInput.quantity)
+      : estimatedValue;
+    const reserveAmount = Number((reserveGross + estimateTerminalTradingFee(reserveGross)).toFixed(2));
+    const errors = [...base.errors];
+    if (normalizedInput.side === "buy" && reserveAmount > buyingPower) {
+      errors.push("Insufficient buying power for this order");
+    }
+    if (normalizedInput.type === "market" && fillableQuantity === 0) {
+      errors.push("TSE reports no available market liquidity for this order.");
+    }
+    const warnings = [
+      ...base.warnings,
+      ...parseArray(field(quote, "warnings"), "warnings").map(text).filter((item): item is string => item !== null),
+    ];
+    if (
+      normalizedInput.type === "market"
+      && ((fillableQuantity != null && fillableQuantity < normalizedInput.quantity)
+        || field(quote, "depth_limited", "depthLimited") === true)
+    ) {
+      warnings.push("Available market depth may result in a partial fill.");
+    }
+    return {
+      ...base,
+      ok: errors.length === 0,
+      estimatedValue,
+      estimatedPlatformFee,
+      estimatedMarketFee: 0,
+      estimatedFees: estimatedPlatformFee,
+      reserveAmount,
+      buyingPowerAfter: normalizedInput.side === "buy"
+        ? Number((buyingPower - reserveAmount).toFixed(2))
+        : Number((buyingPower + estimatedValue - estimatedPlatformFee).toFixed(2)),
+      warnings,
+      errors,
+    };
+  }
+
+  async submitOrder(input: OrderPreviewInput): Promise<SubmitOrderResult> {
+    const apiKey = tradingApiKey();
+    if (!apiKey) return { ok: false, errors: ["TSE trading is not configured."], code: "unavailable" };
+    const clientKey = input.clientKey?.trim();
+    if (!clientKey || clientKey.length > 64) {
+      return { ok: false, errors: ["A valid order request ID is required."], code: "validation" };
+    }
+    if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
+      return { ok: false, errors: ["Share quantity must be a positive whole number."], code: "validation" };
+    }
+    if (input.type === "limit" && (input.limitPrice == null || !Number.isFinite(input.limitPrice) || input.limitPrice <= 0)) {
+      return { ok: false, errors: ["A valid limit price is required."], code: "validation" };
+    }
+
+    try {
+      const response = await fetchJson("/api/v1/orders", {
+        method: "POST",
+        authenticated: true,
+        body: {
+          instrument_type: "stock",
+          symbol: input.symbol.trim().toUpperCase(),
+          side: input.side,
+          order_type: input.type,
+          ...(input.type === "limit" ? { limit_price: input.limitPrice } : {}),
+          quantity: input.quantity,
+          idempotency_key: clientKey,
+          time_in_force: input.type === "market" ? "IOC" : "GTC",
+        },
+      });
+      let snapshot = mapExternalOrder(response);
+      if (!snapshot) {
+        return {
+          ok: false,
+          errors: ["TSE accepted the request but did not return an order ID. The result is being held for reconciliation."],
+          code: "pending_reconciliation",
+        };
+      }
+      if (snapshot.status !== "open" && snapshot.filledQuantity == null) {
+        const refreshed = await this.getExternalOrder(snapshot.id);
+        if (!refreshed || refreshed.filledQuantity == null) {
+          return {
+            ok: false,
+            errors: ["TSE accepted the request but its fill status is incomplete. The result is being held for reconciliation."],
+            code: "pending_reconciliation",
+          };
+        }
+        snapshot = refreshed;
+      }
+      const security = await this.getSecurity(input.symbol);
+      const estimatedValue = input.type === "limit"
+        ? Number((input.quantity * (input.limitPrice ?? 0)).toFixed(2))
+        : Number((input.quantity * (security?.lastPrice ?? 0)).toFixed(2));
+      return {
+        ok: true,
+        order: externalOrderRecord(snapshot, input, security?.name ?? input.symbol.toUpperCase(), estimatedValue),
+      };
+    } catch (error) {
+      if (error instanceof TseHttpError && error.ambiguous) {
+        return { ok: false, errors: [error.message], code: "pending_reconciliation" };
+      }
+      if (error instanceof TseHttpError && (error.status === 401 || error.status === 403)) {
+        return { ok: false, errors: ["TSE rejected the configured trading key."], code: "unavailable" };
+      }
+      return {
+        ok: false,
+        errors: [error instanceof TseHttpError ? error.message : "TSE rejected the order."],
+        code: "validation",
+      };
+    }
+  }
+
+  async cancelOrder(_portfolioId: string, externalOrderId: string): Promise<CancelOrderResult> {
+    const snapshot = await this.cancelExternalOrder(externalOrderId);
+    if (!snapshot) return { ok: false, errors: ["TSE could not confirm the order cancellation."] };
+    return {
+      ok: true,
+      order: {
+        id: snapshot.id,
+        portfolioId: _portfolioId,
+        symbol: "",
+        name: "",
+        side: "buy",
+        type: "market",
+        status: snapshot.status,
+        quantity: snapshot.quantity ?? 0,
+        filledQuantity: snapshot.filledQuantity ?? 0,
+        limitPrice: null,
+        averageFillPrice: snapshot.averageFillPrice,
+        estimatedValue: 0,
+        fee: null,
+        submittedAt: snapshot.updatedAt ?? new Date().toISOString(),
+        updatedAt: snapshot.updatedAt ?? new Date().toISOString(),
+        rejectReason: snapshot.rejectReason,
+        instrumentKind: "STOCK",
+        executionVenue: "TSE",
+      },
+    };
+  }
+
+  async getExternalOrder(externalOrderId: string): Promise<ExternalTseOrderSnapshot | null> {
+    if (!tradingApiKey()) return null;
+    try {
+      const value = await fetchJson(`/api/v1/orders/${encodeURIComponent(externalOrderId)}`, { authenticated: true });
+      return mapExternalOrder(value);
+    } catch {
+      return null;
+    }
+  }
+
+  async cancelExternalOrder(externalOrderId: string): Promise<ExternalTseOrderSnapshot | null> {
+    if (!tradingApiKey()) return null;
+    try {
+      const value = await fetchJson(`/api/v1/orders/${encodeURIComponent(externalOrderId)}`, {
+        method: "DELETE",
+        authenticated: true,
+      });
+      const direct = mapExternalOrder(value);
+      const latest = await this.getExternalOrder(externalOrderId);
+      if (latest) return latest;
+      return direct?.filledQuantity != null ? direct : null;
+    } catch {
+      // A DELETE can race with a fill; only a follow-up read can establish the final state.
+      return this.getExternalOrder(externalOrderId);
+    }
+  }
+
+  async findExternalOrderByClientKey(clientKey: string): Promise<ExternalTseOrderSnapshot | null> {
+    if (!tradingApiKey()) return null;
+    try {
+      const raw = await fetchJson("/api/v1/orders?limit=100", { authenticated: true });
+      const rows = parseArray(raw, "orders", "items");
+      for (const entry of rows) {
+        const row = record(entry);
+        const key = text(field(row, "idempotency_key", "idempotencyKey", "client_key", "clientKey", "client_order_id"));
+        if (key === clientKey) return mapExternalOrder(row);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function resetRedmontTseCacheForTests() {
+  cache.clear();
+}

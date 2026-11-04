@@ -13,7 +13,7 @@ import type {
   PortfolioSnapshot,
   WatchlistItem,
 } from "@/lib/terminal/types";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import {
   decimalToNumberOrNull,
   normalizeTerminalSymbol,
@@ -226,6 +226,9 @@ function mapLocalOrderRow(row: {
   const avgFill = settlement
     ? serializePrice(settlement.averageExecutionPrice)
     : serializePrice(row.averageFillPrice);
+  const filledFees = row.fills.length > 0
+    ? serializeMoney(row.fills.reduce((total, fill) => total.add(fill.fee), new Prisma.Decimal(0)))
+    : null;
 
   return {
     id: row.id,
@@ -248,9 +251,10 @@ function mapLocalOrderRow(row: {
         : 0,
     fee: settlement
       ? serializeMoney(settlement.totalFee)
-      : row.fills.length > 0
-        ? serializeMoney(row.fills.reduce((total, fill) => total.add(fill.fee), new Prisma.Decimal(0)))
-        : null,
+      : filledFees,
+    ...(row.instrumentKind === "STOCK" && row.executionVenue === "TSE"
+      ? { platformFee: filledFees, marketFee: 0 }
+      : {}),
     submittedAt: row.submittedAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     rejectReason: row.rejectReason,

@@ -39,6 +39,11 @@ import { cn } from "@/lib/utils";
 
 type ProcessPhase = "idle" | "processing" | "success" | "error";
 
+function createOrderClientKey(): string {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export function OrderTicket({
   security,
   buyingPower,
@@ -111,6 +116,7 @@ export function OrderTicket({
     if (confirmOpenProp === undefined) setUncontrolledConfirmOpen(open);
   };
   const [submitting, setSubmitting] = useState(false);
+  const [clientKey, setClientKey] = useState<string | null>(null);
   const [processPhase, setProcessPhase] = useState<ProcessPhase>("idle");
   const [submittedOrder, setSubmittedOrder] = useState<OrderRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +138,7 @@ export function OrderTicket({
     setError(null);
     setProcessPhase("idle");
     setSubmittedOrder(null);
+    setClientKey(null);
     // Intentionally omit setConfirmOpen — only invalidate on portfolio/symbol change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portfolioId, security?.symbol]);
@@ -243,6 +250,8 @@ export function OrderTicket({
     }
     try {
       const explicitPortfolioId = requireExplicitPortfolioId(portfolioId);
+      const nextClientKey = createOrderClientKey();
+      setClientKey(nextClientKey);
       const next = await previewFn({
         data: {
           portfolioId: explicitPortfolioId,
@@ -251,6 +260,7 @@ export function OrderTicket({
           type,
           quantity: qty,
           limitPrice: type === "limit" ? Number(limitPrice) : null,
+          clientKey: nextClientKey,
         },
       });
       setPreview(next);
@@ -280,6 +290,7 @@ export function OrderTicket({
           type,
           quantity: qty,
           limitPrice: type === "limit" ? Number(limitPrice) : null,
+          clientKey: clientKey ?? createOrderClientKey(),
         },
       });
       await waitTerminalProcessMin(startedAt, TERMINAL_PROCESS_MOTION.minimumMs);

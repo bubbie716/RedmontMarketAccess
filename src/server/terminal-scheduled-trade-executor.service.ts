@@ -679,13 +679,18 @@ async function processOccurrence(
 
   let submitResult;
   try {
-    submitResult = await client.submitOrder({
-      portfolioId: instruction.portfolioId,
-      symbol: instruction.symbol,
-      side: instruction.side === "BUY" ? "buy" : "sell",
-      type: "market",
-      quantity,
-      clientKey: idempotencyKey,
+    const { submitTerminalStockOrder } = await import("@/server/terminal-stock-order.service");
+    submitResult = await submitTerminalStockOrder({
+      userId: instruction.createdByUserId,
+      client,
+      order: {
+        portfolioId: instruction.portfolioId,
+        symbol: instruction.symbol,
+        side: instruction.side === "BUY" ? "buy" : "sell",
+        type: "market",
+        quantity,
+        clientKey: idempotencyKey,
+      },
     });
   } catch (error) {
     const guardOutcome = await recoverFromGuardFailure(occurrenceId, error);

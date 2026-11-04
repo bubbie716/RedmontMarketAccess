@@ -192,6 +192,8 @@ export type OrderPreviewResult = {
   estimatedPlatformFee: number;
   estimatedMarketFee: number;
   estimatedFees: number;
+  /** Internal maximum buying-power hold; customer fee estimates still show only the RMA fee. */
+  reserveAmount?: number;
   buyingPowerAfter: number | null;
   holdingsAfter: number | null;
   warnings: string[];
@@ -203,7 +205,13 @@ export type SubmitOrderResult =
   | {
       ok: false;
       errors: string[];
-      code?: "market_closed" | "halted" | "validation" | "unavailable" | "portfolio_required";
+      code?:
+        | "market_closed"
+        | "halted"
+        | "validation"
+        | "unavailable"
+        | "portfolio_required"
+        | "pending_reconciliation";
     };
 
 export type CancelOrderResult = { ok: true; order: OrderRecord } | { ok: false; errors: string[] };
@@ -285,12 +293,24 @@ export type TseClientContext = {
   userId: string;
 };
 
+/** TSE order state used only by the server-side local-ledger reconciler. */
+export type ExternalTseOrderSnapshot = {
+  id: string;
+  status: OrderStatus;
+  quantity: number | null;
+  filledQuantity: number | null;
+  averageFillPrice: number | null;
+  rejectReason: string | null;
+  updatedAt: string | null;
+};
+
 /**
  * External TSE market and execution interface.
  * Local portfolio/order/watchlist persistence is NOT part of this interface.
  */
 export interface TseMarketClient {
   readonly mode: TseDataSourceMode;
+  readonly tradingAvailable?: boolean;
   getMarketStatus(): Promise<MarketStatusSnapshot>;
   listSecurities(query?: string): Promise<SecuritySummary[]>;
   getSecurity(symbol: string): Promise<SecurityDetail | null>;
@@ -299,6 +319,9 @@ export interface TseMarketClient {
   previewOrder(input: OrderPreviewInput): Promise<OrderPreviewResult>;
   submitOrder(input: OrderPreviewInput): Promise<SubmitOrderResult>;
   cancelOrder(portfolioId: string, orderId: string): Promise<CancelOrderResult>;
+  getExternalOrder?(externalOrderId: string): Promise<ExternalTseOrderSnapshot | null>;
+  cancelExternalOrder?(externalOrderId: string): Promise<ExternalTseOrderSnapshot | null>;
+  findExternalOrderByClientKey?(clientKey: string): Promise<ExternalTseOrderSnapshot | null>;
 }
 
 /** @deprecated Prefer TseMarketClient — kept as alias during migration of call sites. */

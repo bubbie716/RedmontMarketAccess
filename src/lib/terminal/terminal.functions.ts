@@ -47,7 +47,7 @@ async function recordTerminalOrderAudit(input: {
   order: OrderPreviewInput;
   action: string;
   description: string;
-  outcome: "SUCCEEDED" | "FAILED";
+  outcome: "SUCCEEDED" | "FAILED" | "PENDING";
   entityId?: string;
   reason?: string;
   orderId?: string;
@@ -120,7 +120,11 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
   const {
     listLocalWatchlistItems,
     listLocalOrdersForPortfolios,
+    getLocalPortfolioSnapshot,
   } = await import("@/lib/terminal/terminal-local.service");
+  const { valueLocalPortfolio, quoteWatchlistItems } = await import(
+    "@/server/terminal-market-data.service"
+  );
   const { getHomeCashManagementOverview } = await import(
     "@/server/terminal-cash-management.service"
   );
@@ -129,23 +133,38 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
     const portfolios = await listAccessibleTerminalPortfolios(user);
     const client = getTseClient({ userId: user.id });
     const portfolioIds = portfolios.map((portfolio) => portfolio.id);
-    const [marketStatus, rawWatchlist, rawOrders, cashOverview] = await Promise.all([
+    const { syncTerminalStockOrders } = await import("@/server/terminal-stock-order.service");
+    await syncTerminalStockOrders(portfolioIds, client);
+    const [marketStatus, securities, rawWatchlist, rawOrders, cashOverview] = await Promise.all([
       client.getMarketStatus(),
+      client.listSecurities(),
       listLocalWatchlistItems(user.id),
       listLocalOrdersForPortfolios(portfolioIds),
       getHomeCashManagementOverview(user.id, portfolioIds),
     ]);
-    const watchlistPreview = rawWatchlist
+    const watchlistPreview = await quoteWatchlistItems(rawWatchlist
       .filter((item) => !isPublicCryptoWatchlistItem(item))
-      .slice(0, 5);
+      .slice(0, 5), client);
     const recentOrders = rawOrders.filter((order) => !isPublicCryptoOrder(order));
+    const valuedPortfolios = await Promise.all(portfolios.map(async (portfolio) => {
+      const snapshot = await getLocalPortfolioSnapshot(portfolio.id);
+      const valued = await valueLocalPortfolio(snapshot, client);
+      return {
+        ...portfolio,
+        totalValue: valued.totalValue,
+        dayChange: valued.dayChange,
+        dayChangePercent: valued.dayChangePercent,
+        valuationAvailable: valued.valuationAvailable,
+        cashBalance: valued.cashBalance,
+      };
+    }));
 
-    const combinedValue = portfolios.reduce(
+    const combinedValue = valuedPortfolios.reduce(
       (total, portfolio) => total + (portfolio.totalValue ?? portfolio.cashBalance ?? 0),
       0,
     );
     let combinedDayChange: number | null = null;
-    for (const portfolio of portfolios) {
+    for (const portfolio of valuedPortfolios) {
       if (portfolio.dayChange == null) continue;
       combinedDayChange = (combinedDayChange ?? 0) + portfolio.dayChange;
     }
@@ -157,18 +176,22 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
         : priorCombined != null && Math.abs(priorCombined) > 0.005
           ? (combinedDayChange / Math.abs(priorCombined)) * 100
           : 0;
+    const tradableSecurities = securities.filter((security) => security.tradingStatus !== "halted");
 
     return {
       mode: client.mode,
       dashboard: {
         marketStatus,
-        marketDataAvailable: false,
+        marketDataAvailable: securities.length > 0,
         combinedValue,
         combinedDayChange,
         combinedDayChangePercent,
-        portfolios,
+        portfolios: valuedPortfolios,
         watchlistPreview,
-        movers: { gainers: [], losers: [] },
+        movers: {
+          gainers: [...tradableSecurities].sort((a, b) => b.dayChangePercent - a.dayChangePercent).slice(0, 5),
+          losers: [...tradableSecurities].sort((a, b) => a.dayChangePercent - b.dayChangePercent).slice(0, 5),
+        },
         recentOrders: recentOrders.slice(0, 8),
       },
       ...cashOverview,
@@ -321,15 +344,34 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
       getLocalPortfolioSnapshot,
       listLocalWatchlistItems,
     } = await import("@/lib/terminal/terminal-local.service");
+    const { valueLocalPortfolio } = await import("@/server/terminal-market-data.service");
 
     const client = getTseClient({ userId: user.id });
     const listed = await listAccessibleTerminalPortfolios(user);
+    const { syncTerminalStockOrders } = await import("@/server/terminal-stock-order.service");
+    await syncTerminalStockOrders(listed.map((portfolio) => portfolio.id), client);
     const portfolioId = await resolveTerminalPortfolioId(user, data.portfolioId);
-    const portfolios = listed.map((portfolio) => ({
-      ...portfolio,
-      buyingPower: portfolio.cashBalance ?? 0,
-      holdingQuantity: 0,
+    const portfolioData = await Promise.all(listed.map(async (portfolio) => {
+      const snapshot = await getLocalPortfolioSnapshot(portfolio.id);
+      const valued = await valueLocalPortfolio(snapshot, client);
+      const holding = valued.holdings.find((row) => row.symbol === symbol);
+      return {
+        portfolio,
+        snapshot: valued,
+        summary: {
+          ...portfolio,
+          totalValue: valued.totalValue,
+          dayChange: valued.dayChange,
+          dayChangePercent: valued.dayChangePercent,
+          valuationAvailable: valued.valuationAvailable,
+          cashBalance: valued.cashBalance,
+          buyingPower: valued.buyingPower,
+          holdingQuantity: holding?.quantity ?? 0,
+        },
+      };
     }));
+    const portfolioById = new Map(portfolioData.map((row) => [row.portfolio.id, row]));
+    const portfolios = portfolioData.map((row) => row.summary);
 
     const security = await client.getSecurity(symbol);
     const historyByRange = Object.fromEntries(
@@ -354,7 +396,7 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
 
     await rememberSelectedTerminalPortfolio(user, portfolioId);
     const selectedPortfolio = await getTerminalPortfolioForUser(user, portfolioId);
-    const portfolio = await getLocalPortfolioSnapshot(portfolioId);
+    const portfolio = portfolioById.get(portfolioId)?.snapshot ?? await getLocalPortfolioSnapshot(portfolioId);
     const position = portfolio.holdings.find((h) => h.symbol === symbol) ?? null;
     return {
       mode: client.mode,
@@ -453,6 +495,7 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
       listLocalOrders,
       listLocalPortfolioActivity,
     } = await import("@/lib/terminal/terminal-local.service");
+    const { valueLocalPortfolio } = await import("@/server/terminal-market-data.service");
 
     const client = getTseClient({ userId: user.id });
     const portfolios = await listAccessibleTerminalPortfolios(user);
@@ -486,16 +529,27 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
 
     await rememberSelectedTerminalPortfolio(user, portfolioId);
     const selectedPortfolio = await getTerminalPortfolioForUser(user, portfolioId);
+    const { syncTerminalStockOrders } = await import("@/server/terminal-stock-order.service");
+    await syncTerminalStockOrders([portfolioId], client);
     const [portfolio, orders, activity] = await Promise.all([
       getLocalPortfolioSnapshot(portfolioId),
       listLocalOrders(portfolioId),
       listLocalPortfolioActivity(portfolioId),
     ]);
+    const valuedPortfolio = await valueLocalPortfolio(portfolio, client);
+    const selectedPortfolioWithValue = {
+      ...selectedPortfolio,
+      totalValue: valuedPortfolio.totalValue,
+      dayChange: valuedPortfolio.dayChange,
+      dayChangePercent: valuedPortfolio.dayChangePercent,
+      valuationAvailable: valuedPortfolio.valuationAvailable,
+      cashBalance: valuedPortfolio.cashBalance,
+    };
     return {
       mode: client.mode,
       portfolios,
-      selectedPortfolio,
-      portfolio,
+      selectedPortfolio: selectedPortfolioWithValue,
+      portfolio: valuedPortfolio,
       crypto: null,
       orders: orders.filter((order) => !isPublicCryptoOrder(order)),
       activity: activity.filter((row) => !isPublicCryptoActivity(row)),
@@ -522,6 +576,7 @@ export const fetchTerminalWatchlist = createServerFn({ method: "GET" }).handler(
   }
   const { getTseClient } = await import("@/lib/terminal/tse-client");
   const { listLocalWatchlistItems } = await import("@/lib/terminal/terminal-local.service");
+  const { quoteWatchlistItems } = await import("@/server/terminal-market-data.service");
   const client = getTseClient({ userId: user.id });
   const [rawWatchlist, securities] = await Promise.all([
     listLocalWatchlistItems(user.id),
@@ -529,7 +584,10 @@ export const fetchTerminalWatchlist = createServerFn({ method: "GET" }).handler(
   ]);
   return {
     mode: client.mode,
-    watchlist: rawWatchlist.filter((item) => !isPublicCryptoWatchlistItem(item)),
+    watchlist: await quoteWatchlistItems(
+      rawWatchlist.filter((item) => !isPublicCryptoWatchlistItem(item)),
+      client,
+    ),
     securities: securities.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
   };
 });
@@ -621,6 +679,8 @@ export const fetchTerminalOrders = createServerFn({ method: "GET" })
     }
     await rememberSelectedTerminalPortfolio(user, portfolioId);
     const selectedPortfolio = await getTerminalPortfolioForUser(user, portfolioId);
+    const { syncTerminalStockOrders } = await import("@/server/terminal-stock-order.service");
+    await syncTerminalStockOrders([portfolioId], client);
     return {
       mode: client.mode,
       orders: (await listLocalOrders(portfolioId)).filter(
@@ -729,22 +789,26 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
       );
       const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
       assertCanTradePortfolio(user, portfolio);
-      // Block before persistence — do not create rejected local orders merely because TSE is down.
       const { getTseClient } = await import("@/lib/terminal/tse-client");
-      const result = await getTseClient({ userId: user.id }).submitOrder(data);
+      const client = getTseClient({ userId: user.id });
+      const { submitTerminalStockOrder } = await import("@/server/terminal-stock-order.service");
+      const result = await submitTerminalStockOrder({ userId: user.id, order: data, client });
       if (!result.ok || result.order.status === "rejected") {
+        const pending = !result.ok && result.code === "pending_reconciliation";
         const reason = result.ok
           ? result.order.rejectReason ?? "The market rejected this order."
           : result.errors.join(" ");
         await recordTerminalOrderAudit({
           user,
           order: data,
-          action: "TERMINAL_ORDER_REJECTED",
-          description: `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
-          outcome: "FAILED",
-          entityId: result.ok ? result.order.id : undefined,
+          action: pending ? "TERMINAL_ORDER_SUBMISSION_UNCERTAIN" : "TERMINAL_ORDER_REJECTED",
+          description: pending
+            ? `Held ${data.side} order for ${data.quantity} ${data.symbol} for reconciliation`
+            : `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
+          outcome: pending ? "PENDING" : "FAILED",
+          entityId: result.ok ? result.order.id : data.clientKey ?? undefined,
           reason,
-          status: result.ok ? result.order.status : undefined,
+          status: result.ok ? result.order.status : pending ? "pending_reconciliation" : undefined,
         });
         return result;
       }
@@ -759,18 +823,6 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
         orderId: result.order.id,
         status: result.order.status,
       });
-      if (result.order.status === "filled") {
-        await recordTerminalOrderAudit({
-          user,
-          order: data,
-          action: "TERMINAL_ORDER_FILLED",
-          description: `Filled ${data.side} order for ${result.order.filledQuantity} ${result.order.symbol}`,
-          outcome: "SUCCEEDED",
-          entityId: result.order.id,
-          orderId: result.order.id,
-          status: result.order.status,
-        });
-      }
       return result;
     } catch (error) {
       await recordTerminalOrderAudit({
@@ -817,7 +869,14 @@ export const cancelTerminalOrder = createServerFn({ method: "POST" })
       const portfolio = await getTerminalPortfolioForUser(user, data.portfolioId);
       assertCanTradePortfolio(user, portfolio);
       const { getTseClient } = await import("@/lib/terminal/tse-client");
-      const result = await getTseClient({ userId: user.id }).cancelOrder(data.portfolioId, data.orderId);
+      const client = getTseClient({ userId: user.id });
+      const { cancelTerminalStockOrder } = await import("@/server/terminal-stock-order.service");
+      const result = await cancelTerminalStockOrder({
+        userId: user.id,
+        portfolioId: data.portfolioId,
+        orderId: data.orderId,
+        client,
+      });
       if (!result.ok) {
         await recordTerminalOrderAudit({
           user,

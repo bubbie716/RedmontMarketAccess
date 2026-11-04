@@ -1,7 +1,7 @@
 /**
  * Resolve Terminal TSE data-source mode.
  * - `unavailable`: honest offline state; orders disabled (default for all environments)
- * - `live`: reserved for future RedmontTseClient (fails closed to unavailable until wired)
+ * - `live`: server-side Redmont/TSE market-data and order adapter
  * - `mock`: not a normal runtime mode — rejected unless an explicit test/UI Lab path opts in
  *
  * Control via server-only `ROBINHOOD_MARKET_MODE`. Do not rely on `VITE_ROBINHOOD_MARKET_MODE`
@@ -9,6 +9,7 @@
  */
 import type { TseClient, TseClientContext, TseDataSourceMode } from "@/lib/terminal/types";
 import { UnavailableTseClient } from "@/lib/terminal/unavailable-tse-client";
+import { RedmontTseClient } from "@/lib/terminal/redmont-tse-client";
 
 export function resolveTerminalTseMode(): TseDataSourceMode {
   const raw =
@@ -28,17 +29,15 @@ export function resolveTerminalTseMode(): TseDataSourceMode {
 const scopedClients = new Map<string, TseClient>();
 
 export function createTseClient(
-  _context: TseClientContext = { userId: "anonymous" },
+  context: TseClientContext = { userId: "anonymous" },
   mode = resolveTerminalTseMode(),
 ): TseClient {
-  // Live Redmont TSE client is not implemented yet — fail closed.
-  void mode;
+  if (mode === "live") return new RedmontTseClient(context);
   return new UnavailableTseClient();
 }
 
 /**
- * Account-scoped market client. Until Redmont is wired this always returns
- * UnavailableTseClient regardless of ROBINHOOD_MARKET_MODE=live.
+ * Account-scoped market client. Market credentials remain server-only.
  */
 export function getTseClient(context: TseClientContext): TseClient {
   const mode = resolveTerminalTseMode();
@@ -55,17 +54,3 @@ export function getTseClient(context: TseClientContext): TseClient {
 export function resetTseClientForTests() {
   scopedClients.clear();
 }
-
-/**
- * Future connection point:
- * ```
- * class RedmontMarketClient implements TseClient {
- *   constructor(url: string, context: TseClientContext) {}
- * }
- * export function createTseClient(context: TseClientContext) {
- *   if (mode === "live") return new RedmontMarketClient(process.env.REDMONT_MARKET_API_URL!, context);
- *   ...
- * }
- * ```
- */
-export type FutureRedmontTseClient = TseClient;
