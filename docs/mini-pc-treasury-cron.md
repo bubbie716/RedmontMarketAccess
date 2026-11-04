@@ -1,6 +1,6 @@
 # Run RMA deposit polling from the Linux mini PC
 
-This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 20 seconds. Each request performs one check and writes accepted deposit activity to the configured RMA database. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs can run only once per day. The mini PC calls the protected production route every 20 seconds. Each request checks the Treasury feed and advances one queued deposit through its Treasury transfers and TSE balance confirmation. See [Vercel's cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing).
 
 Keep the Discord bot deployment plan separate. This timer is a small systemd service for the website's Treasury poller; it does not run the bot or require a website checkout after installation.
 
@@ -20,7 +20,7 @@ This updates GitHub; it does not require an existing Vercel project.
 
 In Vercel, choose **Add New → Project**, import `bubbie716/RedmontMarketAccess`, and leave the Root Directory at the repository root. The every-minute `crons` entry has been removed from `vercel.json`, so the Hobby cron validation that blocked project creation should no longer apply.
 
-Create the project. Then open **Project Settings → Environment Variables** and add the Production values from `.env.example` that the website needs: the RMA database URL, session secret, Discord sign-in settings, Treasury API key, `CRON_SECRET`, and the website-side Discord integration settings. Use the dedicated RMA database; keep secrets out of Git and chat. The optional retained crypto settings are not needed for public site setup.
+Create the project. Then open **Project Settings → Environment Variables** and add the Production values from `.env.example` that the website needs: the RMA database URL, session secret, Discord sign-in settings, business and personal Treasury keys, the custodian player name, the exact TSE Treasury firm name, the TSE custody API key, `CRON_SECRET`, and the website-side Discord integration settings. The personal key must belong to the configured custodian player, and the TSE key must read the pooled custody account. Use the dedicated RMA database; keep secrets out of Git and chat. The optional retained crypto settings are not needed for public site setup.
 
 Generate the cron secret on the mini PC:
 
@@ -44,7 +44,7 @@ Check the production migration history without applying migrations. Vercel CLI's
 npx vercel env run -e production -- npx prisma migrate status --schema prisma/robinhood/schema.prisma
 ```
 
-Continue only if the command reports the expected Redmont Market Access migrations are applied and none are pending or unresolved. Stop and reconcile the target/history first if it reports anything else. This command checks status; it does not apply migrations.
+First confirm this is the intended Redmont Market Access database and review its complete migration history. The deposit route needs `20261103010000_treasury_to_tse_deposit_routing`; this guide does not apply it. If it is pending or the history has any unexpected state, stop and reconcile the target/history before applying anything. After the migration is applied through the chosen deployment process, run the status command again and continue only when it is applied with no failed or unresolved migrations. The status command itself is read-only.
 
 ## 4. Copy the systemd files onto the mini PC
 
@@ -92,7 +92,7 @@ Paste the same 64-character hexadecimal secret used for Vercel's Production `CRO
 
 ## 6. Run once and inspect the result
 
-Only do this after step 3 confirms the production database target and migration history. Starting this service calls the live poller, which may verify deposits and credit matching payments.
+Only do this after step 3 confirms the production database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. Verify the configured Treasury keys, firm name, and TSE custody account before starting it.
 
 ```bash
 sudo systemctl daemon-reload

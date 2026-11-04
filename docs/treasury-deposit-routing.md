@@ -1,0 +1,39 @@
+# RMA Treasury deposit routing
+
+RMA continues to discover deposits through the protected Treasury transaction-feed poller. The mini PC calls the website cron route every 20 seconds; there is no public webhook endpoint.
+
+Different users can create deposit instructions at the same time. The poller advances one queued transfer at a time, using a database-backed lock so overlapping timer and manual checks do not issue parallel Treasury transfers.
+
+For each eligible incoming player payment, the server:
+
+1. Records the Treasury posting and resolves the verified Minecraft account and destination portfolio. Matching open deposit instructions still select their portfolio; otherwise the payment goes to the user's oldest active portfolio.
+2. Uses the RMA business Treasury key to transfer the amount from RMA to the configured custodian player (default `prv8`).
+3. Uses a personal Treasury key owned by that same player to transfer the amount to the configured TSE firm.
+4. Reads the TSE account's `CASH` balance before and after the personal Treasury transfer. The TSE API is only queried; it does not receive or initiate deposits.
+5. Credits the RMA portfolio cash ledger only after the TSE account reports the expected increase.
+
+Minecraft verification payments use the same route. An incoming payment without a verified RMA account or active verification challenge remains unmatched, as before.
+
+## Environment
+
+Configure these values on the website runtime (and locally when running the development poller):
+
+- `ROBINHOOD_TREASURY_BUSINESS_API_KEY`: RMA business-scoped Treasury key.
+- `ROBINHOOD_TREASURY_PERSONAL_API_KEY`: personal key for the custodian player. The server checks that its owner UUID matches the configured custodian.
+- `ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME`: player receiving business transfers; defaults to `prv8`.
+- `ROBINHOOD_TREASURY_TSE_FIRM_NAME`: exact Treasury firm name that receives the personal transfer. This must be configured before deposits are enabled.
+- `ROBINHOOD_TSE_CUSTODY_API_KEY`: TSE API key for the account holding the pooled deposit balance.
+- `ROBINHOOD_TSE_CUSTODY_ACCOUNT_ID`: optional expected account ID used to detect an incorrectly configured TSE key.
+- `ROBINHOOD_TREASURY_API_BASE_URL` and `ROBINHOOD_TSE_API_BASE_URL`: optional API base URL overrides.
+
+Do not put any key in Git or in customer-facing code. The customer UI only shows the deposit command and its processing status.
+
+## Failure handling
+
+- New deposit commands are unavailable until the business Treasury, personal Treasury, and TSE balance-read connections are configured and responding.
+- A definite Treasury rejection fails only that deposit flow.
+- A timeout, server error, or interrupted transfer attempt is marked for reconciliation. Transfer POSTs are never retried automatically because the result may be unclear.
+- After the personal transfer succeeds, the TSE `CASH` balance may be checked again for up to five minutes. If the expected increase is not visible, the flow is held for reconciliation and RMA cash is not credited.
+- Feed polling remains the recovery mechanism for missed checks. Its cursor is advanced only after incoming postings have been durably handled, and posting IDs deduplicate repeated feed pages.
+
+The migration adding durable transfer stages is prepared locally at `prisma/robinhood/migrations/20261103010000_treasury_to_tse_deposit_routing`. It has not been applied to any database. Verify the intended target and migration history again before applying it.

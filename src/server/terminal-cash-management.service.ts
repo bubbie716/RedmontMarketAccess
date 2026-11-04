@@ -18,16 +18,31 @@ import {
 import { resolveTerminalPortfolioId } from "@/lib/terminal/terminal-portfolio.service";
 import {
   fetchTreasuryTransactionFeed,
-  isTreasuryBusinessApiConfigured,
   lookupTreasuryPlayer,
   resolveRmaTreasuryAccountId,
   TreasuryApiError,
   type TreasuryTransaction,
 } from "@/server/democracycraft-treasury-api";
+import {
+  fetchTreasuryDepositRoutingIdentities,
+  fetchTreasuryFirmIdentity,
+  isTreasuryDepositRoutingConfigured,
+  TreasuryRoutingApiError,
+  transferBusinessFundsToPlayer,
+  transferPersonalFundsToFirm,
+} from "@/server/treasury-deposit-routing-api";
+import {
+  fetchTseCustodyCashBalance,
+  isTseCustodyApiConfigured,
+  TseCustodyApiError,
+} from "@/server/tse-custody-api";
 
 const VERIFICATION_LIFETIME_MS = 15 * 60_000;
 const EXPIRED_CODE_GRACE_MS = 5 * 60_000;
 const FEED_PAGE_LIMIT = 20;
+const TRANSFER_ATTEMPT_STALE_MS = 2 * 60_000;
+const TRANSFER_ROUTING_LOCK_MS = 3 * 60_000;
+const TSE_CONFIRMATION_TIMEOUT_MS = 5 * 60_000;
 
 export class CashManagementError extends Error {
   constructor(
@@ -113,6 +128,9 @@ async function resolveUserPortfolio(user: RobinhoodUser, requestedId?: string | 
 }
 
 function toSafeTreasuryMessage(error: unknown): string {
+  if (error instanceof TreasuryRoutingApiError || error instanceof TseCustodyApiError) {
+    return "Deposits are temporarily paused while RMA checks its Treasury and TSE connections.";
+  }
   if (error instanceof TreasuryApiError) {
     if (error.status === 429) return "Treasury is busy. Please try again in a few minutes.";
     if (error.status === 401 || error.status === 403) {
@@ -122,6 +140,59 @@ function toSafeTreasuryMessage(error: unknown): string {
     return "The deposit connection is temporarily unavailable. Please try again or contact support.";
   }
   return "The deposit connection is temporarily unavailable. Please contact support.";
+}
+
+type DepositRoutingReady = {
+  businessAccountId: bigint;
+};
+
+async function assertDepositRoutingReady(): Promise<DepositRoutingReady> {
+  const custodianPlayerName =
+    process.env.ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME?.trim() || "prv8";
+  const tseFirmName = process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim();
+  if (
+    !isTreasuryDepositRoutingConfigured() ||
+    !isTseCustodyApiConfigured() ||
+    !tseFirmName
+  ) {
+    throw new CashManagementError(
+      "Deposits are temporarily unavailable while the Treasury and TSE connections are being configured.",
+      "DEPOSIT_ROUTING_NOT_CONFIGURED",
+    );
+  }
+
+  try {
+    const [businessAccountId, identities, tseFirm] = await Promise.all([
+      resolveRmaTreasuryAccountId(),
+      fetchTreasuryDepositRoutingIdentities(custodianPlayerName),
+      fetchTreasuryFirmIdentity(tseFirmName),
+    ]);
+    await fetchTseCustodyCashBalance();
+    if (tseFirm.displayName.toLowerCase() !== tseFirmName.toLowerCase()) {
+      throw new CashManagementError(
+        "The configured TSE firm name does not match the Treasury firm record.",
+        "DEPOSIT_TSE_FIRM_MISMATCH",
+      );
+    }
+    if (
+      identities.personal.keyType !== "PERSONAL" ||
+      identities.personal.ownerUuid !== identities.custodian.playerUuid ||
+      identities.personal.accountId !== identities.custodian.accountId ||
+      identities.custodian.playerName.toLowerCase() !== custodianPlayerName.toLowerCase()
+    ) {
+      throw new CashManagementError(
+        "The personal Treasury key does not belong to the configured custodian player.",
+        "DEPOSIT_CUSTODIAN_IDENTITY_MISMATCH",
+      );
+    }
+    return { businessAccountId };
+  } catch (error) {
+    if (error instanceof CashManagementError) throw error;
+    throw new CashManagementError(
+      toSafeTreasuryMessage(error),
+      "DEPOSIT_ROUTING_UNAVAILABLE",
+    );
+  }
 }
 
 export async function getTerminalCashManagementState(
@@ -136,11 +207,11 @@ export async function getTerminalCashManagementState(
     prisma.terminalDepositInstruction.findFirst({
       where: {
         userId: user.id,
-        status: "PENDING",
+        status: { in: ["PENDING", "ROUTING"] },
         ...(portfolioId ? { portfolioId } : {}),
       },
       orderBy: { createdAt: "desc" },
-      select: { id: true, amountCents: true, portfolioId: true, createdAt: true },
+      select: { id: true, amountCents: true, portfolioId: true, createdAt: true, status: true },
     }),
     portfolioId
       ? prisma.terminalWithdrawalRequest.findMany({
@@ -154,12 +225,22 @@ export async function getTerminalCashManagementState(
       ? prisma.terminalPortfolioCashAccount.findUnique({ where: { portfolioId } })
       : Promise.resolve(null),
   ]);
+  const depositTransfer =
+    depositInstruction?.status === "ROUTING"
+      ? await prisma.terminalDepositTransfer.findFirst({
+          where: { sourceType: "DEPOSIT", sourceId: depositInstruction.id },
+          select: { status: true },
+        })
+      : null;
 
   return {
     minecraftVerified: Boolean(user.minecraftVerifiedAt),
     minecraftUsername: user.minecraftVerifiedAt ? user.minecraftUsername : null,
     verificationAt: user.minecraftVerifiedAt ?? null,
-    depositConnectionConfigured: isTreasuryBusinessApiConfigured(),
+    depositConnectionConfigured:
+      isTreasuryDepositRoutingConfigured() &&
+      isTseCustodyApiConfigured() &&
+      Boolean(process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim()),
     portfolioId,
     availableCashCents: cashAccount ? Number(cashAccount.availableCash.mul(100).toFixed(0)) : 0,
     depositInstruction: depositInstruction
@@ -168,6 +249,13 @@ export async function getTerminalCashManagementState(
           amountCents: depositInstruction.amountCents,
           portfolioId: depositInstruction.portfolioId,
           createdAt: depositInstruction.createdAt.toISOString(),
+          status: depositInstruction.status,
+          routingStatus:
+            depositTransfer?.status === "FAILED"
+              ? ("FAILED" as const)
+              : depositTransfer?.status === "RECONCILIATION"
+                ? ("RECONCILIATION" as const)
+                : ("PENDING" as const),
         }
       : null,
     pendingWithdrawalRequests: pendingWithdrawalRequests.map((request) => ({
@@ -406,13 +494,18 @@ export async function checkMinecraftVerificationNow(user: RobinhoodUser, challen
   if (challenge.status !== "PENDING" || challenge.expiresAt.getTime() <= Date.now()) {
     return { checked: true };
   }
-  if (!isTreasuryBusinessApiConfigured()) {
+  if (
+    !isTreasuryDepositRoutingConfigured() ||
+    !isTseCustodyApiConfigured() ||
+    !process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim()
+  ) {
     throw new CashManagementError(
       "The Treasury connection is unavailable. Please try again later.",
       "TREASURY_NOT_CONFIGURED",
     );
   }
 
+  await assertDepositRoutingReady();
   try {
     assertUserRateLimit(
       user.id,
@@ -427,7 +520,13 @@ export async function checkMinecraftVerificationNow(user: RobinhoodUser, challen
     );
   }
 
-  await pollTreasuryDeposits();
+  const result = await pollTreasuryDeposits();
+  if (!result.ok) {
+    throw new CashManagementError(
+      "Deposit checking is temporarily unavailable. Please try again later.",
+      "DEPOSIT_CHECK_UNAVAILABLE",
+    );
+  }
   return { checked: true };
 }
 
@@ -439,16 +538,10 @@ export async function startMinecraftVerification(
   if (user.minecraftVerifiedAt) {
     return { verified: true, minecraftUsername: user.minecraftUsername, challenge: null };
   }
-  if (!isTreasuryBusinessApiConfigured()) {
-    throw new CashManagementError(
-      "Minecraft verification is temporarily unavailable. Please contact support before sending money.",
-      "TREASURY_NOT_CONFIGURED",
-    );
-  }
-
-  assertUserRateLimit(user.id, "minecraft-verification-start", 6, 60 * 60_000);
   const minecraftUsername = normalizeMinecraftUsername(input.minecraftUsername);
   const portfolioId = await resolveUserPortfolio(user, input.portfolioId);
+  await assertDepositRoutingReady();
+  assertUserRateLimit(user.id, "minecraft-verification-start", 6, 60 * 60_000);
 
   let player: Awaited<ReturnType<typeof lookupTreasuryPlayer>>;
   try {
@@ -557,30 +650,23 @@ export async function createTerminalDepositInstruction(
   ) {
     throw new CashManagementError("Verify your Minecraft account before depositing.", "VERIFY_FIRST");
   }
-  if (!isTreasuryBusinessApiConfigured()) {
-    throw new CashManagementError(
-      "Deposits are temporarily unavailable. Please contact support before sending money.",
-      "TREASURY_NOT_CONFIGURED",
-    );
-  }
-
   const amountCents = parseDollarCents(input.amount);
   if (!amountCents) {
     throw new CashManagementError("Enter a valid amount of at least $0.01.", "INVALID_AMOUNT");
   }
   const portfolioId = await resolveUserPortfolio(user, input.portfolioId);
 
-  try {
-    await resolveRmaTreasuryAccountId();
-  } catch (error) {
-    throw new CashManagementError(toSafeTreasuryMessage(error), "TREASURY_UNAVAILABLE");
-  }
+  await assertDepositRoutingReady();
 
   const existing = await prisma.terminalDepositInstruction.findUnique({
     where: { activeUserId: user.id },
   });
   if (existing) {
-    if (existing.amountCents === amountCents && existing.portfolioId === portfolioId) {
+    if (
+      (existing.status === "PENDING" || existing.status === "ROUTING") &&
+      existing.amountCents === amountCents &&
+      existing.portfolioId === portfolioId
+    ) {
       return {
         id: existing.id,
         amountCents,
@@ -1280,10 +1366,59 @@ async function creditCashAccount(
   });
 }
 
+type DepositTransferAdvanceResult = "credited" | "failed" | "reconciliation" | "pending" | "none";
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: string }).code === "P2002"
+  );
+}
+
+function transferIdempotencyKey(
+  flow: { treasuryAccountId: bigint; postingId: bigint },
+  stage: "business-player" | "personal-firm",
+): string {
+  return `rma-deposit-${flow.treasuryAccountId}-${flow.postingId}-${stage}`;
+}
+
+async function createDepositTransferFlow(
+  tx: Prisma.TransactionClient,
+  input: {
+    treasuryAccountId: bigint;
+    posting: TreasuryTransaction;
+    userId: string;
+    portfolioId: string;
+    amountCents: number;
+    sourceType: "DEPOSIT" | "MINECRAFT_VERIFICATION";
+    sourceId: string;
+    minecraftUsername: string;
+  },
+) {
+  return tx.terminalDepositTransfer.create({
+    data: {
+      treasuryAccountId: input.treasuryAccountId,
+      postingId: BigInt(input.posting.postingId),
+      transactionId: BigInt(input.posting.txnId),
+      userId: input.userId,
+      portfolioId: input.portfolioId,
+      amount: centsDecimal(input.amountCents),
+      amountCents: input.amountCents,
+      initiatorUuid: input.posting.initiatorUuid!,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      minecraftUsername: input.minecraftUsername,
+      settledAt: new Date(input.posting.settledAt),
+    },
+  });
+}
+
 async function processTreasuryTransaction(
   accountId: bigint,
   posting: TreasuryTransaction,
-): Promise<"credited" | "verification" | "ignored" | "duplicate"> {
+): Promise<"queued" | "verification" | "ignored" | "duplicate"> {
   const amountCents = transactionCents(posting.amount);
   const initiatorUuid = posting.initiatorUuid;
   const settledAt = new Date(posting.settledAt);
@@ -1297,10 +1432,17 @@ async function processTreasuryTransaction(
     return "ignored";
   }
 
-  const accountKey = { treasuryAccountId_postingId: { treasuryAccountId: accountId, postingId: BigInt(posting.postingId) } };
-  if (await prisma.terminalTreasuryPosting.findUnique({ where: accountKey, select: { id: true } })) {
-    return "duplicate";
-  }
+  const accountKey = {
+    treasuryAccountId_postingId: {
+      treasuryAccountId: accountId,
+      postingId: BigInt(posting.postingId),
+    },
+  };
+  const [creditedPosting, existingFlow] = await Promise.all([
+    prisma.terminalTreasuryPosting.findUnique({ where: accountKey, select: { id: true } }),
+    prisma.terminalDepositTransfer.findUnique({ where: accountKey, select: { id: true } }),
+  ]);
+  if (creditedPosting || existingFlow) return "duplicate";
 
   const linkedUser = await prisma.user.findUnique({
     where: { minecraftUuid: initiatorUuid },
@@ -1315,30 +1457,38 @@ async function processTreasuryTransaction(
   });
 
   if (linkedUser?.minecraftVerifiedAt && linkedUser.minecraftUsername) {
-    const verifiedMinecraftUsername = linkedUser.minecraftUsername;
-    const instruction = await prisma.terminalDepositInstruction.findFirst({
-      where: {
-        userId: linkedUser.id,
-        status: "PENDING",
-        amountCents,
-        createdAt: { lte: settledAt },
-      },
-      orderBy: { createdAt: "asc" },
-    });
-
     try {
-      const creditResult = await prisma.$transaction(async (tx) => {
-        let portfolioId: string;
+      const result = await prisma.$transaction(async (tx) => {
+        const currentFlow = await tx.terminalDepositTransfer.findUnique({
+          where: accountKey,
+          select: { id: true },
+        });
+        if (currentFlow) return null;
+
+        let instruction = await tx.terminalDepositInstruction.findFirst({
+          where: {
+            userId: linkedUser.id,
+            status: "PENDING",
+            amountCents,
+            createdAt: { lte: settledAt },
+          },
+          orderBy: { createdAt: "asc" },
+        });
         if (instruction) {
-          portfolioId = instruction.portfolioId;
-          const active = await tx.terminalDepositInstruction.updateMany({
-            where: { id: instruction.id, status: "PENDING", activeUserId: linkedUser.id },
-            data: { status: "CREDITED", activeUserId: null, creditedAt: settledAt },
+          const routing = await tx.terminalDepositInstruction.updateMany({
+            where: {
+              id: instruction.id,
+              userId: linkedUser.id,
+              status: "PENDING",
+              activeUserId: linkedUser.id,
+            },
+            data: { status: "ROUTING" },
           });
-          if (active.count !== 1) {
-            throw new CashManagementError("Deposit instruction already handled.", "ALREADY_HANDLED");
-          }
-        } else {
+          if (routing.count !== 1) instruction = null;
+        }
+
+        let portfolioId = instruction?.portfolioId;
+        if (!portfolioId) {
           const oldestPortfolio = await tx.terminalPortfolio.findFirst({
             where: {
               ownerUserId: linkedUser.id,
@@ -1348,19 +1498,20 @@ async function processTreasuryTransaction(
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: { id: true },
           });
-          if (!oldestPortfolio) return false;
+          if (!oldestPortfolio) return null;
           portfolioId = oldestPortfolio.id;
         }
 
-        await creditCashAccount(tx, {
+        const flowSourceId = instruction?.id ?? `treasury:${accountId}:${posting.postingId}`;
+        const flow = await createDepositTransferFlow(tx, {
+          treasuryAccountId: accountId,
+          posting,
           userId: linkedUser.id,
           portfolioId,
           amountCents,
-          posting,
-          treasuryAccountId: accountId,
           sourceType: "DEPOSIT",
-          sourceId: instruction?.id ?? `treasury:${accountId}:${posting.postingId}`,
-          minecraftUsername: verifiedMinecraftUsername,
+          sourceId: flowSourceId,
+          minecraftUsername: linkedUser.minecraftUsername!,
         });
         const portfolio = await tx.terminalPortfolio.findUniqueOrThrow({
           where: { id: portfolioId },
@@ -1368,10 +1519,10 @@ async function processTreasuryTransaction(
         });
         const auditInput: WriteAuditLogInput = {
           targetUserId: linkedUser.id,
-          action: "TERMINAL_DEPOSIT_CREDITED",
+          action: "TERMINAL_DEPOSIT_DETECTED",
           entityType: "USER",
-          entityId: instruction?.id ?? `treasury:${accountId}:${posting.postingId}`,
-          description: `Detected and credited ${formatDollarCents(amountCents)} deposit for ${linkedUser.discordUsername} (Discord ID ${linkedUser.discordId}) to ${portfolio.name}`,
+          entityId: flow.id,
+          description: `Detected ${formatDollarCents(amountCents)} deposit from ${linkedUser.minecraftUsername}; routing it to TSE for ${portfolio.name}`,
           metadata: {
             source: "CRON",
             severity: "action",
@@ -1391,18 +1542,12 @@ async function processTreasuryTransaction(
         const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
         return { auditInput, auditMetadata };
       });
-      if (!creditResult) return "ignored";
+      if (!result) return "duplicate";
       const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
-      await notifyAuditLogAfterCommit(creditResult.auditInput, creditResult.auditMetadata);
-      return "credited";
+      await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
+      return "queued";
     } catch (error) {
-      if (
-        error instanceof CashManagementError &&
-        error.code === "ALREADY_HANDLED"
-      ) return "duplicate";
-      if (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "P2002") {
-        return "duplicate";
-      }
+      if (isUniqueConstraintError(error)) return "duplicate";
       throw error;
     }
   }
@@ -1423,7 +1568,13 @@ async function processTreasuryTransaction(
   if (!challenge) return "ignored";
 
   try {
-    const linkResult = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
+      const currentFlow = await tx.terminalDepositTransfer.findUnique({
+        where: accountKey,
+        select: { id: true },
+      });
+      if (currentFlow) return null;
+
       const linked = await tx.user.updateMany({
         where: { id: challenge.userId, minecraftVerifiedAt: null, minecraftUuid: null },
         data: {
@@ -1432,7 +1583,9 @@ async function processTreasuryTransaction(
           minecraftVerifiedAt: settledAt,
         },
       });
-      if (linked.count !== 1) throw new CashManagementError("Minecraft account already linked.", "ALREADY_LINKED");
+      if (linked.count !== 1) {
+        throw new CashManagementError("Minecraft account already linked.", "ALREADY_LINKED");
+      }
 
       const verified = await tx.minecraftVerificationChallenge.updateMany({
         where: { id: challenge.id, status: "PENDING", activeAmountCents: amountCents },
@@ -1443,19 +1596,21 @@ async function processTreasuryTransaction(
           treasuryPostingId: BigInt(posting.postingId),
         },
       });
-      if (verified.count !== 1) throw new CashManagementError("Verification challenge already handled.", "ALREADY_HANDLED");
+      if (verified.count !== 1) {
+        throw new CashManagementError("Verification challenge already handled.", "ALREADY_HANDLED");
+      }
 
       await tx.minecraftVerificationChallenge.updateMany({
         where: { userId: challenge.userId, id: { not: challenge.id }, status: "PENDING" },
         data: { status: "EXPIRED", activeAmountCents: null },
       });
 
-      await creditCashAccount(tx, {
+      const flow = await createDepositTransferFlow(tx, {
+        treasuryAccountId: accountId,
+        posting,
         userId: challenge.userId,
         portfolioId: challenge.portfolioId,
         amountCents,
-        posting,
-        treasuryAccountId: accountId,
         sourceType: "MINECRAFT_VERIFICATION",
         sourceId: challenge.id,
         minecraftUsername: challenge.minecraftUsername,
@@ -1479,31 +1634,401 @@ async function processTreasuryTransaction(
           treasuryPostingId: posting.postingId,
         },
       };
+      const detectedAuditInput: WriteAuditLogInput = {
+        targetUserId: challenge.userId,
+        action: "TERMINAL_DEPOSIT_DETECTED",
+        entityType: "USER",
+        entityId: flow.id,
+        description: `Detected ${formatDollarCents(amountCents)} verification payment from ${challenge.minecraftUsername}; routing it to TSE custody`,
+        metadata: {
+          source: "CRON",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          challengeId: challenge.id,
+          treasuryAccountId: accountId.toString(),
+          postingId: posting.postingId,
+          transactionId: posting.txnId,
+          amount: formatDollarCents(amountCents),
+          amountCents,
+          currency: "FLORIN",
+        },
+      };
       const { writeAuditLogInTransaction } = await import("@/server/audit.service");
-      const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
-      return { auditInput, auditMetadata };
+      const linkedMetadata = await writeAuditLogInTransaction(tx, auditInput);
+      const detectedMetadata = await writeAuditLogInTransaction(tx, detectedAuditInput);
+      return { auditInput, linkedMetadata, detectedAuditInput, detectedMetadata };
     });
+    if (!result) return "duplicate";
     const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
-    await notifyAuditLogAfterCommit(linkResult.auditInput, linkResult.auditMetadata);
+    await notifyAuditLogAfterCommit(result.auditInput, result.linkedMetadata);
+    await notifyAuditLogAfterCommit(result.detectedAuditInput, result.detectedMetadata);
     return "verification";
   } catch (error) {
     if (
       error instanceof CashManagementError &&
       (error.code === "ALREADY_LINKED" || error.code === "ALREADY_HANDLED")
     ) return "duplicate";
-    if (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "P2002") {
-      return "duplicate";
-    }
+    if (isUniqueConstraintError(error)) return "duplicate";
     throw error;
+  }
+}
+
+async function markTransferFailure(
+  flowId: string,
+  status: "BUSINESS_TRANSFER_IN_FLIGHT" | "PERSONAL_TRANSFER_IN_FLIGHT",
+  stage: "business_transfer" | "personal_transfer",
+  error: unknown,
+): Promise<"failed" | "reconciliation"> {
+  const definiteRejection =
+    error instanceof TreasuryRoutingApiError && error.kind === "rejected";
+  const nextStatus = definiteRejection ? "FAILED" : "RECONCILIATION";
+  await prisma.terminalDepositTransfer.updateMany({
+    where: { id: flowId, status },
+    data: {
+      status: nextStatus,
+      failureCode: `${stage}_${definiteRejection ? "rejected" : "unknown"}`,
+    },
+  });
+  return definiteRejection ? "failed" : "reconciliation";
+}
+
+async function finalizeDepositTransfer(
+  flowId: string,
+  tseBalance: { accountId: string; cashCents: number },
+): Promise<boolean> {
+  const result = await prisma.$transaction(async (tx) => {
+    const flow = await tx.terminalDepositTransfer.findUnique({ where: { id: flowId } });
+    if (!flow || flow.status !== "PENDING_TSE_CONFIRMATION") return null;
+    if (flow.tseAccountId?.toLowerCase() !== tseBalance.accountId.toLowerCase()) {
+      await tx.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+        data: { status: "RECONCILIATION", failureCode: "tse_account_changed" },
+      });
+      return null;
+    }
+
+    const creditedAt = new Date();
+    const finalBalance = centsDecimal(tseBalance.cashCents);
+    const claimed = await tx.terminalDepositTransfer.updateMany({
+      where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+      data: {
+        status: "CREDITED",
+        tseBalanceAfter: finalBalance,
+        lastTseCheckedAt: creditedAt,
+        creditedAt,
+        failureCode: null,
+      },
+    });
+    if (claimed.count !== 1) return null;
+
+    if (flow.sourceType === "DEPOSIT" && !flow.sourceId.startsWith("treasury:")) {
+      await tx.terminalDepositInstruction.updateMany({
+        where: { id: flow.sourceId, userId: flow.userId, status: "ROUTING" },
+        data: { status: "CREDITED", activeUserId: null, creditedAt },
+      });
+    }
+
+    const posting: TreasuryTransaction = {
+      postingId: flow.postingId.toString(),
+      txnId: flow.transactionId.toString(),
+      amount: formatDollarCents(flow.amountCents),
+      memo: null,
+      message: null,
+      settledAt: flow.settledAt.toISOString(),
+      initiatorUuid: flow.initiatorUuid,
+    };
+    await creditCashAccount(tx, {
+      userId: flow.userId,
+      portfolioId: flow.portfolioId,
+      amountCents: flow.amountCents,
+      posting,
+      treasuryAccountId: flow.treasuryAccountId,
+      sourceType: flow.sourceType,
+      sourceId: flow.sourceId,
+      minecraftUsername: flow.minecraftUsername,
+    });
+
+    const [user, portfolio] = await Promise.all([
+      tx.user.findUniqueOrThrow({
+        where: { id: flow.userId },
+        select: { discordId: true, discordUsername: true },
+      }),
+      tx.terminalPortfolio.findUniqueOrThrow({
+        where: { id: flow.portfolioId },
+        select: { name: true },
+      }),
+    ]);
+    const auditInput: WriteAuditLogInput = {
+      targetUserId: flow.userId,
+      action: "TERMINAL_DEPOSIT_CREDITED",
+      entityType: "USER",
+      entityId: flow.sourceId,
+      description: `Credited ${formatDollarCents(flow.amountCents)} to ${portfolio.name} after confirming the TSE custody balance for ${user.discordUsername} (Discord ID ${user.discordId})`,
+      metadata: {
+        source: "CRON",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        depositTransferId: flow.id,
+        depositInstructionId: flow.sourceType === "DEPOSIT" ? flow.sourceId : null,
+        treasuryAccountId: flow.treasuryAccountId.toString(),
+        postingId: flow.postingId.toString(),
+        transactionId: flow.transactionId.toString(),
+        businessTransferTransactionId: flow.businessTransferTxnId?.toString() ?? null,
+        personalTransferTransactionId: flow.personalTransferTxnId?.toString() ?? null,
+        tseAccountId: flow.tseAccountId,
+        tseCashBalanceBefore: flow.tseBalanceBefore?.toFixed(2) ?? null,
+        tseCashBalanceAfter: finalBalance.toFixed(2),
+        portfolioId: flow.portfolioId,
+        portfolioName: portfolio.name,
+        amount: formatDollarCents(flow.amountCents),
+        amountCents: flow.amountCents,
+        currency: "FLORIN",
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+    return { auditInput, auditMetadata };
+  });
+
+  if (!result) return false;
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
+  return true;
+}
+
+async function advanceDepositTransfer(flowId: string): Promise<DepositTransferAdvanceResult> {
+  for (let step = 0; step < 3; step += 1) {
+    const flow = await prisma.terminalDepositTransfer.findUnique({ where: { id: flowId } });
+    if (!flow) return "none";
+    if (flow.status === "CREDITED") return "credited";
+    if (flow.status === "FAILED") return "failed";
+    if (flow.status === "RECONCILIATION") return "reconciliation";
+    if (
+      flow.status === "BUSINESS_TRANSFER_IN_FLIGHT" ||
+      flow.status === "PERSONAL_TRANSFER_IN_FLIGHT"
+    ) return "pending";
+
+    if (flow.status === "PENDING_BUSINESS_TRANSFER") {
+      const attemptedAt = new Date();
+      const claimed = await prisma.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "PENDING_BUSINESS_TRANSFER" },
+        data: { status: "BUSINESS_TRANSFER_IN_FLIGHT", businessAttemptedAt: attemptedAt },
+      });
+      if (claimed.count !== 1) return "pending";
+
+      let result;
+      try {
+        const businessAccountId = await resolveRmaTreasuryAccountId();
+        const custodianName =
+          process.env.ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME?.trim() || "prv8";
+        result = await transferBusinessFundsToPlayer({
+          fromAccountId: businessAccountId,
+          toPlayerName: custodianName,
+          amount: formatDollarCents(flow.amountCents),
+          idempotencyKey: transferIdempotencyKey(flow, "business-player"),
+        });
+      } catch (error) {
+        return markTransferFailure(flow.id, "BUSINESS_TRANSFER_IN_FLIGHT", "business_transfer", error);
+      }
+
+      await prisma.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "BUSINESS_TRANSFER_IN_FLIGHT" },
+        data: {
+          status: "PENDING_PERSONAL_TRANSFER",
+          businessTransferTxnId: BigInt(result.transactionId),
+          businessTransferredAt: new Date(result.settledAt),
+        },
+      });
+      continue;
+    }
+
+    if (flow.status === "PENDING_PERSONAL_TRANSFER") {
+      let baseline: Awaited<ReturnType<typeof fetchTseCustodyCashBalance>>;
+      try {
+        baseline = await fetchTseCustodyCashBalance();
+      } catch {
+        return "pending";
+      }
+
+      const attemptedAt = new Date();
+      const claimed = await prisma.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "PENDING_PERSONAL_TRANSFER" },
+        data: {
+          status: "PERSONAL_TRANSFER_IN_FLIGHT",
+          personalAttemptedAt: attemptedAt,
+          tseAccountId: baseline.accountId,
+          tseBalanceBefore: centsDecimal(baseline.cashCents),
+          tseBalanceAfter: null,
+          lastTseCheckedAt: attemptedAt,
+        },
+      });
+      if (claimed.count !== 1) return "pending";
+
+      let result;
+      try {
+        const firmName = process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim();
+        if (!firmName) {
+          throw new TreasuryRoutingApiError("The TSE firm is not configured.", "unavailable");
+        }
+        result = await transferPersonalFundsToFirm({
+          toFirm: firmName,
+          amount: formatDollarCents(flow.amountCents),
+          idempotencyKey: transferIdempotencyKey(flow, "personal-firm"),
+        });
+      } catch (error) {
+        return markTransferFailure(flow.id, "PERSONAL_TRANSFER_IN_FLIGHT", "personal_transfer", error);
+      }
+
+      await prisma.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "PERSONAL_TRANSFER_IN_FLIGHT" },
+        data: {
+          status: "PENDING_TSE_CONFIRMATION",
+          personalTransferTxnId: BigInt(result.transactionId),
+          personalTransferredAt: new Date(result.settledAt),
+        },
+      });
+      continue;
+    }
+
+    if (flow.status === "PENDING_TSE_CONFIRMATION") {
+      let tseBalance: Awaited<ReturnType<typeof fetchTseCustodyCashBalance>>;
+      try {
+        tseBalance = await fetchTseCustodyCashBalance();
+      } catch {
+        return "pending";
+      }
+      if (flow.tseAccountId?.toLowerCase() !== tseBalance.accountId.toLowerCase()) {
+        await prisma.terminalDepositTransfer.updateMany({
+          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          data: { status: "RECONCILIATION", failureCode: "tse_account_changed" },
+        });
+        return "reconciliation";
+      }
+
+      const beforeCents = flow.tseBalanceBefore
+        ? Number(flow.tseBalanceBefore.mul(100).toFixed(0))
+        : null;
+      if (beforeCents == null) {
+        await prisma.terminalDepositTransfer.updateMany({
+          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          data: { status: "RECONCILIATION", failureCode: "tse_baseline_missing" },
+        });
+        return "reconciliation";
+      }
+
+      const checkedAt = new Date();
+      if (tseBalance.cashCents >= beforeCents + flow.amountCents) {
+        return (await finalizeDepositTransfer(flow.id, tseBalance)) ? "credited" : "pending";
+      }
+
+      if (
+        flow.personalTransferredAt &&
+        checkedAt.getTime() - flow.personalTransferredAt.getTime() >= TSE_CONFIRMATION_TIMEOUT_MS
+      ) {
+        await prisma.terminalDepositTransfer.updateMany({
+          where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+          data: {
+            status: "RECONCILIATION",
+            tseBalanceAfter: centsDecimal(tseBalance.cashCents),
+            lastTseCheckedAt: checkedAt,
+            failureCode: "tse_balance_not_confirmed",
+          },
+        });
+        return "reconciliation";
+      }
+
+      await prisma.terminalDepositTransfer.updateMany({
+        where: { id: flow.id, status: "PENDING_TSE_CONFIRMATION" },
+        data: {
+          tseBalanceAfter: centsDecimal(tseBalance.cashCents),
+          lastTseCheckedAt: checkedAt,
+        },
+      });
+      return "pending";
+    }
+  }
+
+  return "pending";
+}
+
+async function processOnePendingDepositTransfer(): Promise<DepositTransferAdvanceResult> {
+  const staleCutoff = new Date(Date.now() - TRANSFER_ATTEMPT_STALE_MS);
+  const staleFlow = await prisma.terminalDepositTransfer.findFirst({
+    where: {
+      status: { in: ["BUSINESS_TRANSFER_IN_FLIGHT", "PERSONAL_TRANSFER_IN_FLIGHT"] },
+      updatedAt: { lt: staleCutoff },
+    },
+    orderBy: { updatedAt: "asc" },
+    select: { id: true, status: true },
+  });
+  if (staleFlow) {
+    const changed = await prisma.terminalDepositTransfer.updateMany({
+      where: { id: staleFlow.id, status: staleFlow.status },
+      data: { status: "RECONCILIATION", failureCode: "transfer_outcome_unknown_after_interruption" },
+    });
+    if (changed.count === 1) return "reconciliation";
+  }
+
+  const flow = await prisma.terminalDepositTransfer.findFirst({
+    where: {
+      status: {
+        in: [
+          "PENDING_BUSINESS_TRANSFER",
+          "PENDING_PERSONAL_TRANSFER",
+          "PENDING_TSE_CONFIRMATION",
+        ],
+      },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return flow ? advanceDepositTransfer(flow.id) : "none";
+}
+
+async function processOnePendingDepositTransferWithLock(
+  treasuryAccountId: bigint,
+): Promise<DepositTransferAdvanceResult> {
+  const now = new Date();
+  const lockToken = crypto.randomUUID();
+  const claimed = await prisma.terminalTreasuryPollingCursor.updateMany({
+    where: {
+      treasuryAccountId,
+      OR: [{ transferLockUntil: null }, { transferLockUntil: { lt: now } }],
+    },
+    data: {
+      transferLockToken: lockToken,
+      transferLockUntil: new Date(now.getTime() + TRANSFER_ROUTING_LOCK_MS),
+    },
+  });
+  if (claimed.count !== 1) return "pending";
+
+  try {
+    return await processOnePendingDepositTransfer();
+  } finally {
+    await prisma.terminalTreasuryPollingCursor.updateMany({
+      where: { treasuryAccountId, transferLockToken: lockToken },
+      data: { transferLockToken: null, transferLockUntil: null },
+    });
   }
 }
 
 export async function pollTreasuryDeposits() {
   requireDatabase();
-  if (!isTreasuryBusinessApiConfigured()) {
+  if (
+    !isTreasuryDepositRoutingConfigured() ||
+    !isTseCustodyApiConfigured() ||
+    !process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim()
+  ) {
     return { ok: false, status: "not_configured" as const };
   }
-  const treasuryAccountId = await resolveRmaTreasuryAccountId();
+
+  let routingReady: DepositRoutingReady;
+  try {
+    routingReady = await assertDepositRoutingReady();
+  } catch {
+    return { ok: false, status: "routing_unavailable" as const };
+  }
+  const treasuryAccountId = routingReady.businessAccountId;
   const cursorRow = await prisma.terminalTreasuryPollingCursor.upsert({
     where: { treasuryAccountId },
     create: { treasuryAccountId, cursor: 0n },
@@ -1512,7 +2037,7 @@ export async function pollTreasuryDeposits() {
   let cursor = cursorRow.cursor;
   let pages = 0;
   let scanned = 0;
-  let credited = 0;
+  let queued = 0;
   let verified = 0;
   let ignored = 0;
   let duplicates = 0;
@@ -1522,21 +2047,39 @@ export async function pollTreasuryDeposits() {
     for (const posting of feed.items) {
       const result = await processTreasuryTransaction(treasuryAccountId, posting);
       scanned += 1;
-      if (result === "credited") credited += 1;
-      else if (result === "verification") verified += 1;
-      else if (result === "duplicate") duplicates += 1;
+      if (result === "queued") queued += 1;
+      else if (result === "verification") {
+        queued += 1;
+        verified += 1;
+      } else if (result === "duplicate") duplicates += 1;
       else ignored += 1;
     }
 
     const nextCursor = BigInt(feed.nextCursor);
-    await prisma.terminalTreasuryPollingCursor.update({
-      where: { treasuryAccountId },
-      data: { cursor: nextCursor },
-    });
+    if (nextCursor > cursor) {
+      await prisma.terminalTreasuryPollingCursor.updateMany({
+        where: { treasuryAccountId, cursor: { lt: nextCursor } },
+        data: { cursor: nextCursor },
+      });
+    }
     pages += 1;
     if (!feed.hasMore || nextCursor === cursor) break;
     cursor = nextCursor;
   }
 
-  return { ok: true, accountId: treasuryAccountId.toString(), pages, scanned, credited, verified, ignored, duplicates };
+  const transferResult = await processOnePendingDepositTransferWithLock(treasuryAccountId);
+  return {
+    ok: true,
+    accountId: treasuryAccountId.toString(),
+    pages,
+    scanned,
+    queued,
+    credited: transferResult === "credited" ? 1 : 0,
+    verified,
+    ignored,
+    duplicates,
+    failed: transferResult === "failed" ? 1 : 0,
+    reconciliation: transferResult === "reconciliation" ? 1 : 0,
+    transferStatus: transferResult,
+  };
 }

@@ -232,8 +232,20 @@ enum MinecraftVerificationStatus {
 
 enum TerminalDepositInstructionStatus {
   PENDING
+  ROUTING
   CREDITED
   CANCELLED
+}
+
+enum TerminalDepositTransferStatus {
+  PENDING_BUSINESS_TRANSFER
+  BUSINESS_TRANSFER_IN_FLIGHT
+  PENDING_PERSONAL_TRANSFER
+  PERSONAL_TRANSFER_IN_FLIGHT
+  PENDING_TSE_CONFIRMATION
+  RECONCILIATION
+  FAILED
+  CREDITED
 }
 
 enum TerminalWithdrawalRequestStatus {
@@ -366,6 +378,7 @@ model User {
   terminalDepositInstructions                 TerminalDepositInstruction[]
   terminalWithdrawalRequests                  TerminalWithdrawalRequest[]
   terminalTreasuryPostings                     TerminalTreasuryPosting[]
+  terminalDepositTransfers                     TerminalDepositTransfer[]
   terminalWatchlists                         TerminalWatchlist[]
   terminalCashLedgerEntries                  TerminalCashLedgerEntry[]            @relation("TerminalCashLedgerActor")
   terminalScheduledTradesCreated             TerminalScheduledTradeInstruction[]  @relation("TerminalScheduledTradeCreator")
@@ -592,6 +605,7 @@ model TerminalPortfolio {
   depositInstructions TerminalDepositInstruction[]
   withdrawalRequests TerminalWithdrawalRequest[]
   treasuryPostings TerminalTreasuryPosting[]
+  depositTransfers TerminalDepositTransfer[]
   /// Custodial fictional-crypto ledger wallet (lazy; one per portfolio). Not a blockchain wallet.
   cryptoWallet     TerminalCryptoWallet?
 
@@ -682,9 +696,51 @@ model TerminalTreasuryPosting {
   @@index([portfolioId, settledAt])
 }
 
+model TerminalDepositTransfer {
+  id                    String                         @id @default(cuid())
+  treasuryAccountId     BigInt
+  postingId             BigInt
+  transactionId         BigInt
+  userId                String
+  portfolioId           String
+  amount                Decimal                        @db.Decimal(18, 2)
+  amountCents           Int
+  initiatorUuid         String
+  sourceType            TerminalTreasuryPostingSource
+  sourceId              String
+  minecraftUsername     String
+  settledAt             DateTime
+  status                TerminalDepositTransferStatus @default(PENDING_BUSINESS_TRANSFER)
+  businessAttemptedAt   DateTime?
+  businessTransferTxnId BigInt?
+  businessTransferredAt DateTime?
+  personalAttemptedAt   DateTime?
+  personalTransferTxnId BigInt?
+  personalTransferredAt DateTime?
+  tseAccountId          String?
+  tseBalanceBefore      Decimal?                       @db.Decimal(18, 2)
+  tseBalanceAfter       Decimal?                       @db.Decimal(18, 2)
+  lastTseCheckedAt      DateTime?
+  failureCode           String?
+  creditedAt            DateTime?
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@unique([treasuryAccountId, postingId])
+  @@unique([sourceType, sourceId])
+  @@index([status, updatedAt])
+  @@index([userId, createdAt])
+  @@index([portfolioId, createdAt])
+}
+
 model TerminalTreasuryPollingCursor {
   treasuryAccountId BigInt   @id
   cursor            BigInt   @default(0)
+  transferLockToken String?
+  transferLockUntil DateTime?
   updatedAt         DateTime @updatedAt
 }
 
