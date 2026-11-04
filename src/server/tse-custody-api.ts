@@ -39,7 +39,7 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
   ).replace(/\/+$/, "");
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/api/v1/account`, {
+    response = await fetch(`${baseUrl}/api/v1/account/portfolio`, {
       method: "GET",
       headers: { Accept: "application/json", "X-API-Key": apiKey },
       signal: AbortSignal.timeout(12_000),
@@ -61,7 +61,7 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
 
   let result: {
     account_id?: string | null;
-    balances?: Array<{ asset?: string | null; balance?: string | null }>;
+    cash_balance?: string | null;
   };
   try {
     result = (await response.json()) as typeof result;
@@ -69,8 +69,8 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
     throw new TseCustodyApiError("The TSE custody API returned an invalid balance response.", true, response.status);
   }
 
-  if (!result.account_id || !Array.isArray(result.balances)) {
-    throw new TseCustodyApiError("The TSE custody API returned incomplete account balances.", true, response.status);
+  if (!result.account_id || result.cash_balance == null) {
+    throw new TseCustodyApiError("The TSE custody API returned an incomplete portfolio balance.", true, response.status);
   }
 
   const expectedAccountId = process.env.ROBINHOOD_TSE_CUSTODY_ACCOUNT_ID?.trim();
@@ -78,8 +78,7 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
     throw new TseCustodyApiError("The TSE API key does not match the configured custody account.", true);
   }
 
-  const cashBalance = result.balances.find((balance) => balance.asset?.toUpperCase() === "CASH");
-  const cashCents = cashBalance ? parseCashCents(cashBalance.balance ?? "") : 0;
+  const cashCents = parseCashCents(result.cash_balance);
   if (cashCents == null) {
     throw new TseCustodyApiError("The TSE custody account returned an invalid cash balance.", true, response.status);
   }
