@@ -119,7 +119,10 @@ async function postChannelTextMessage(
     throw new Error(`DISCORD_API_ERROR:${response.status}:${detail.slice(0, 300)}`);
   }
 
-  const data = (await response.json()) as { id?: string };
+  // Discord has accepted the message once it returns a successful status.
+  // Parsing the optional response body must not turn a delivered message into
+  // a reported failure, which can create a misleading alert or duplicate retry.
+  const data = (await response.json().catch(() => ({}))) as { id?: string };
   return data.id ?? "unknown";
 }
 

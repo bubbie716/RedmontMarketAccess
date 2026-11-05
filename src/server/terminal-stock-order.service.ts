@@ -279,7 +279,7 @@ async function logFill(input: {
 }): Promise<void> {
   try {
     const prisma = await requirePrisma();
-    const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { discordId: true, discordUsername: true } });
+    const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { discordId: true } });
     if (!user) return;
     const { writeAuditLog } = await import("@/server/audit.service");
     const fullyFilled = input.status === "FILLED";
@@ -295,8 +295,7 @@ async function logFill(input: {
         " " + input.side.toLowerCase() +
         " " + (input.instrumentKind === "BOND" ? "bond" : "stock") +
         " order to " + input.filledQuantity + "/" + input.orderQuantity +
-        " " + input.symbol + " (" + input.quantity + " filled in this update)" +
-        " for " + user.discordUsername + " (Discord ID " + user.discordId + ")",
+        " " + input.symbol + " (" + input.quantity + " filled in this update)",
       metadata: {
         source: "CUSTOMER_APP",
         severity: "action",
