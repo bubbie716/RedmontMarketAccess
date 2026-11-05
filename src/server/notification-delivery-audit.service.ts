@@ -52,9 +52,9 @@ export async function recordStaffAuditMessageFailure(input: {
     action: "STAFF_AUDIT_MESSAGE_FAILED",
     entityType: "PLATFORM",
     entityId: input.entityId,
-    description: `Staff audit delivery attempt failed: ${input.product} · ${input.action}`,
+    description: `Audit saved; staff log delivery unconfirmed: ${input.product} · ${input.action}`,
     metadata: buildAuditMetadata(
-      { source: "SYSTEM", severity: "warning", reason: input.reason },
+      { source: "SYSTEM", severity: "warning", reason: input.reason.replace(/_/g, " ") },
       {
         product: input.product,
         staffAction: input.action,

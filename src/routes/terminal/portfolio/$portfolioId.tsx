@@ -59,10 +59,12 @@ export const Route = createFileRoute("/terminal/portfolio/$portfolioId")({
 });
 
 function TerminalPortfolioDetailPage() {
-  const data = Route.useLoaderData();
+  const loaderData = Route.useLoaderData();
+  const [data, setData] = useState(loaderData);
   const { range } = Route.useSearch();
   const router = useRouter();
   const navigate = useNavigate();
+  const refreshPortfolioFn = useServerFn(fetchTerminalPortfolio);
   const renameFn = useServerFn(renameTerminalPortfolioFn);
   const archiveFn = useServerFn(archiveTerminalPortfolioFn);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -70,11 +72,16 @@ function TerminalPortfolioDetailPage() {
   const [renameValue, setRenameValue] = useState("");
   const [busy, setBusy] = useState<"rename" | "archive" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refreshPortfolioId = loaderData.selectedPortfolio?.id ?? null;
   const livePortfolioRefreshEnabled =
-    data.mode === "live" && !data.onboarding && !data.portfolioUnavailable && Boolean(data.selectedPortfolio);
+    loaderData.mode === "live" && !loaderData.onboarding && !loaderData.portfolioUnavailable && Boolean(refreshPortfolioId);
 
   useEffect(() => {
-    if (!livePortfolioRefreshEnabled) return;
+    setData(loaderData);
+  }, [loaderData]);
+
+  useEffect(() => {
+    if (!livePortfolioRefreshEnabled || !refreshPortfolioId) return;
 
     let stopped = false;
     let inFlight = false;
@@ -93,7 +100,12 @@ function TerminalPortfolioDetailPage() {
       }
       inFlight = true;
       try {
-        await refreshMutationRouteData(router, "terminal");
+        const refreshed = await refreshPortfolioFn({
+          data: { portfolioId: refreshPortfolioId },
+        });
+        if (!stopped) setData({ ...refreshed, onboarding: false });
+      } catch {
+        // Keep the latest visible portfolio while a refresh is unavailable.
       } finally {
         inFlight = false;
         if (!stopped) scheduleNext();
@@ -113,7 +125,7 @@ function TerminalPortfolioDetailPage() {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [livePortfolioRefreshEnabled, router]);
+  }, [livePortfolioRefreshEnabled, refreshPortfolioFn, refreshPortfolioId]);
 
   if (data.portfolioUnavailable) {
     return (

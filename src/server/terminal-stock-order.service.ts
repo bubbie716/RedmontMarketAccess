@@ -271,6 +271,8 @@ async function logFill(input: {
   instrumentKind: "STOCK" | "BOND";
   side: "BUY" | "SELL";
   quantity: number;
+  filledQuantity: number;
+  orderQuantity: number;
   price: number;
   fee: number;
   status: LocalOrderRow["status"];
@@ -288,7 +290,13 @@ async function logFill(input: {
       action: fullyFilled ? "TERMINAL_ORDER_FILLED" : "TERMINAL_ORDER_PARTIALLY_FILLED",
       entityType: "USER",
       entityId: input.orderId,
-      description: `${fullyFilled ? "Filled" : "Partially filled"} ${input.side.toLowerCase()} ${input.instrumentKind === "BOND" ? "bond" : "stock"} order for ${input.quantity} ${input.symbol} for ${user.discordUsername} (Discord ID ${user.discordId})`,
+      description:
+        (fullyFilled ? "Filled" : "Partially filled") +
+        " " + input.side.toLowerCase() +
+        " " + (input.instrumentKind === "BOND" ? "bond" : "stock") +
+        " order to " + input.filledQuantity + "/" + input.orderQuantity +
+        " " + input.symbol + " (" + input.quantity + " filled in this update)" +
+        " for " + user.discordUsername + " (Discord ID " + user.discordId + ")",
       metadata: {
         source: "CUSTOMER_APP",
         severity: "action",
@@ -299,6 +307,8 @@ async function logFill(input: {
         instrumentKind: input.instrumentKind,
         side: input.side,
         quantity: input.quantity,
+        filledQuantity: input.filledQuantity,
+        orderQuantity: input.orderQuantity,
         price: input.price,
         fee: input.fee,
         status: input.status,
@@ -616,6 +626,8 @@ async function applyExternalSnapshot(
       instrumentKind: result.row.instrumentKind,
       side: result.row.side,
       quantity: result.newFill.quantity,
+      filledQuantity: serializeQuantity(result.row.filledQuantity),
+      orderQuantity: serializeQuantity(result.row.quantity),
       price: result.newFill.price,
       fee: result.newFill.fee,
       status: result.row.status,
