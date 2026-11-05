@@ -216,16 +216,16 @@ export function SkeletonMarketsDashboard({ className }: { className?: string }) 
     <SkeletonRegion className={cn("space-y-5", className)} label="Loading markets">
       <PageHeading title="w-36" description="w-72" />
 
-      <div className="inline-flex gap-1 rounded-md bg-[var(--terminal-surface)] p-1" aria-hidden>
-        <Skeleton className="h-11 w-[72px] rounded-full" />
-        <Skeleton className="h-11 w-[72px] rounded-full opacity-55" />
+      <div className="inline-flex gap-2 p-1" aria-hidden>
+        <Skeleton className="h-11 w-[76px] rounded-full" />
+        <Skeleton className="h-11 w-[76px] rounded-full opacity-65" />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center" aria-hidden>
         <Skeleton className="h-11 w-full rounded-md sm:max-w-sm" />
-        <div className="flex min-h-12 max-w-full items-center gap-2 overflow-hidden rounded-md bg-[var(--terminal-surface)] p-1">
-          {["w-12", "w-16", "w-14", "w-16", "w-14"].map((width, index) => (
-            <Skeleton key={index} className={cn("h-9 shrink-0 rounded-full", width, index === 0 && "opacity-100", index !== 0 && "opacity-55")} />
+        <div className="flex min-h-12 max-w-full items-center gap-2 overflow-hidden p-1">
+          {["w-14", "w-[72px]", "w-16", "w-[72px]", "w-16"].map((width, index) => (
+            <Skeleton key={index} className={cn("h-11 shrink-0 rounded-full", width, index === 0 && "opacity-100", index !== 0 && "opacity-65")} />
           ))}
         </div>
       </div>

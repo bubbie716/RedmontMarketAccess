@@ -13,6 +13,8 @@ export type SegmentedChoice<Value extends string> = {
 export function AnimatedSegmentedControl<Value extends string>({
   ariaLabel,
   className,
+  optionClassName,
+  spacing = "compact",
   indicatorClassName,
   options,
   value,
@@ -20,6 +22,8 @@ export function AnimatedSegmentedControl<Value extends string>({
 }: {
   ariaLabel: string;
   className: string;
+  optionClassName?: string;
+  spacing?: "compact" | "relaxed";
   indicatorClassName: string;
   options: readonly SegmentedChoice<Value>[];
   value: Value;
@@ -30,12 +34,13 @@ export function AnimatedSegmentedControl<Value extends string>({
     options.findIndex((option) => option.value === value),
   );
   const optionCount = Math.max(1, options.length);
+  const gapRem = spacing === "relaxed" ? 0.5 : 0.25;
 
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("relative grid gap-1 p-1", className)}
+      className={cn("relative grid p-1", spacing === "relaxed" ? "gap-2" : "gap-1", className)}
       style={{ gridTemplateColumns: `repeat(${optionCount}, minmax(0, 1fr))` }}
     >
       <span
@@ -45,10 +50,10 @@ export function AnimatedSegmentedControl<Value extends string>({
           indicatorClassName,
         )}
         style={{
-          width: `calc(${100 / optionCount}% - ${(0.25 * (optionCount + 1)) / optionCount}rem)`,
+          width: `calc(${100 / optionCount}% - ${(0.5 + gapRem * (optionCount - 1)) / optionCount}rem)`,
           transform: activeIndex === 0
             ? undefined
-            : `translateX(calc(${activeIndex * 100}% + ${activeIndex * 0.25}rem))`,
+            : `translateX(calc(${activeIndex * 100}% + ${activeIndex * gapRem}rem))`,
         }}
       />
       {options.map((option) => {
@@ -63,6 +68,7 @@ export function AnimatedSegmentedControl<Value extends string>({
             onClick={() => onValueChange(option.value)}
             className={cn(
               "relative z-10 inline-flex min-h-11 items-center justify-center rounded-md text-[13px] font-medium transition-colors duration-200 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50",
+              optionClassName,
               selected ? option.activeTextClassName : "text-[var(--terminal-muted)]",
             )}
           >

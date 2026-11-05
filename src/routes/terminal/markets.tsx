@@ -83,12 +83,14 @@ function TerminalMarketsPage() {
 
       <AnimatedSegmentedControl
         ariaLabel="Market type"
-        className="rounded-md bg-[var(--terminal-surface)] sm:w-fit"
-        indicatorClassName="bg-[var(--terminal-green)]/15"
+        className="bg-transparent sm:w-fit"
+        optionClassName="px-2.5 text-[12px] font-normal"
+        spacing="relaxed"
+        indicatorClassName="bg-[var(--terminal-surface-2)]"
         options={(["stocks", "bonds"] as const).map((value) => ({
           value,
           label: marketButtonLabel(value),
-          activeTextClassName: "text-[var(--terminal-green)]",
+          activeTextClassName: "text-[var(--terminal-text)]",
         }))}
         value={asset}
         onValueChange={(value) =>
@@ -111,12 +113,14 @@ function TerminalMarketsPage() {
         />
         <AnimatedSegmentedControl
           ariaLabel="Market filter"
-          className="rounded-md bg-[var(--terminal-surface)]"
-          indicatorClassName="bg-[var(--terminal-green)]/15"
+          className="bg-transparent"
+          optionClassName="px-2.5 text-[12px] font-normal"
+          spacing="relaxed"
+          indicatorClassName="bg-[var(--terminal-surface-2)]"
           options={filterOptions.map((value) => ({
             value,
             label: marketButtonLabel(value),
-            activeTextClassName: "text-[var(--terminal-green)]",
+            activeTextClassName: "text-[var(--terminal-text)]",
           }))}
           value={filter}
           onValueChange={(value) =>
