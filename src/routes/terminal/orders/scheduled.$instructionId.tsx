@@ -17,7 +17,7 @@ export const Route = createFileRoute("/terminal/orders/scheduled/$instructionId"
     site: readDevSiteFromSearch(search) ?? "terminal",
   }),
   loader: ({ params }) => fetchScheduledTradeDetailFn({ data: params.instructionId }),
-  pendingComponent: () => <RoutePendingFallback label="Loading scheduled trade" />,
+  pendingComponent: () => <RoutePendingFallback label="Loading scheduled trade" page="scheduled-trade" />,
   head: () => ({ meta: [{ title: "Scheduled trade — Redmont Market Access" }] }),
   component: ScheduledTradeDetailPage,
 });

@@ -124,7 +124,7 @@ export const Route = createFileRoute("/terminal/security/$symbol")({
       },
     ],
   }),
-  pendingComponent: () => <RoutePendingFallback label="Loading security" />,
+  pendingComponent: () => <RoutePendingFallback label="Loading security" page="security" />,
   component: TerminalSecurityPage,
 });
 

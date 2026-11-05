@@ -794,12 +794,12 @@ input[type="file"]::file-selector-button {
     font-size: clamp(0.875rem, calc(100cqw / 11), var(--metric-value-max));
   }
 
-  /* Skeleton — restrained institutional shimmer / pulse. */
+  /* Soft, low-contrast skeleton shimmer. */
   .skeleton {
     position: relative;
     overflow: hidden;
-    background-color: color-mix(in oklab, var(--surface-2) 72%, transparent);
-    border-radius: 6px;
+    background-color: color-mix(in oklab, var(--terminal-border) 42%, var(--terminal-surface));
+    border-radius: 4px;
     pointer-events: none;
     user-select: none;
   }
@@ -811,10 +811,10 @@ input[type="file"]::file-selector-button {
     background: linear-gradient(
       90deg,
       transparent,
-      color-mix(in oklab, var(--foreground) 3.5%, transparent),
+      color-mix(in oklab, var(--terminal-text) 5%, transparent),
       transparent
     );
-    animation: robinhood-shimmer 1.8s ease-in-out infinite;
+    animation: robinhood-shimmer 2.1s ease-in-out infinite;
   }
   @keyframes robinhood-shimmer {
     100% {
@@ -827,7 +827,7 @@ input[type="file"]::file-selector-button {
       animation: none;
     }
     .skeleton {
-      opacity: 0.72;
+      opacity: 0.78;
     }
   }
 

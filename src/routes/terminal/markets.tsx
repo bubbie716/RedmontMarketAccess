@@ -47,7 +47,7 @@ export const Route = createFileRoute("/terminal/markets")({
     },
   }),
   head: () => ({ meta: [{ title: "Markets — Redmont Market Access" }] }),
-  pendingComponent: () => <RoutePendingFallback label="Loading markets" />,
+  pendingComponent: () => <RoutePendingFallback label="Loading markets" page="markets" />,
   component: TerminalMarketsPage,
 });
 

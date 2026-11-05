@@ -45,7 +45,7 @@ export const Route = createFileRoute("/terminal/portfolio/$portfolioId")({
       onboarding: false as const,
     };
   },
-  pendingComponent: () => <RoutePendingFallback label="Loading portfolio" />,
+  pendingComponent: () => <RoutePendingFallback label="Loading portfolio" page="portfolio" />,
   head: ({ loaderData }) => ({
     meta: [
       {

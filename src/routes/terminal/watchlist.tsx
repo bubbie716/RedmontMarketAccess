@@ -13,7 +13,7 @@ import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 export const Route = createFileRoute("/terminal/watchlist")({
   loader: async () => fetchTerminalWatchlist(),
   head: () => ({ meta: [{ title: "Watchlist — Redmont Market Access" }] }),
-  pendingComponent: () => <RoutePendingFallback label="Loading watchlist" />,
+  pendingComponent: () => <RoutePendingFallback label="Loading watchlist" page="watchlist" />,
   component: TerminalWatchlistPage,
 });
 
