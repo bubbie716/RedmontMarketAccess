@@ -1168,6 +1168,19 @@ thead .ops-table-col-sticky-end {
     0 0 0 3px var(--terminal-green);
 }
 
+.terminal-interactive-chart {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.terminal-interactive-chart:focus,
+.terminal-interactive-chart:focus-visible,
+.terminal-interactive-chart *:focus,
+.terminal-interactive-chart *:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .terminal-shell
   input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="hidden"]):not([type="image"]):focus-visible,
 .terminal-shell textarea:focus-visible,

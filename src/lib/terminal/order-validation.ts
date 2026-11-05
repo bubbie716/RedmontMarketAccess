@@ -7,6 +7,10 @@ import type {
   SecurityTradingStatus,
 } from "@/lib/terminal/types";
 import { estimateTerminalTradingFee } from "@/lib/terminal/trading-fees";
+import {
+  isTseDailyMaintenanceWindow,
+  TSE_DAILY_MAINTENANCE_MESSAGE,
+} from "@/lib/terminal/trading-hours";
 
 export function estimateOrderValue(
   quantity: number,
@@ -32,6 +36,7 @@ export function validateOrderPreview(input: {
   holding: Holding | null;
 }): OrderPreviewResult {
   const { order, security, marketStatus, buyingPower, holding } = input;
+  const unitLabel = security?.instrumentKind === "BOND" ? "bond unit" : "share";
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -76,10 +81,10 @@ export function validateOrderPreview(input: {
   }
 
   if (!(order.quantity > 0) || !Number.isFinite(order.quantity)) {
-    errors.push("Enter a valid share quantity");
+    errors.push(`Enter a valid ${unitLabel} quantity`);
   }
   if (!Number.isInteger(order.quantity)) {
-    errors.push("Share quantity must be a whole number");
+    errors.push(`${unitLabel[0]?.toUpperCase()}${unitLabel.slice(1)} quantity must be a whole number`);
   }
 
   if (order.type === "limit") {
@@ -100,6 +105,9 @@ export function validateOrderPreview(input: {
     errors.push("The market is closed");
   } else if (marketStatus === "pre_market" || marketStatus === "after_hours") {
     warnings.push("Orders placed outside regular hours may not fill until the next session");
+  }
+  if (isTseDailyMaintenanceWindow()) {
+    errors.push(TSE_DAILY_MAINTENANCE_MESSAGE);
   }
 
   const refPrice =
@@ -122,7 +130,9 @@ export function validateOrderPreview(input: {
   } else {
     const owned = holding?.quantity ?? 0;
     if (order.quantity > owned) {
-      errors.push("You do not hold enough shares to sell");
+      errors.push(security.instrumentKind === "BOND"
+        ? "You do not hold enough bond units to sell"
+        : "You do not hold enough shares to sell");
     }
     buyingPowerAfter = Number((buyingPower + estimatedValue - estimatedFees).toFixed(2));
     holdingsAfter = owned - order.quantity;

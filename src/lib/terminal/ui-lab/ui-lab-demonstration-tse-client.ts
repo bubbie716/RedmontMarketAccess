@@ -166,7 +166,8 @@ export class UiLabDemonstrationTseClient {
     return { ...FIXTURE_MARKET_STATUS };
   }
 
-  async listSecurities(query?: string): Promise<SecuritySummary[]> {
+  async listSecurities(query?: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecuritySummary[]> {
+    if (instrumentKind === "BOND") return [];
     const rows = listFixtureSecurities();
     const normalized = query?.trim().toLowerCase();
     return normalized
@@ -174,18 +175,21 @@ export class UiLabDemonstrationTseClient {
       : rows;
   }
 
-  async getSecurity(symbol: string): Promise<SecurityDetail | null> {
+  async getSecurity(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecurityDetail | null> {
+    if (instrumentKind === "BOND") return null;
     return getFixtureSecurity(symbol);
   }
 
-  async getQuote(symbol: string): Promise<SecuritySummary | null> {
+  async getQuote(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecuritySummary | null> {
+    if (instrumentKind === "BOND") return null;
     const detail = getFixtureSecurity(symbol);
     if (!detail) return null;
     const { open: _o, high: _h, low: _l, description: _d, sector: _s, ...summary } = detail;
     return summary;
   }
 
-  async getPriceHistory(symbol: string, range: TerminalChartRange): Promise<PricePoint[]> {
+  async getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<PricePoint[]> {
+    if (instrumentKind === "BOND") return [];
     return getFixturePriceHistory(symbol, range);
   }
 

@@ -92,6 +92,7 @@ enum DiscordOutboxStatus {
 
 enum TerminalInstrumentKind {
   STOCK
+  BOND
   CRYPTO
 }
 
@@ -805,6 +806,7 @@ model TerminalPosition {
   id               String   @id @default(cuid())
   portfolioId      String
   symbol           String
+  instrumentKind   TerminalInstrumentKind @default(STOCK)
   quantity         Decimal  @default(0) @db.Decimal(28, 8)
   averageCost      Decimal  @default(0) @db.Decimal(18, 6)
   realizedGainLoss Decimal  @default(0) @db.Decimal(18, 2)
@@ -813,7 +815,7 @@ model TerminalPosition {
 
   portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 
-  @@unique([portfolioId, symbol])
+  @@unique([portfolioId, symbol, instrumentKind])
   @@index([symbol])
   @@index([portfolioId, updatedAt])
 }

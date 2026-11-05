@@ -10,7 +10,10 @@ export async function valueLocalPortfolio(
   portfolio: PortfolioSnapshot,
   client: TseMarketClient,
 ): Promise<PortfolioSnapshot> {
-  const quotes = await Promise.all(portfolio.holdings.map((holding) => client.getQuote(holding.symbol)));
+  const quotes = await Promise.all(portfolio.holdings.map((holding) => client.getQuote(
+    holding.symbol,
+    holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
+  )));
   const allQuoted = quotes.every((quote) => quote != null);
   if (!allQuoted) {
     return {
@@ -102,7 +105,7 @@ export async function quoteWatchlistItems(
   client: TseMarketClient,
 ): Promise<WatchlistItem[]> {
   return Promise.all(items.map(async (item) => {
-    const quote = await client.getQuote(item.symbol);
+    const quote = await client.getQuote(item.symbol, item.instrumentKind === "BOND" ? "BOND" : "STOCK");
     return quote
       ? {
           ...item,

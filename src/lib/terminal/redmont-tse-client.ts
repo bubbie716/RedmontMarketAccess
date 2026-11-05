@@ -15,6 +15,10 @@ import type {
 } from "@/lib/terminal/types";
 import { validateOrderPreview } from "@/lib/terminal/order-validation";
 import { estimateTerminalTradingFee } from "@/lib/terminal/trading-fees";
+import {
+  isTseDailyMaintenanceWindow,
+  TSE_DAILY_MAINTENANCE_MESSAGE,
+} from "@/lib/terminal/trading-hours";
 
 const DEFAULT_BASE_URL = "https://market.installe.us";
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -211,6 +215,77 @@ function mapSummary(stock: JsonObject, market: JsonObject | null): SecuritySumma
   };
 }
 
+function percentage(value: unknown): number | null {
+  const rate = numeric(value);
+  if (rate == null) return null;
+  return rate >= 0 && rate <= 1 ? rate * 100 : rate;
+}
+
+function bondTradingStatus(row: JsonObject | null): SecuritySummary["tradingStatus"] {
+  const status = String(field(row, "status", "trading_status", "tradingStatus") ?? "active")
+    .trim()
+    .toLowerCase();
+  return ["active", "open", "trading", "listed"].includes(status) ? "trading" : "halted";
+}
+
+function mapBondTerms(bond: JsonObject, quote: JsonObject | null): NonNullable<SecuritySummary["bond"]> | null {
+  const bondId = text(field(bond, "bond_id", "bondId", "id"));
+  const symbol = getSymbol(quote) ?? getSymbol(bond);
+  if (!bondId || !symbol) return null;
+  return {
+    bondId,
+    issuer: text(field(quote, "issuerName", "issuer_name"))
+      ?? text(field(bond, "issuerName", "issuer_name"))
+      ?? symbol,
+    type: text(field(quote, "bondType", "bond_type"))
+      ?? text(field(bond, "bondType", "bond_type")),
+    faceValue: numeric(field(quote, "faceValue", "face_value"))
+      ?? numeric(field(bond, "faceValue", "face_value")),
+    couponRate: percentage(field(bond, "couponRate", "coupon_rate")),
+    couponFrequency: text(field(bond, "couponFrequency", "coupon_frequency")),
+    issueDate: text(field(bond, "issueDate", "issue_date")),
+    maturityDate: text(field(bond, "maturityDate", "maturity_date")),
+    callable: field(bond, "callable") === true,
+    callPrice: numeric(field(bond, "callPrice", "call_price")),
+    callDate: text(field(bond, "callDate", "call_date")),
+    yieldToMaturity: percentage(field(bond, "yieldToMaturity", "yield_to_maturity")),
+    daysToMaturity: numeric(field(bond, "daysToMaturity", "days_to_maturity")),
+    nextCouponDate: text(field(bond, "nextCouponDate", "next_coupon_date")),
+    accruedInterest: numeric(field(bond, "accruedInterest", "accrued_interest")),
+    dirtyPrice: numeric(field(bond, "dirtyPrice", "dirty_price")),
+  };
+}
+
+function mapBondSummary(bond: JsonObject, quote: JsonObject | null = null): SecuritySummary | null {
+  const symbol = getSymbol(quote) ?? getSymbol(bond);
+  if (!symbol) return null;
+  const lastPrice = numeric(field(quote, "lastPrice", "last_price", "currentPrice", "current_price"))
+    ?? numeric(field(bond, "currentPrice", "current_price", "lastPrice", "last_price", "price"));
+  if (lastPrice == null || lastPrice <= 0) return null;
+  const bondTerms = mapBondTerms(bond, quote);
+  if (!bondTerms) return null;
+  const dayChange = numeric(field(quote, "change", "day_change", "daily_change")) ?? 0;
+  const previousClose = lastPrice - dayChange > 0 ? lastPrice - dayChange : lastPrice;
+  const dayChangePercent = numeric(field(quote, "changePercent", "change_percent", "day_change_percent"))
+    ?? (previousClose > 0 ? (dayChange / previousClose) * 100 : 0);
+  return {
+    symbol,
+    name: bondTerms.issuer,
+    lastPrice,
+    previousClose,
+    dayChange,
+    dayChangePercent,
+    volume: numeric(field(quote, "volume", "volume_24h", "volume24h"))
+      ?? numeric(field(bond, "volume_24h", "volume24h", "volume"))
+      ?? 0,
+    marketCap: null,
+    tradingStatus: bondTradingStatus({ ...bond, ...(quote ?? {}) }),
+    sparkline: [],
+    instrumentKind: "BOND",
+    bond: bondTerms,
+  };
+}
+
 function parseMarketSymbols(value: unknown): Map<string, JsonObject> {
   const symbols = parseArray(value, "symbols", "items");
   const result = new Map<string, JsonObject>();
@@ -284,7 +359,7 @@ function externalOrderRecord(
     submittedAt: now,
     updatedAt: now,
     rejectReason: snapshot.rejectReason,
-    instrumentKind: "STOCK",
+    instrumentKind: input.instrumentKind === "BOND" ? "BOND" : "STOCK",
     executionVenue: "TSE",
   };
 }
@@ -339,6 +414,36 @@ export class RedmontTseClient implements TseClient {
     });
   }
 
+  private async bondDirectory(): Promise<SecuritySummary[]> {
+    return cacheValue(`bond-directory:${apiBaseUrl()}`, MARKET_LIST_TTL_MS, async () => {
+      const raw = await fetchJson("/api/v1/bonds?limit=100");
+      const bonds = parseArray(raw, "bonds", "items")
+        .map(record)
+        .filter((bond): bond is JsonObject => bond !== null)
+        .map((bond) => mapBondSummary(bond))
+        .filter((bond): bond is SecuritySummary => bond !== null)
+        .sort((a, b) => a.symbol.localeCompare(b.symbol));
+      return bonds;
+    });
+  }
+
+  private async bondData(symbol: string): Promise<{ bond: JsonObject; quote: JsonObject | null } | null> {
+    const normalized = symbol.trim().toUpperCase();
+    if (!/^[A-Z0-9._-]{1,32}$/.test(normalized)) return null;
+    return cacheValue(`bond-detail:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
+      const [bondValue, quoteValue] = await Promise.all([
+        fetchJson(`/api/v1/bonds/${encodeURIComponent(normalized)}`).catch(() => null),
+        fetchJson(`/api/v1/market/bond/${encodeURIComponent(normalized)}`).catch(() => null),
+      ]);
+      const bondRoot = record(bondValue);
+      const quoteRoot = record(quoteValue);
+      const bond = record(field(bondRoot, "bond", "data")) ?? bondRoot;
+      const quote = record(field(quoteRoot, "quote", "market", "data")) ?? quoteRoot;
+      if (!bond) return null;
+      return { bond, quote };
+    });
+  }
+
   async getMarketStatus(): Promise<MarketStatusSnapshot> {
     try {
       return await cacheValue(`market-status:${apiBaseUrl()}`, STATUS_TTL_MS, async () => {
@@ -362,9 +467,9 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async listSecurities(query?: string): Promise<SecuritySummary[]> {
+  async listSecurities(query?: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecuritySummary[]> {
     try {
-      const rows = await this.stockDirectory();
+      const rows = instrumentKind === "BOND" ? await this.bondDirectory() : await this.stockDirectory();
       const normalized = query?.trim().toLowerCase();
       return normalized
         ? rows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(normalized))
@@ -374,8 +479,28 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getSecurity(symbol: string): Promise<SecurityDetail | null> {
+  async getSecurity(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecurityDetail | null> {
     const normalized = symbol.trim().toUpperCase();
+    if (instrumentKind === "BOND") {
+      try {
+        return await cacheValue(`bond-security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
+          const data = await this.bondData(normalized);
+          if (!data) return null;
+          const summary = mapBondSummary(data.bond, data.quote);
+          if (!summary) return null;
+          return {
+            ...summary,
+            open: numeric(field(data.quote, "open", "openPrice", "open_price")) ?? summary.previousClose,
+            high: numeric(field(data.quote, "high", "highPrice", "high_price")) ?? summary.lastPrice,
+            low: numeric(field(data.quote, "low", "lowPrice", "low_price")) ?? summary.lastPrice,
+            description: `${summary.bond?.issuer ?? summary.name} ${summary.bond?.type ?? ""} bond${summary.bond?.maturityDate ? ` maturing ${summary.bond.maturityDate}` : ""}.`.trim(),
+            sector: summary.bond?.type ?? "Bond",
+          } satisfies SecurityDetail;
+        });
+      } catch {
+        return null;
+      }
+    }
     if (!/^[A-Z0-9.-]{1,16}$/.test(normalized)) return null;
     try {
       return await cacheValue(`security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
@@ -419,8 +544,30 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getQuote(symbol: string): Promise<SecuritySummary | null> {
+  async getQuote(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecuritySummary | null> {
     const normalized = symbol.trim().toUpperCase();
+    if (instrumentKind === "BOND") {
+      try {
+        return await cacheValue(`bond-quote:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
+          const data = await this.bondData(normalized);
+          if (!data) return null;
+          const summary = mapBondSummary(data.bond, data.quote);
+          if (!summary) return null;
+          const sparkline = await this.getPriceHistory(normalized, "1D", "BOND");
+          const previousClose = sparkline.length > 1 ? sparkline[0]?.v ?? summary.previousClose : summary.previousClose;
+          const dayChange = summary.lastPrice - previousClose;
+          return {
+            ...summary,
+            previousClose,
+            dayChange,
+            dayChangePercent: previousClose > 0 ? (dayChange / previousClose) * 100 : 0,
+            sparkline: sparkline.slice(-36),
+          };
+        });
+      } catch {
+        return null;
+      }
+    }
     try {
       return await cacheValue(`quote:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
         const rows = await this.stockDirectory();
@@ -436,7 +583,7 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getPriceHistory(symbol: string, range: TerminalChartRange): Promise<PricePoint[]> {
+  async getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<PricePoint[]> {
     const normalized = symbol.trim().toUpperCase();
     const settings: Record<TerminalChartRange, { interval: string; limit: number; durationMs: number | null }> = {
       "1D": { interval: "1m", limit: 1_500, durationMs: 24 * 60 * 60_000 },
@@ -447,11 +594,14 @@ export class RedmontTseClient implements TseClient {
       ALL: { interval: "1w", limit: 1_000, durationMs: null },
     };
     const selected = settings[range];
-    const key = `candles:${apiBaseUrl()}:${normalized}:${range}`;
+    const key = `candles:${apiBaseUrl()}:${instrumentKind}:${normalized}:${range}`;
     try {
       return await cacheValue(key, CANDLE_TTL_MS, async () => {
         const params = new URLSearchParams({ interval: selected.interval, limit: String(selected.limit) });
-        const raw = await fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}/candles?${params}`);
+        const marketPath = instrumentKind === "BOND"
+          ? `/api/v1/market/bond/${encodeURIComponent(normalized)}/candles`
+          : `/api/v1/market/${encodeURIComponent(normalized)}/candles`;
+        const raw = await fetchJson(`${marketPath}?${params}`);
         const points = parseArray(raw, "candles", "items")
           .map((entry) => {
             const candle = record(entry);
@@ -488,16 +638,64 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
+  private async bondOrderBookQuote(input: OrderPreviewInput): Promise<JsonObject | null> {
+    try {
+      const key = `bond-orderbook:${apiBaseUrl()}:${input.symbol.toUpperCase()}`;
+      return await cacheValue(key, 1_000, async () => {
+        const raw = await fetchJson(
+          `/api/v1/market/bond/${encodeURIComponent(input.symbol.trim().toUpperCase())}/orderbook`,
+        );
+        const root = record(raw);
+        const book = record(field(root, "orderbook", "data")) ?? root;
+        if (!book) return null;
+        const levels = parseArray(field(book, input.side === "buy" ? "asks" : "bids"), "levels", "items");
+        let remaining = input.quantity;
+        let fillableQuantity = 0;
+        let estimatedFillCost = 0;
+        let worstFillPrice: number | null = null;
+        for (const entry of levels) {
+          const level = record(entry);
+          const price = numeric(field(level, "price"));
+          const available = numeric(field(level, "quantity", "qty", "size"));
+          if (price == null || price <= 0 || available == null || available <= 0 || remaining <= 0) continue;
+          const quantity = Math.min(remaining, available);
+          fillableQuantity += quantity;
+          estimatedFillCost += quantity * price;
+          remaining -= quantity;
+          worstFillPrice = price;
+        }
+        if (fillableQuantity <= 0 || worstFillPrice == null) return null;
+        return {
+          estimated_fill_cost: Number(estimatedFillCost.toFixed(2)),
+          worst_fill_price: worstFillPrice,
+          fillable_quantity: fillableQuantity,
+          depth_limited: fillableQuantity < input.quantity,
+          warnings: fillableQuantity < input.quantity
+            ? ["Visible bond market depth is below the requested quantity."]
+            : [],
+        };
+      });
+    } catch {
+      return null;
+    }
+  }
+
   async previewOrder(input: OrderPreviewInput): Promise<OrderPreviewResult> {
     const normalizedInput = { ...input, symbol: input.symbol.trim().toUpperCase() };
-    const security = await this.getSecurity(normalizedInput.symbol);
+    const instrumentKind = normalizedInput.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    normalizedInput.instrumentKind = instrumentKind;
+    const security = await this.getSecurity(normalizedInput.symbol, instrumentKind);
     const marketStatus = await this.getMarketStatus();
     const { getLocalPortfolioSnapshot, listLocalOrders } = await import("@/lib/terminal/terminal-local.service");
     const snapshot = await getLocalPortfolioSnapshot(normalizedInput.portfolioId).catch(() => null);
-    const actualHolding = snapshot?.holdings.find((holding) => holding.symbol === normalizedInput.symbol) ?? null;
+    const actualHolding = snapshot?.holdings.find((holding) => holding.symbol === normalizedInput.symbol
+      && (holding.instrumentKind ?? "STOCK") === instrumentKind) ?? null;
     const localOrders = await listLocalOrders(normalizedInput.portfolioId).catch(() => []);
     const reservedShares = localOrders
-      .filter((order) => order.symbol === normalizedInput.symbol && order.side === "sell" && (order.status === "open" || order.status === "partial"))
+      .filter((order) => order.symbol === normalizedInput.symbol
+        && (order.instrumentKind ?? "STOCK") === instrumentKind
+        && order.side === "sell"
+        && (order.status === "open" || order.status === "partial"))
       .reduce((total, order) => total + Math.max(0, order.quantity - order.filledQuantity), 0);
     const availableHolding = actualHolding
       ? { ...actualHolding, quantity: Math.max(0, actualHolding.quantity - reservedShares) }
@@ -516,7 +714,9 @@ export class RedmontTseClient implements TseClient {
       return { ...base, ok: false, errors: ["TSE trading is not configured. Add the server-side trading API key."] };
     }
 
-    const quote = await this.orderQuote(normalizedInput);
+    const quote = instrumentKind === "BOND"
+      ? await this.bondOrderBookQuote(normalizedInput)
+      : await this.orderQuote(normalizedInput);
     if (!quote && normalizedInput.type === "market") {
       return { ...base, ok: false, errors: ["A current TSE order quote is unavailable. Please try again."] };
     }
@@ -537,6 +737,10 @@ export class RedmontTseClient implements TseClient {
     }
     if (normalizedInput.type === "market" && fillableQuantity === 0) {
       errors.push("TSE reports no available market liquidity for this order.");
+    }
+    if (instrumentKind === "BOND" && normalizedInput.type === "market"
+      && fillableQuantity != null && fillableQuantity < normalizedInput.quantity) {
+      errors.push("Visible bond market depth is below this quantity. Use a limit order or a smaller quantity.");
     }
     const warnings = [
       ...base.warnings,
@@ -566,6 +770,9 @@ export class RedmontTseClient implements TseClient {
   }
 
   async submitOrder(input: OrderPreviewInput): Promise<SubmitOrderResult> {
+    if (isTseDailyMaintenanceWindow()) {
+      return { ok: false, errors: [TSE_DAILY_MAINTENANCE_MESSAGE], code: "validation" };
+    }
     const apiKey = tradingApiKey();
     if (!apiKey) return { ok: false, errors: ["TSE trading is not configured."], code: "unavailable" };
     const clientKey = input.clientKey?.trim();
@@ -573,18 +780,28 @@ export class RedmontTseClient implements TseClient {
       return { ok: false, errors: ["A valid order request ID is required."], code: "validation" };
     }
     if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
-      return { ok: false, errors: ["Share quantity must be a positive whole number."], code: "validation" };
+      return { ok: false, errors: [`${input.instrumentKind === "BOND" ? "Bond unit" : "Share"} quantity must be a positive whole number.`], code: "validation" };
     }
     if (input.type === "limit" && (input.limitPrice == null || !Number.isFinite(input.limitPrice) || input.limitPrice <= 0)) {
       return { ok: false, errors: ["A valid limit price is required."], code: "validation" };
     }
 
     try {
+      const instrumentKind = input.instrumentKind === "BOND" ? "BOND" : "STOCK";
+      const bondData = instrumentKind === "BOND" ? await this.bondData(input.symbol) : null;
+      if (instrumentKind === "BOND" && !bondData) {
+        return { ok: false, errors: ["This bond is no longer available."], code: "validation" };
+      }
+      const bondId = bondData ? text(field(bondData.bond, "bond_id", "bondId", "id")) : null;
+      if (instrumentKind === "BOND" && !bondId) {
+        return { ok: false, errors: ["TSE did not provide an ID for this bond."], code: "unavailable" };
+      }
       const response = await fetchJson("/api/v1/orders", {
         method: "POST",
         authenticated: true,
         body: {
-          instrument_type: "stock",
+          instrument_type: instrumentKind === "BOND" ? "bond" : "stock",
+          ...(instrumentKind === "BOND" ? { bond_id: bondId } : {}),
           symbol: input.symbol.trim().toUpperCase(),
           side: input.side,
           order_type: input.type,
@@ -613,7 +830,7 @@ export class RedmontTseClient implements TseClient {
         }
         snapshot = refreshed;
       }
-      const security = await this.getSecurity(input.symbol);
+      const security = await this.getSecurity(input.symbol, instrumentKind);
       const estimatedValue = input.type === "limit"
         ? Number((input.quantity * (input.limitPrice ?? 0)).toFixed(2))
         : Number((input.quantity * (security?.lastPrice ?? 0)).toFixed(2));
@@ -626,7 +843,13 @@ export class RedmontTseClient implements TseClient {
         return { ok: false, errors: [error.message], code: "pending_reconciliation" };
       }
       if (error instanceof TseHttpError && (error.status === 401 || error.status === 403)) {
-        return { ok: false, errors: ["TSE rejected the configured trading key."], code: "unavailable" };
+        return {
+          ok: false,
+          errors: [input.instrumentKind === "BOND"
+            ? "TSE rejected the configured key or it does not have bond trading access."
+            : "TSE rejected the configured trading key."],
+          code: "unavailable",
+        };
       }
       return {
         ok: false,

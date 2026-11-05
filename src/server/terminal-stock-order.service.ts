@@ -9,11 +9,16 @@ import type {
 } from "@/lib/terminal/types";
 import { estimateTerminalTradingFee } from "@/lib/terminal/trading-fees";
 import { serializeMoney, serializePrice, serializeQuantity } from "@/lib/terminal/terminal-decimal";
+import {
+  isTseDailyMaintenanceWindow,
+  TSE_DAILY_MAINTENANCE_MESSAGE,
+} from "@/lib/terminal/trading-hours";
 
 type LocalOrderRow = {
   id: string;
   portfolioId: string;
   symbol: string;
+  instrumentKind: "STOCK" | "BOND";
   side: "BUY" | "SELL";
   orderType: "MARKET" | "LIMIT";
   status: "OPEN" | "FILLED" | "CANCELLED" | "REJECTED" | "PARTIAL";
@@ -62,6 +67,7 @@ async function getLocalOrderRecord(portfolioId: string, orderId: string): Promis
 
 function sameRequest(row: LocalOrderRow, input: OrderPreviewInput): boolean {
   return row.symbol === input.symbol.trim().toUpperCase()
+    && row.instrumentKind === (input.instrumentKind === "BOND" ? "BOND" : "STOCK")
     && row.side === input.side.toUpperCase()
     && row.orderType === input.type.toUpperCase()
     && row.quantity.equals(input.quantity)
@@ -77,6 +83,7 @@ async function reserveOrder(input: {
 }): Promise<{ orderId: string; existing: boolean }> {
   const prisma = await requirePrisma();
   const amount = toMoney(input.reserveAmount);
+  const instrumentKind = input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolio" WHERE "id" = ${input.order.portfolioId} FOR UPDATE`;
@@ -95,11 +102,11 @@ async function reserveOrder(input: {
 
     const createdAt = new Date();
     if (input.order.side === "sell") {
-      await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${input.order.portfolioId} AND "symbol" = ${input.order.symbol.trim().toUpperCase()} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${input.order.portfolioId} AND "symbol" = ${input.order.symbol.trim().toUpperCase()} AND "instrumentKind" = ${instrumentKind}::"TerminalInstrumentKind" FOR UPDATE`;
     }
     const position = input.order.side === "sell"
       ? await tx.terminalPosition.findUnique({
-          where: { portfolioId_symbol: { portfolioId: input.order.portfolioId, symbol: input.order.symbol.trim().toUpperCase() } },
+          where: { portfolioId_symbol_instrumentKind: { portfolioId: input.order.portfolioId, symbol: input.order.symbol.trim().toUpperCase(), instrumentKind } },
         })
       : null;
 
@@ -108,7 +115,7 @@ async function reserveOrder(input: {
         where: {
           portfolioId: input.order.portfolioId,
           symbol: input.order.symbol.trim().toUpperCase(),
-          instrumentKind: "STOCK",
+          instrumentKind,
           side: "SELL",
           status: { in: [...OPEN_STATUS] },
         },
@@ -126,7 +133,7 @@ async function reserveOrder(input: {
       data: {
         portfolioId: input.order.portfolioId,
         symbol: input.order.symbol.trim().toUpperCase(),
-        instrumentKind: "STOCK",
+        instrumentKind,
         executionVenue: "TSE",
         side: input.order.side.toUpperCase() as "BUY" | "SELL",
         orderType: input.order.type.toUpperCase() as "MARKET" | "LIMIT",
@@ -261,6 +268,7 @@ async function logFill(input: {
   orderId: string;
   portfolioId: string;
   symbol: string;
+  instrumentKind: "STOCK" | "BOND";
   side: "BUY" | "SELL";
   quantity: number;
   price: number;
@@ -280,7 +288,7 @@ async function logFill(input: {
       action: fullyFilled ? "TERMINAL_ORDER_FILLED" : "TERMINAL_ORDER_PARTIALLY_FILLED",
       entityType: "USER",
       entityId: input.orderId,
-      description: `${fullyFilled ? "Filled" : "Partially filled"} ${input.side.toLowerCase()} order for ${input.quantity} ${input.symbol} for ${user.discordUsername} (Discord ID ${user.discordId})`,
+      description: `${fullyFilled ? "Filled" : "Partially filled"} ${input.side.toLowerCase()} ${input.instrumentKind === "BOND" ? "bond" : "stock"} order for ${input.quantity} ${input.symbol} for ${user.discordUsername} (Discord ID ${user.discordId})`,
       metadata: {
         source: "CUSTOMER_APP",
         severity: "action",
@@ -288,6 +296,7 @@ async function logFill(input: {
         portfolioId: input.portfolioId,
         orderId: input.orderId,
         symbol: input.symbol,
+        instrumentKind: input.instrumentKind,
         side: input.side,
         quantity: input.quantity,
         price: input.price,
@@ -311,7 +320,7 @@ async function applyExternalSnapshot(
       where: { id: orderId },
       include: { fills: { orderBy: { executedAt: "asc" } } },
     });
-    if (!order || order.instrumentKind !== "STOCK" || order.executionVenue !== "TSE") {
+    if (!order || (order.instrumentKind !== "STOCK" && order.instrumentKind !== "BOND") || order.executionVenue !== "TSE") {
       return { portfolioId: "", newFill: null, row: null };
     }
     const row = order as unknown as LocalOrderRow;
@@ -358,9 +367,9 @@ async function applyExternalSnapshot(
       });
       if (!existingFill) {
         const now = snapshot.updatedAt ? new Date(snapshot.updatedAt) : new Date();
-        const positionKey = { portfolioId: order.portfolioId, symbol: order.symbol };
-        await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${order.portfolioId} AND "symbol" = ${order.symbol} FOR UPDATE`;
-        let position = await tx.terminalPosition.findUnique({ where: { portfolioId_symbol: positionKey } });
+        const positionKey = { portfolioId: order.portfolioId, symbol: order.symbol, instrumentKind: order.instrumentKind };
+        await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${order.portfolioId} AND "symbol" = ${order.symbol} AND "instrumentKind" = ${order.instrumentKind}::"TerminalInstrumentKind" FOR UPDATE`;
+        let position = await tx.terminalPosition.findUnique({ where: { portfolioId_symbol_instrumentKind: positionKey } });
         if (!position) {
           position = await tx.terminalPosition.create({ data: { ...positionKey, quantity: 0, averageCost: 0, realizedGainLoss: 0 } });
         }
@@ -604,6 +613,7 @@ async function applyExternalSnapshot(
       orderId,
       portfolioId: result.portfolioId,
       symbol: result.row.symbol,
+      instrumentKind: result.row.instrumentKind,
       side: result.row.side,
       quantity: result.newFill.quantity,
       price: result.newFill.price,
@@ -636,7 +646,7 @@ async function rejectLocalOrder(orderId: string, reason: string): Promise<void> 
 async function linkExternalOrder(orderId: string, externalId: string): Promise<void> {
   const prisma = await requirePrisma();
   await prisma.terminalOrder.updateMany({
-    where: { id: orderId, instrumentKind: "STOCK", executionVenue: "TSE", externalTseOrderId: null },
+    where: { id: orderId, instrumentKind: { in: ["STOCK", "BOND"] }, executionVenue: "TSE", externalTseOrderId: null },
     data: { externalTseOrderId: externalId },
   });
 }
@@ -679,7 +689,7 @@ export async function syncTerminalStockOrders(
   const rows = await prisma.terminalOrder.findMany({
     where: {
       portfolioId: { in: portfolioIds },
-      instrumentKind: "STOCK",
+      instrumentKind: { in: ["STOCK", "BOND"] },
       executionVenue: "TSE",
       status: { in: [...OPEN_STATUS] },
     },
@@ -707,12 +717,17 @@ export async function submitTerminalStockOrder(input: {
   client: TseMarketClient;
 }): Promise<SubmitOrderResult> {
   const client = input.client;
-  if (client.mode !== "live") return { ok: false, errors: ["Stock trading is unavailable."], code: "unavailable" };
+  if (client.mode !== "live") return { ok: false, errors: ["TSE trading is unavailable."], code: "unavailable" };
   if (client.tradingAvailable === false) return { ok: false, errors: ["TSE trading is not configured."], code: "unavailable" };
 
   const clientKey = input.order.clientKey?.trim() || globalThis.crypto.randomUUID();
   if (clientKey.length > 64) return { ok: false, errors: ["Order request ID is invalid."], code: "validation" };
-  const order: OrderPreviewInput = { ...input.order, symbol: input.order.symbol.trim().toUpperCase(), clientKey };
+  const order: OrderPreviewInput = {
+    ...input.order,
+    symbol: input.order.symbol.trim().toUpperCase(),
+    instrumentKind: input.order.instrumentKind === "BOND" ? "BOND" : "STOCK",
+    clientKey,
+  };
 
   const existing = await requirePrisma().then((prisma) => prisma.terminalOrder.findUnique({
     where: { portfolioId_clientKey: { portfolioId: order.portfolioId, clientKey } },
@@ -728,6 +743,10 @@ export async function submitTerminalStockOrder(input: {
     }
     if (reconciled?.status === "rejected") return { ok: false, errors: [reconciled.rejectReason ?? "TSE rejected the order."], code: "validation" };
     if (reconciled) return { ok: true, order: reconciled };
+  }
+
+  if (isTseDailyMaintenanceWindow()) {
+    return { ok: false, errors: [TSE_DAILY_MAINTENANCE_MESSAGE], code: "validation" };
   }
 
   const preview = await client.previewOrder(order);
@@ -749,7 +768,7 @@ export async function submitTerminalStockOrder(input: {
     const reason = error instanceof Error ? error.message : "Order could not be reserved.";
     const mapped: Record<string, string> = {
       INSUFFICIENT_CASH: "Insufficient buying power for this order.",
-      INSUFFICIENT_SHARES: "You do not have enough unreserved shares for this order.",
+      INSUFFICIENT_SHARES: "You do not have enough unreserved units for this order.",
       PORTFOLIO_UNAVAILABLE: "This portfolio is unavailable.",
       ORDER_REQUEST_ID_REUSED: "Order request ID was already used for another order.",
     };
@@ -760,6 +779,11 @@ export async function submitTerminalStockOrder(input: {
   if (reserved.existing) {
     if (!orderRecord) return { ok: false, errors: ["Order could not be loaded."], code: "unavailable" };
     return { ok: true, order: orderRecord };
+  }
+
+  if (isTseDailyMaintenanceWindow()) {
+    await rejectLocalOrder(reserved.orderId, TSE_DAILY_MAINTENANCE_MESSAGE);
+    return { ok: false, errors: [TSE_DAILY_MAINTENANCE_MESSAGE], code: "validation" };
   }
 
   let externalResult: SubmitOrderResult;
@@ -814,7 +838,7 @@ export async function cancelTerminalStockOrder(input: {
       id: input.orderId,
       portfolioId: input.portfolioId,
       createdByUserId: input.userId,
-      instrumentKind: "STOCK",
+      instrumentKind: { in: ["STOCK", "BOND"] },
       executionVenue: "TSE",
     },
   });

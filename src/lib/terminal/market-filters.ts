@@ -1,6 +1,6 @@
 import type { OrderSide, OrderStatus, SecuritySummary } from "@/lib/terminal/types";
 
-export type MarketFilter = "all" | "gainers" | "losers";
+export type MarketFilter = "all" | "gainers" | "losers" | "trading" | "halted";
 export type MarketSortKey = "symbol" | "name" | "lastPrice" | "dayChangePercent" | "volume";
 
 export function filterSecurities(
@@ -16,6 +16,8 @@ export function filterSecurities(
   }
   if (opts.filter === "gainers") next = next.filter((r) => r.dayChangePercent > 0);
   if (opts.filter === "losers") next = next.filter((r) => r.dayChangePercent < 0);
+  if (opts.filter === "trading") next = next.filter((r) => r.tradingStatus === "trading");
+  if (opts.filter === "halted") next = next.filter((r) => r.tradingStatus === "halted");
   return next;
 }
 

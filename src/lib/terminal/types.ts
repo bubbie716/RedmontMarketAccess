@@ -18,7 +18,26 @@ export type PricePoint = {
   v: number;
 };
 
-export type TerminalInstrumentKind = "STOCK" | "CRYPTO";
+export type TerminalInstrumentKind = "STOCK" | "BOND" | "CRYPTO";
+
+export type BondTerms = {
+  bondId: string;
+  issuer: string;
+  type: string | null;
+  faceValue: number | null;
+  couponRate: number | null;
+  couponFrequency: string | null;
+  issueDate: string | null;
+  maturityDate: string | null;
+  callable: boolean;
+  callPrice: number | null;
+  callDate: string | null;
+  yieldToMaturity: number | null;
+  daysToMaturity: number | null;
+  nextCouponDate: string | null;
+  accruedInterest: number | null;
+  dirtyPrice: number | null;
+};
 
 export type SecuritySummary = {
   symbol: string;
@@ -33,6 +52,7 @@ export type SecuritySummary = {
   sparkline: PricePoint[];
   /** Present on unified instrument search results; omit for stock-only TSE payloads. */
   instrumentKind?: TerminalInstrumentKind;
+  bond?: BondTerms;
 };
 
 export type SecurityDetail = SecuritySummary & {
@@ -54,6 +74,7 @@ export type MarketStatusSnapshot = {
 export type Holding = {
   symbol: string;
   name: string;
+  instrumentKind?: TerminalInstrumentKind;
   quantity: number;
   averageCost: number;
   /** Null when live quotes are unavailable. */
@@ -172,6 +193,7 @@ export type OrderRecord = {
 export type OrderPreviewInput = {
   portfolioId: string;
   symbol: string;
+  instrumentKind?: TerminalInstrumentKind;
   side: OrderSide;
   type: OrderType;
   quantity: number;
@@ -312,10 +334,10 @@ export interface TseMarketClient {
   readonly mode: TseDataSourceMode;
   readonly tradingAvailable?: boolean;
   getMarketStatus(): Promise<MarketStatusSnapshot>;
-  listSecurities(query?: string): Promise<SecuritySummary[]>;
-  getSecurity(symbol: string): Promise<SecurityDetail | null>;
-  getQuote(symbol: string): Promise<SecuritySummary | null>;
-  getPriceHistory(symbol: string, range: TerminalChartRange): Promise<PricePoint[]>;
+  listSecurities(query?: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecuritySummary[]>;
+  getSecurity(symbol: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecurityDetail | null>;
+  getQuote(symbol: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecuritySummary | null>;
+  getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind?: "STOCK" | "BOND"): Promise<PricePoint[]>;
   previewOrder(input: OrderPreviewInput): Promise<OrderPreviewResult>;
   submitOrder(input: OrderPreviewInput): Promise<SubmitOrderResult>;
   cancelOrder(portfolioId: string, orderId: string): Promise<CancelOrderResult>;

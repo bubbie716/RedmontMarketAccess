@@ -188,12 +188,14 @@ export function usePortfolioChartHover({
   const lastMouseRef = useRef<{ clientX: number; clientY: number } | null>(null);
   /** When true, keep the tapped point visible until another interaction or range-drag. */
   const stickyRef = useRef(false);
+  const suppressHoverRef = useRef(suppressHover);
   const pressRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
     dragged: boolean;
   } | null>(null);
+  suppressHoverRef.current = suppressHover;
 
   const sortedDisplay = useMemo(
     () => dedupeTimestamps(ensureSortedSeries(displaySeries)),
@@ -312,7 +314,7 @@ export function usePortfolioChartHover({
 
   useEffect(() => {
     const element = containerRef.current;
-    if (!element || disabled || suppressHover) return;
+    if (!element || disabled) return;
 
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
@@ -325,10 +327,11 @@ export function usePortfolioChartHover({
       stickyRef.current = false;
       lastMouseRef.current = { clientX: event.clientX, clientY: event.clientY };
       const node = containerRef.current;
-      if (node) updateHover(event.clientX, node.getBoundingClientRect());
+      if (node && !suppressHoverRef.current) updateHover(event.clientX, node.getBoundingClientRect());
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      lastMouseRef.current = { clientX: event.clientX, clientY: event.clientY };
       const press = pressRef.current;
       if (press && press.pointerId === event.pointerId) {
         if (
@@ -348,7 +351,7 @@ export function usePortfolioChartHover({
 
       // Mouse / pen hover with no active press.
       stickyRef.current = false;
-      lastMouseRef.current = { clientX: event.clientX, clientY: event.clientY };
+      if (suppressHoverRef.current) return;
       scheduleHoverUpdate(event.clientX, event.clientY);
     };
 
@@ -356,12 +359,12 @@ export function usePortfolioChartHover({
       const press = pressRef.current;
       if (!press || press.pointerId !== event.pointerId) return;
       pressRef.current = null;
+      lastMouseRef.current = { clientX: event.clientX, clientY: event.clientY };
 
       if (press.dragged) return;
 
       const node = containerRef.current;
       if (!node) return;
-      lastMouseRef.current = { clientX: event.clientX, clientY: event.clientY };
       updateHover(event.clientX, node.getBoundingClientRect());
       // Sticky only for touch — mouse hover already tracks without a click.
       stickyRef.current = event.pointerType !== "mouse";
@@ -412,6 +415,7 @@ export function usePortfolioChartHover({
         return;
       }
 
+      if (suppressHoverRef.current) return;
       stickyRef.current = false;
       scheduleHoverUpdate(event.clientX, event.clientY);
     };
@@ -428,7 +432,7 @@ export function usePortfolioChartHover({
 
     // If the cursor is already over the chart when listeners attach, show a value immediately.
     const last = lastMouseRef.current;
-    if (last && isInsideChart(last.clientX, last.clientY)) {
+    if (!suppressHoverRef.current && last && isInsideChart(last.clientX, last.clientY)) {
       scheduleHoverUpdate(last.clientX, last.clientY);
     }
 
@@ -446,7 +450,6 @@ export function usePortfolioChartHover({
     disabled,
     isInsideChart,
     scheduleHoverUpdate,
-    suppressHover,
     updateHover,
   ]);
 

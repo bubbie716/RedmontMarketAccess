@@ -151,6 +151,7 @@ export async function getLocalPortfolioSnapshot(portfolioId: string): Promise<Po
       .map((p) => ({
         symbol: p.symbol,
         name: p.symbol,
+        instrumentKind: p.instrumentKind,
         quantity: serializeQuantity(p.quantity),
         averageCost: serializePrice(p.averageCost) ?? 0,
         lastPrice: null,
@@ -200,7 +201,7 @@ function mapLocalOrderRow(row: {
   submittedAt: Date;
   updatedAt: Date;
   rejectReason: string | null;
-  instrumentKind: "STOCK" | "CRYPTO";
+  instrumentKind: "STOCK" | "BOND" | "CRYPTO";
   executionVenue: "TSE" | "ROBINHOOD_CRYPTO";
   cryptoSettlement: {
     executedQuantity: Prisma.Decimal;
@@ -252,7 +253,7 @@ function mapLocalOrderRow(row: {
     fee: settlement
       ? serializeMoney(settlement.totalFee)
       : filledFees,
-    ...(row.instrumentKind === "STOCK" && row.executionVenue === "TSE"
+    ...((row.instrumentKind === "STOCK" || row.instrumentKind === "BOND") && row.executionVenue === "TSE"
       ? { platformFee: filledFees, marketFee: 0 }
       : {}),
     submittedAt: row.submittedAt.toISOString(),

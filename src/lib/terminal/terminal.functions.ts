@@ -55,6 +55,7 @@ async function recordTerminalOrderAudit(input: {
 }): Promise<void> {
   try {
     const { writeAuditLog } = await import("@/server/audit.service");
+    const instrumentKind = input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
     await writeAuditLog({
       actorUserId: input.user.id,
       actorDiscordId: input.user.discordId,
@@ -62,7 +63,9 @@ async function recordTerminalOrderAudit(input: {
       action: input.action,
       entityType: "USER",
       entityId: input.entityId,
-      description: input.description,
+      description: instrumentKind === "BOND"
+        ? input.description.replace(/\border\b/, "bond order")
+        : input.description,
       metadata: {
         source: "CUSTOMER_APP",
         severity: input.outcome === "SUCCEEDED" ? "action" : "warning",
@@ -70,6 +73,7 @@ async function recordTerminalOrderAudit(input: {
         portfolioId: input.order.portfolioId,
         orderId: input.orderId ?? input.entityId ?? null,
         symbol: input.order.symbol.trim().toUpperCase(),
+        instrumentKind,
         side: input.order.side,
         quantity: input.order.quantity,
         orderType: input.order.type,
@@ -216,8 +220,10 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
 });
 
 export const fetchTerminalMarkets = createServerFn({ method: "GET" })
-  .validator((query?: string) => query)
-  .handler(async ({ data: query }) => {
+  .validator((input?: string | { query?: string; instrumentKind?: "STOCK" | "BOND" }) => input)
+  .handler(async ({ data }) => {
+    const query = typeof data === "string" ? data : data?.query;
+    const instrumentKind = typeof data === "object" && data?.instrumentKind === "BOND" ? "BOND" : "STOCK";
     const user = await requireTerminalUser();
     if (await isUiLab()) {
       const { getUiLabDemonstrationClient } = await import(
@@ -225,7 +231,7 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
       );
       const client = getUiLabDemonstrationClient(user.id);
       const [securities, marketStatus] = await Promise.all([
-        client.listSecurities(query),
+        client.listSecurities(query, instrumentKind),
         client.getMarketStatus(),
       ]);
       return {
@@ -237,7 +243,7 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
     const { getTseClient } = await import("@/lib/terminal/tse-client");
     const client = getTseClient({ userId: user.id });
     const [securities, marketStatus] = await Promise.all([
-      client.listSecurities(query),
+      client.listSecurities(query, instrumentKind),
       client.getMarketStatus(),
     ]);
     return {
@@ -248,10 +254,11 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalSecurity = createServerFn({ method: "GET" })
-  .validator((input: { symbol: string; portfolioId?: string }) => input)
+  .validator((input: { symbol: string; portfolioId?: string; instrumentKind?: "STOCK" | "BOND" }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const symbol = data.symbol.toUpperCase();
+    const instrumentKind = data.instrumentKind === "BOND" ? "BOND" : "STOCK";
     if (isTerminalCryptoSymbol(symbol)) throw new Error("NOT_FOUND");
     const ranges = ["1D", "1W", "1M", "3M", "1Y", "ALL"] as const;
 
@@ -272,7 +279,8 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
         listed.map(async (portfolio) => {
           try {
             const snapshot = await client.getPortfolio(portfolio.id);
-            const holding = snapshot.holdings.find((h) => h.symbol === symbol);
+            const holding = snapshot.holdings.find((h) => h.symbol === symbol
+              && (h.instrumentKind ?? "STOCK") === instrumentKind);
             return {
               ...portfolio,
               totalValue: snapshot.totalValue,
@@ -290,10 +298,10 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
       );
 
       if (!portfolioId) {
-        const security = await client.getSecurity(symbol);
+        const security = await client.getSecurity(symbol, instrumentKind);
         const historyByRange = Object.fromEntries(
           await Promise.all(
-            ranges.map(async (range) => [range, await client.getPriceHistory(symbol, range)]),
+            ranges.map(async (range) => [range, await client.getPriceHistory(symbol, range, instrumentKind)]),
           ),
         ) as Record<(typeof ranges)[number], Awaited<ReturnType<typeof client.getPriceHistory>>>;
         return {
@@ -311,11 +319,11 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
       rememberUiLabSelectedPortfolio(user, portfolioId);
       const selectedPortfolio = getUiLabTerminalPortfolio(user, portfolioId);
       const [security, portfolio, watchlist, marketStatus, ...histories] = await Promise.all([
-        client.getSecurity(symbol),
+        client.getSecurity(symbol, instrumentKind),
         client.getPortfolio(portfolioId),
         client.getWatchlist(),
         client.getMarketStatus(),
-        ...ranges.map((range) => client.getPriceHistory(symbol, range)),
+        ...ranges.map((range) => client.getPriceHistory(symbol, range, instrumentKind)),
       ]);
       const historyByRange = Object.fromEntries(
         ranges.map((range, index) => [range, histories[index] ?? []]),
@@ -324,8 +332,9 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
         mode: client.mode,
         security,
         historyByRange,
-        position: portfolio.holdings.find((h) => h.symbol === symbol) ?? null,
-        onWatchlist: watchlist.some((w) => w.symbol === symbol),
+        position: portfolio.holdings.find((h) => h.symbol === symbol
+          && (h.instrumentKind ?? "STOCK") === instrumentKind) ?? null,
+        onWatchlist: instrumentKind === "STOCK" && watchlist.some((w) => w.symbol === symbol),
         buyingPower: portfolio.buyingPower,
         marketStatus,
         portfolios,
@@ -354,7 +363,8 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
     const portfolioData = await Promise.all(listed.map(async (portfolio) => {
       const snapshot = await getLocalPortfolioSnapshot(portfolio.id);
       const valued = await valueLocalPortfolio(snapshot, client);
-      const holding = valued.holdings.find((row) => row.symbol === symbol);
+      const holding = valued.holdings.find((row) => row.symbol === symbol
+        && (row.instrumentKind ?? "STOCK") === instrumentKind);
       return {
         portfolio,
         snapshot: valued,
@@ -373,9 +383,9 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
     const portfolioById = new Map(portfolioData.map((row) => [row.portfolio.id, row]));
     const portfolios = portfolioData.map((row) => row.summary);
 
-    const security = await client.getSecurity(symbol);
+    const security = await client.getSecurity(symbol, instrumentKind);
     const historyByRange = Object.fromEntries(
-      await Promise.all(ranges.map(async (range) => [range, await client.getPriceHistory(symbol, range)])),
+      await Promise.all(ranges.map(async (range) => [range, await client.getPriceHistory(symbol, range, instrumentKind)])),
     ) as Record<(typeof ranges)[number], Awaited<ReturnType<typeof client.getPriceHistory>>>;
     const marketStatus = await client.getMarketStatus();
     const watchlist = await listLocalWatchlistItems(user.id);
@@ -386,7 +396,7 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
         security,
         historyByRange,
         position: null,
-        onWatchlist: watchlist.some((w) => w.symbol === symbol),
+        onWatchlist: instrumentKind === "STOCK" && watchlist.some((w) => w.symbol === symbol),
         buyingPower: 0,
         marketStatus,
         portfolios,
@@ -397,13 +407,14 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
     await rememberSelectedTerminalPortfolio(user, portfolioId);
     const selectedPortfolio = await getTerminalPortfolioForUser(user, portfolioId);
     const portfolio = portfolioById.get(portfolioId)?.snapshot ?? await getLocalPortfolioSnapshot(portfolioId);
-    const position = portfolio.holdings.find((h) => h.symbol === symbol) ?? null;
+    const position = portfolio.holdings.find((h) => h.symbol === symbol
+      && (h.instrumentKind ?? "STOCK") === instrumentKind) ?? null;
     return {
       mode: client.mode,
       security,
       historyByRange,
       position,
-      onWatchlist: watchlist.some((w) => w.symbol === symbol),
+      onWatchlist: instrumentKind === "STOCK" && watchlist.some((w) => w.symbol === symbol),
       buyingPower: portfolio.buyingPower,
       marketStatus,
       portfolios: portfolios.map((row) =>
@@ -421,11 +432,12 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalSecurityLiveQuote = createServerFn({ method: "GET" })
-  .validator((input: { symbol: string }) => input)
+  .validator((input: { symbol: string; instrumentKind?: "STOCK" | "BOND" }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const symbol = data.symbol.trim().toUpperCase();
-    if (!/^[A-Z0-9.-]{1,16}$/.test(symbol) || isTerminalCryptoSymbol(symbol)) {
+    const instrumentKind = data.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    if (!/^[A-Z0-9._-]{1,32}$/.test(symbol) || isTerminalCryptoSymbol(symbol)) {
       throw new Error("NOT_FOUND");
     }
 
@@ -434,13 +446,13 @@ export const fetchTerminalSecurityLiveQuote = createServerFn({ method: "GET" })
         "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
       );
       const client = getUiLabDemonstrationClient(user.id);
-      return client.getQuote(symbol);
+      return client.getQuote(symbol, instrumentKind);
     }
 
     const { getTseClient } = await import("@/lib/terminal/tse-client");
     const client = getTseClient({ userId: user.id });
     if (client.mode !== "live") return null;
-    return client.getQuote(symbol);
+    return client.getQuote(symbol, instrumentKind);
   });
 
 export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
@@ -718,9 +730,10 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
   .validator((input: OrderPreviewInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
-    if (isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
+    if (data.instrumentKind === "CRYPTO" || isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
       throw new Error("This symbol is not available for trading.");
     }
+    const order = { ...data, instrumentKind: data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const };
     if (!data.portfolioId?.trim()) {
       return {
         ok: false,
@@ -751,7 +764,7 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
       const { getUiLabDemonstrationClient } = await import(
         "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
       );
-      return getUiLabDemonstrationClient(user.id).previewOrder(data);
+      return getUiLabDemonstrationClient(user.id).previewOrder(order);
     }
 
     const { getTerminalPortfolioForUser, assertCanTradePortfolio } = await import(
@@ -761,21 +774,22 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
     assertCanTradePortfolio(user, portfolio);
     // Prefer blocking before persistence while TSE is unavailable.
     const { getTseClient } = await import("@/lib/terminal/tse-client");
-    return getTseClient({ userId: user.id }).previewOrder(data);
+    return getTseClient({ userId: user.id }).previewOrder(order);
   });
 
 export const submitTerminalOrder = createServerFn({ method: "POST" })
   .validator((input: OrderPreviewInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
-    if (isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
+    if (data.instrumentKind === "CRYPTO" || isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
       throw new Error("This symbol is not available for trading.");
     }
+    const order = { ...data, instrumentKind: data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const };
     if (!data.portfolioId?.trim()) {
       const reason = "Portfolio is required";
       await recordTerminalOrderAudit({
         user,
-        order: data,
+        order,
         action: "TERMINAL_ORDER_REJECTED",
         description: `Rejected ${data.side} order for ${data.quantity} ${data.symbol}`,
         outcome: "FAILED",
@@ -798,7 +812,7 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
       const { getUiLabDemonstrationClient } = await import(
         "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
       );
-      return getUiLabDemonstrationClient(user.id).submitOrder(data);
+      return getUiLabDemonstrationClient(user.id).submitOrder(order);
     }
 
     try {
@@ -815,7 +829,7 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const client = getTseClient({ userId: user.id });
       const { submitTerminalStockOrder } = await import("@/server/terminal-stock-order.service");
-      const result = await submitTerminalStockOrder({ userId: user.id, order: data, client });
+      const result = await submitTerminalStockOrder({ userId: user.id, order, client });
       if (!result.ok || result.order.status === "rejected") {
         const pending = !result.ok && result.code === "pending_reconciliation";
         const reason = result.ok

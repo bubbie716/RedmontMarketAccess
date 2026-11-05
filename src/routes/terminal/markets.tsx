@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { MarketTable } from "@/components/terminal/market-table";
+import { AnimatedSegmentedControl } from "@/components/terminal/animated-segmented-control";
 import { TerminalUnavailableState } from "@/components/terminal/terminal-app-shell";
 import { fetchTerminalMarkets } from "@/lib/terminal/terminal.functions";
 import {
@@ -12,16 +13,36 @@ import {
 import { cn } from "@/lib/utils";
 import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 
-export const Route = createFileRoute("/terminal/markets")({
-  validateSearch: (search: Record<string, unknown>) => ({
+type MarketsSearch = {
+  q: string;
+  asset?: "bonds" | "stocks";
+  filter: MarketFilter;
+};
+
+function validateMarketsSearch(search: Record<string, unknown>): MarketsSearch {
+  return {
     q: typeof search.q === "string" ? search.q : "",
+    ...(search.asset === "bonds" ? { asset: "bonds" as const } : {}),
     filter:
-      search.filter === "gainers" || search.filter === "losers" || search.filter === "all"
-        ? (search.filter as MarketFilter)
-        : ("all" as MarketFilter),
+      search.filter === "gainers" ||
+      search.filter === "losers" ||
+      search.filter === "trading" ||
+      search.filter === "halted" ||
+      search.filter === "all"
+        ? search.filter
+        : "all",
+  };
+}
+
+export const Route = createFileRoute("/terminal/markets")({
+  validateSearch: validateMarketsSearch,
+  loaderDeps: ({ search }) => ({ q: search.q, asset: search.asset ?? "stocks" }),
+  loader: async ({ deps }) => fetchTerminalMarkets({
+    data: {
+      query: deps.q || undefined,
+      instrumentKind: deps.asset === "bonds" ? "BOND" : "STOCK",
+    },
   }),
-  loaderDeps: ({ search }) => ({ q: search.q }),
-  loader: async ({ deps }) => fetchTerminalMarkets({ data: deps.q || undefined }),
   head: () => ({ meta: [{ title: "Markets — Redmont Market Access" }] }),
   pendingComponent: () => <RoutePendingFallback label="Loading markets" />,
   component: TerminalMarketsPage,
@@ -29,10 +50,15 @@ export const Route = createFileRoute("/terminal/markets")({
 
 function TerminalMarketsPage() {
   const data = Route.useLoaderData();
-  const { q, filter } = Route.useSearch();
+  const search = Route.useSearch();
+  const { q, filter } = search;
+  const asset = search.asset ?? "stocks";
   const navigate = Route.useNavigate();
   const [sortKey, setSortKey] = useState<MarketSortKey>("dayChangePercent");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const filterOptions: MarketFilter[] = asset === "bonds"
+    ? ["all", "trading", "halted"]
+    : ["all", "gainers", "losers", "trading", "halted"];
 
   const rows = useMemo(() => {
     const filtered = filterSecurities(data.securities, { query: q, filter });
@@ -48,8 +74,27 @@ function TerminalMarketsPage() {
       <div>
         <h1 className="text-[24px] font-medium tracking-tight">Markets</h1>
         <p className="mt-1 text-[13px] text-[var(--terminal-muted)]">
-          Browse stocks available through Redmont Market Access.
+          Browse {asset === "bonds" ? "bonds" : "stocks"} available through Redmont Market Access.
         </p>
+      </div>
+
+      <div className="flex gap-1 rounded-md bg-[var(--terminal-surface)] p-1 sm:w-fit" aria-label="Market type">
+        {(["stocks", "bonds"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={asset === value}
+            onClick={() => void navigate({ search: (prev) => ({ ...prev, asset: value, filter: "all" }), replace: true })}
+            className={cn(
+              "rounded-md px-4 py-2 text-[13px] capitalize",
+              asset === value
+                ? "bg-[var(--terminal-green)]/15 text-[var(--terminal-green)]"
+                : "text-[var(--terminal-muted)]",
+            )}
+          >
+            {value}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -61,32 +106,27 @@ function TerminalMarketsPage() {
               replace: true,
             })
           }
-          placeholder="Search symbol or company"
+          placeholder={asset === "bonds" ? "Search symbol or issuer" : "Search symbol or company"}
           aria-label="Filter markets"
           className="w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] px-3 py-2.5 text-[13px] outline-none focus:border-[var(--terminal-green)] sm:max-w-sm"
         />
-        <div className="flex gap-1 rounded-md bg-[var(--terminal-surface)] p-1">
-          {(["all", "gainers", "losers"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() =>
-                void navigate({
-                  search: (prev) => ({ ...prev, filter: value }),
-                  replace: true,
-                })
-              }
-              className={cn(
-                "rounded-md px-3 py-1.5 text-[12px] capitalize",
-                filter === value
-                  ? "bg-[var(--terminal-green)]/15 text-[var(--terminal-green)]"
-                  : "text-[var(--terminal-muted)]",
-              )}
-            >
-              {value}
-            </button>
-          ))}
-        </div>
+        <AnimatedSegmentedControl
+          ariaLabel="Market filter"
+          className="rounded-md bg-[var(--terminal-surface)]"
+          indicatorClassName="bg-[var(--terminal-green)]/15"
+          options={filterOptions.map((value) => ({
+            value,
+            label: value,
+            activeTextClassName: "text-[var(--terminal-green)]",
+          }))}
+          value={filter}
+          onValueChange={(value) =>
+            void navigate({
+              search: (prev) => ({ ...prev, filter: value }),
+              replace: true,
+            })
+          }
+        />
       </div>
 
       <MarketTable

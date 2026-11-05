@@ -8,7 +8,7 @@ Copy `.env.example` to `.env` and set `ROBINHOOD_DATABASE_URL` to the dedicated 
 
 ## Migration baseline
 
-The active Redmont Market Access-only Prisma schema is `prisma/robinhood/schema.prisma`. Its initial migration is `prisma/robinhood/migrations/20261028030000_robinhood_initial_baseline/migration.sql`. It creates 37 tables for user identity, consent, personal portfolios, stock/crypto orders, crypto operations, notifications, and operator records. It creates no Bank, company, card, lending, or payment tables.
+The active Redmont Market Access-only Prisma schema is `prisma/robinhood/schema.prisma`. Its initial migration is `prisma/robinhood/migrations/20261028030000_robinhood_initial_baseline/migration.sql`. It creates 37 tables for user identity, consent, personal portfolios, stock/bond/crypto orders, crypto operations, notifications, and operator records. It creates no Bank, company, card, lending, or payment tables.
 
 The Redmont Market Access schema is the only application schema in this project. Its migration history is maintained under `prisma/robinhood/migrations/`.
 

@@ -72,7 +72,7 @@ export function HomeRecentActivityList({
                 <OrderStatusBadge status={entry.order.status} />
               </div>
               <p className="mt-1 text-[12px] text-[var(--terminal-muted)]">
-                {entry.order.quantity} shares · {entry.order.type} · {formatActivityDateTime(entry.order.submittedAt)}
+                {entry.order.quantity} {entry.order.instrumentKind === "BOND" ? "units" : "shares"} · {entry.order.type} · {formatActivityDateTime(entry.order.submittedAt)}
               </p>
             </div>
             <MoneyValue value={entry.order.estimatedValue} size="sm" />

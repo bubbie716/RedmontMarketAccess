@@ -161,7 +161,7 @@ function InteractiveTerminalChart({
     <div
       ref={chartContainerRef}
       className={cn(
-        "relative min-w-0 w-full touch-none cursor-crosshair overflow-hidden",
+        "terminal-interactive-chart relative min-w-0 w-full touch-none cursor-crosshair overflow-hidden",
         heightClass,
       )}
       role="img"

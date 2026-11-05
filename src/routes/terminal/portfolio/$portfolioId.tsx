@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Settings2 } from "lucide-react";
 import { PortfolioChart } from "@/components/terminal/portfolio-chart";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
@@ -24,6 +24,8 @@ import {
 } from "@/lib/terminal/terminal.functions";
 import type { TerminalChartRange } from "@/lib/terminal/types";
 import { refreshMutationRouteData } from "@/lib/router/post-mutation-refresh";
+
+const LIVE_PORTFOLIO_REFRESH_MS = 10_000;
 
 export const Route = createFileRoute("/terminal/portfolio/$portfolioId")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -68,6 +70,50 @@ function TerminalPortfolioDetailPage() {
   const [renameValue, setRenameValue] = useState("");
   const [busy, setBusy] = useState<"rename" | "archive" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const livePortfolioRefreshEnabled =
+    data.mode === "live" && !data.onboarding && !data.portfolioUnavailable && Boolean(data.selectedPortfolio);
+
+  useEffect(() => {
+    if (!livePortfolioRefreshEnabled) return;
+
+    let stopped = false;
+    let inFlight = false;
+    let timer: number | undefined;
+
+    const scheduleNext = () => {
+      timer = window.setTimeout(refresh, LIVE_PORTFOLIO_REFRESH_MS);
+    };
+
+    const refresh = async () => {
+      if (stopped || inFlight) return;
+      timer = undefined;
+      if (document.visibilityState !== "visible") {
+        scheduleNext();
+        return;
+      }
+      inFlight = true;
+      try {
+        await refreshMutationRouteData(router, "terminal");
+      } finally {
+        inFlight = false;
+        if (!stopped) scheduleNext();
+      }
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== "visible" || inFlight) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      void refresh();
+    };
+
+    scheduleNext();
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [livePortfolioRefreshEnabled, router]);
 
   if (data.portfolioUnavailable) {
     return (
@@ -243,7 +289,7 @@ function TerminalPortfolioDetailPage() {
           <h2 className="mb-1 text-[15px] font-medium">Allocation</h2>
           <AllocationBars
             holdings={portfolio.holdings}
-            basisDescription="Weights use marked stock holdings. Cash is not included in allocation."
+            basisDescription="Weights use marked security holdings. Cash is not included in allocation."
           />
         </section>
       ) : null}

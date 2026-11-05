@@ -149,6 +149,7 @@ export function OrderTicket({
 
   const missingPortfolio = !portfolioId;
   const missingSecurity = !security;
+  const isBond = security?.instrumentKind === "BOND";
   const sessionStatus: MarketSessionStatus =
     marketStatus ?? (marketClosed ? "closed" : "open");
   const disabled =
@@ -186,6 +187,7 @@ export function OrderTicket({
       order: {
         portfolioId,
         symbol: security.symbol,
+        instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
         side,
         type,
         quantity: Number.isFinite(qty) ? qty : NaN,
@@ -256,6 +258,7 @@ export function OrderTicket({
         data: {
           portfolioId: explicitPortfolioId,
           symbol: security.symbol,
+          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
           side,
           type,
           quantity: qty,
@@ -286,6 +289,7 @@ export function OrderTicket({
         data: {
           portfolioId: explicitPortfolioId,
           symbol: security.symbol,
+          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
           side,
           type,
           quantity: qty,
@@ -484,7 +488,7 @@ export function OrderTicket({
       />
 
       <label className="mt-4 block text-[12px] text-[var(--terminal-muted)]">
-        Shares
+        {isBond ? "Units" : "Shares"}
         <input
           type="number"
           min={1}
@@ -529,7 +533,7 @@ export function OrderTicket({
           <MoneyValue value={buyingPower} size="sm" />
         </div>
         <div className="flex justify-between">
-          <span>Shares held</span>
+          <span>{isBond ? "Units held" : "Shares held"}</span>
           <span className="tabular-nums text-[var(--terminal-text)]">
             {position ? position.quantity : 0}
           </span>

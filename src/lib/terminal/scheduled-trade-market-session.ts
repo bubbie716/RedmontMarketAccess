@@ -1,4 +1,8 @@
 import type { MarketSessionStatus } from "@/lib/terminal/types";
+import {
+  isTseDailyMaintenanceWindow,
+  nextTseMaintenanceRetryAt,
+} from "@/lib/terminal/trading-hours";
 
 export type ScheduledTradeMarketSessionDecision =
   | { allow: true }
@@ -13,6 +17,14 @@ export function canAttemptScheduledTrade(
   now: Date,
   marketStatus: MarketSessionStatus,
 ): ScheduledTradeMarketSessionDecision {
+  if (isTseDailyMaintenanceWindow(now)) {
+    return {
+      allow: false,
+      deferUntil: nextTseMaintenanceRetryAt(now),
+      reason: "market_unavailable",
+    };
+  }
+
   if (marketStatus === "open") {
     return { allow: true };
   }

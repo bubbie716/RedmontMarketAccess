@@ -21,7 +21,7 @@ export function AnimatedSegmentedControl<Value extends string>({
   ariaLabel: string;
   className: string;
   indicatorClassName: string;
-  options: readonly [SegmentedChoice<Value>, SegmentedChoice<Value>];
+  options: readonly SegmentedChoice<Value>[];
   value: Value;
   onValueChange: (value: Value) => void;
 }) {
@@ -29,9 +29,15 @@ export function AnimatedSegmentedControl<Value extends string>({
     0,
     options.findIndex((option) => option.value === value),
   );
+  const optionCount = Math.max(1, options.length);
 
   return (
-    <div role="group" aria-label={ariaLabel} className={cn("relative grid grid-cols-2 gap-1 p-1", className)}>
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={cn("relative grid gap-1 p-1", className)}
+      style={{ gridTemplateColumns: `repeat(${optionCount}, minmax(0, 1fr))` }}
+    >
       <span
         aria-hidden="true"
         className={cn(
@@ -39,8 +45,10 @@ export function AnimatedSegmentedControl<Value extends string>({
           indicatorClassName,
         )}
         style={{
-          width: "calc(50% - 0.375rem)",
-          transform: activeIndex === 0 ? undefined : "translateX(calc(100% + 0.25rem))",
+          width: `calc(${100 / optionCount}% - ${(0.25 * (optionCount + 1)) / optionCount}rem)`,
+          transform: activeIndex === 0
+            ? undefined
+            : `translateX(calc(${activeIndex * 100}% + ${activeIndex * 0.25}rem))`,
         }}
       />
       {options.map((option) => {

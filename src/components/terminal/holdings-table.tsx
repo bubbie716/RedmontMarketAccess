@@ -52,12 +52,12 @@ export function HoldingsTable({
           </thead>
           <tbody>
             {holdings.map((h) => (
-              <tr key={h.symbol}>
+              <tr key={`${h.instrumentKind ?? "STOCK"}-${h.symbol}`}>
                 <td>
                   <Link
                     to="/terminal/security/$symbol"
                     params={{ symbol: h.symbol }}
-                    search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: undefined }}
+                    search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: h.instrumentKind === "BOND" ? "bonds" : undefined }}
                     className="font-medium hover:text-[var(--terminal-green)]"
                   >
                     {h.symbol}
@@ -100,18 +100,18 @@ export function HoldingsTable({
 
       <ul className="space-y-0 md:hidden" aria-label="Holdings">
         {holdings.map((h) => (
-          <li key={h.symbol} className="border-b border-[var(--terminal-border)] py-3.5">
+          <li key={`${h.instrumentKind ?? "STOCK"}-${h.symbol}`} className="border-b border-[var(--terminal-border)] py-3.5">
             <Link
               to="/terminal/security/$symbol"
               params={{ symbol: h.symbol }}
-              search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: undefined }}
+              search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: h.instrumentKind === "BOND" ? "bonds" : undefined }}
               className="block"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">{h.symbol}</p>
                   <p className="text-[12px] text-[var(--terminal-muted)]">
-                    {h.quantity} shares
+                    {h.quantity} {h.instrumentKind === "BOND" ? "units" : "shares"}
                     {h.weightPercent == null ? "" : ` · ${h.weightPercent.toFixed(1)}%`}
                   </p>
                 </div>
@@ -140,7 +140,7 @@ export function AllocationBars({
   rows?: Array<{
     symbol: string;
     weightPercent: number;
-    kind?: "STOCK" | "CRYPTO";
+    kind?: "STOCK" | "BOND" | "CRYPTO";
     name?: string;
   }>;
   basisDescription?: string;
@@ -152,7 +152,7 @@ export function AllocationBars({
       .map((h) => ({
         symbol: h.symbol,
         weightPercent: h.weightPercent!,
-        kind: "STOCK" as const,
+        kind: h.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
         name: h.name,
       }));
   if (!items.length) return null;
@@ -162,7 +162,7 @@ export function AllocationBars({
         <p className="text-[12px] text-[var(--terminal-muted)]">{basisDescription}</p>
       ) : null}
       {items.map((h) => {
-        const kindLabel = h.kind === "CRYPTO" ? "Crypto" : h.kind === "STOCK" ? "Stock" : null;
+        const kindLabel = h.kind === "CRYPTO" ? "Crypto" : h.kind === "BOND" ? "Bond" : h.kind === "STOCK" ? "Stock" : null;
         const aria = kindLabel
           ? `${h.symbol} ${kindLabel} ${h.weightPercent.toFixed(1)} percent`
           : `${h.symbol} ${h.weightPercent.toFixed(1)} percent`;

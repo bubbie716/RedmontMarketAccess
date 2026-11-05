@@ -26,7 +26,8 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
 }
 
 function orderSubtitle(order: OrderRecord): string {
-  return `${order.quantity} shares · ${order.type}`;
+  const unit = order.instrumentKind === "BOND" ? "units" : "shares";
+  return `${order.quantity} ${unit} · ${order.type}`;
 }
 
 export function OrdersList({
@@ -63,6 +64,9 @@ export function OrdersList({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{order.symbol}</span>
+                {order.instrumentKind === "BOND" ? (
+                  <span className="text-[10px] uppercase tracking-[0.1em] text-[var(--terminal-muted)]">Bond</span>
+                ) : null}
                 <span
                   className={cn(
                     "text-[11px] uppercase tracking-[0.12em]",

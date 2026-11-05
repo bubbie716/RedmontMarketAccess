@@ -44,10 +44,10 @@ import { refreshMutationRouteData } from "@/lib/router/post-mutation-refresh";
 import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 
 type StockSecurityLoaderData = Awaited<ReturnType<typeof fetchTerminalSecurity>> & {
-  kind: "stocks";
+  kind: "stocks" | "bonds";
 };
 type SecurityLoaderData = StockSecurityLoaderData | { kind: "unavailable"; mode: "unavailable" };
-type InstrumentSearch = "stocks" | "crypto" | undefined;
+type InstrumentSearch = "stocks" | "bonds" | "crypto" | undefined;
 
 const LIVE_QUOTE_INTERVAL_MS = 5_000;
 const CHART_BUCKET_MS: Record<TerminalChartRange, number> = {
@@ -98,8 +98,8 @@ export const Route = createFileRoute("/terminal/security/$symbol")({
         : ("1D" as TerminalChartRange),
     portfolioId: typeof search.portfolioId === "string" ? search.portfolioId : undefined,
     instrument:
-      search.instrument === "crypto" || search.instrument === "stocks"
-        ? (search.instrument as "stocks" | "crypto")
+      search.instrument === "crypto" || search.instrument === "stocks" || search.instrument === "bonds"
+        ? (search.instrument as "stocks" | "bonds" | "crypto")
         : undefined,
   }),
   loaderDeps: ({ search }) => ({
@@ -109,15 +109,18 @@ export const Route = createFileRoute("/terminal/security/$symbol")({
   loader: async ({ params, deps }): Promise<SecurityLoaderData> => {
     const symbol = params.symbol.trim().toUpperCase();
     if (deps.instrument === "crypto" || isTerminalCryptoSymbol(symbol)) throw notFound();
-    const stock = await fetchTerminalSecurity({ data: { symbol, portfolioId: deps.portfolioId } });
-    if (stock.mode === "unavailable") return { kind: "unavailable", mode: "unavailable" };
-    if (!stock.security) throw notFound();
-    return { kind: "stocks", ...stock };
+    const instrumentKind = deps.instrument === "bonds" ? "BOND" : "STOCK";
+    const securityData = await fetchTerminalSecurity({
+      data: { symbol, portfolioId: deps.portfolioId, instrumentKind },
+    });
+    if (securityData.mode === "unavailable") return { kind: "unavailable", mode: "unavailable" };
+    if (!securityData.security) throw notFound();
+    return { kind: deps.instrument === "bonds" ? "bonds" : "stocks", ...securityData };
   },
   head: ({ loaderData, params }) => ({
     meta: [
       {
-        title: `${loaderData?.kind === "stocks" && loaderData.security ? loaderData.security.symbol : params.symbol.toUpperCase()} — Redmont Market Access`,
+        title: `${loaderData && loaderData.kind !== "unavailable" && loaderData.security ? loaderData.security.symbol : params.symbol.toUpperCase()} — Redmont Market Access`,
       },
     ],
   }),
@@ -130,10 +133,10 @@ function TerminalSecurityPage() {
   if (data.kind === "unavailable" || data.mode === "unavailable") {
     return <TerminalUnavailableState />;
   }
-  return <StockSecurityPage data={data} />;
+  return <InstrumentSecurityPage data={data} />;
 }
 
-function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
+function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
   const { range } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
@@ -176,10 +179,9 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
         scheduleNext();
         return;
       }
-
       inFlight = true;
       try {
-        const quote = await liveQuoteFn({ data: { symbol } });
+        const quote = await liveQuoteFn({ data: { symbol, instrumentKind: data.kind === "bonds" ? "BOND" : "STOCK" } });
         if (!stopped && quote) {
           setLiveSecurity((current) => current ? { ...current, ...quote } : current);
           setLiveQuoteUpdatedAt(Date.now());
@@ -205,7 +207,7 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [data.mode, data.security?.symbol, liveQuoteFn]);
+  }, [data.kind, data.mode, data.security?.symbol, liveQuoteFn]);
 
   useEffect(() => {
     if (orderSheetOpen) return;
@@ -343,30 +345,32 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
               </p>
             ) : null}
           </div>
-          <div className="flex flex-col items-end gap-2">
-            <button
-              type="button"
-              disabled={watchBusy}
-              onClick={() => {
-                setWatchBusy(true);
-                void (
-                  data.onWatchlist
-                    ? removeWatch({ data: security.symbol })
-                    : addWatch({ data: security.symbol })
-                )
-                  .then(() => refreshMutationRouteData(router, "terminal"))
-                  .finally(() => setWatchBusy(false));
-              }}
-              className="min-h-11 rounded-md border border-[var(--terminal-border)] px-3 text-[12px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
-            >
-              <span className="max-[359px]:hidden">
-                {data.onWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
-              </span>
-              <span className="min-[360px]:hidden">
-                {data.onWatchlist ? "Remove" : "Watch"}
-              </span>
-            </button>
-          </div>
+          {data.kind === "stocks" ? (
+            <div className="flex flex-col items-end gap-2">
+              <button
+                type="button"
+                disabled={watchBusy}
+                onClick={() => {
+                  setWatchBusy(true);
+                  void (
+                    data.onWatchlist
+                      ? removeWatch({ data: security.symbol })
+                      : addWatch({ data: security.symbol })
+                  )
+                    .then(() => refreshMutationRouteData(router, "terminal"))
+                    .finally(() => setWatchBusy(false));
+                }}
+                className="min-h-11 rounded-md border border-[var(--terminal-border)] px-3 text-[12px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
+              >
+                <span className="max-[359px]:hidden">
+                  {data.onWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
+                </span>
+                <span className="min-[360px]:hidden">
+                  {data.onWatchlist ? "Remove" : "Watch"}
+                </span>
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <SecurityChart
@@ -380,12 +384,25 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
         />
 
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Stat label="Open" value={formatTerminalMoney(security.open)} />
-          <Stat label="High" value={formatTerminalMoney(security.high)} />
-          <Stat label="Low" value={formatTerminalMoney(security.low)} />
-          <Stat label="Prev close" value={formatTerminalMoney(security.previousClose)} />
-          <Stat label="Volume" value={formatCompactVolume(security.volume)} />
-          <Stat label="Market cap" value={formatMarketCap(security.marketCap)} />
+          {data.kind === "bonds" && security.bond ? (
+            <>
+              <Stat label="Coupon" value={formatBondPercent(security.bond.couponRate)} />
+              <Stat label="Yield to maturity" value={formatBondPercent(security.bond.yieldToMaturity)} />
+              <Stat label="Maturity" value={security.bond.maturityDate ?? "—"} />
+              <Stat label="Face value" value={formatMaybeMoney(security.bond.faceValue)} />
+              <Stat label="Next coupon" value={security.bond.nextCouponDate ?? "—"} />
+              <Stat label="Accrued interest" value={formatMaybeMoney(security.bond.accruedInterest)} />
+            </>
+          ) : (
+            <>
+              <Stat label="Open" value={formatTerminalMoney(security.open)} />
+              <Stat label="High" value={formatTerminalMoney(security.high)} />
+              <Stat label="Low" value={formatTerminalMoney(security.low)} />
+              <Stat label="Prev close" value={formatTerminalMoney(security.previousClose)} />
+              <Stat label="Volume" value={formatCompactVolume(security.volume)} />
+              <Stat label="Market cap" value={formatMarketCap(security.marketCap)} />
+            </>
+          )}
         </dl>
 
         <section
@@ -417,7 +434,7 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           </div>
           {data.position ? (
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label="Shares" value={String(data.position.quantity)} />
+              <Stat label={data.kind === "bonds" ? "Units" : "Shares"} value={String(data.position.quantity)} />
               <Stat label="Avg cost" value={formatTerminalMoney(data.position.averageCost)} />
               <Stat
                 label="Market value"
@@ -450,14 +467,14 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
             {security.description}
           </p>
           <p className="mt-2 text-[12px] text-[var(--terminal-muted)]">
-            Sector · {security.sector}
+            {data.kind === "bonds" ? "Bond type" : "Sector"} · {security.sector}
           </p>
         </section>
       </div>
 
       <aside className="hidden lg:sticky lg:top-20 lg:block space-y-2">
         <OrderTicket {...ticketProps} />
-        {portfolioId && !blockedReason ? (
+        {data.kind === "stocks" && portfolioId && !blockedReason ? (
           <button
             type="button"
             className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] px-3 text-[13px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
@@ -514,4 +531,12 @@ function Stat({ label, value }: { label: string; value: string }) {
       <dd className="mt-1 text-[13px] tabular-nums">{value}</dd>
     </div>
   );
+}
+
+function formatBondPercent(value: number | null | undefined): string {
+  return value == null ? "—" : `${value.toFixed(2)}%`;
+}
+
+function formatMaybeMoney(value: number | null | undefined): string {
+  return value == null ? "—" : formatTerminalMoney(value);
 }

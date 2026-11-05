@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { TerminalInstrumentKind } from "@/lib/terminal/types";
 
-/** Compact Stock / Crypto badge for search results and security headers. */
+/** Compact instrument badge for search results and security headers. */
 export function InstrumentKindBadge({
   kind,
   className,
@@ -16,7 +16,7 @@ export function InstrumentKindBadge({
         className,
       )}
     >
-      {kind === "CRYPTO" ? "Crypto" : "Stock"}
+      {kind === "CRYPTO" ? "Crypto" : kind === "BOND" ? "Bond" : "Stock"}
     </span>
   );
 }
