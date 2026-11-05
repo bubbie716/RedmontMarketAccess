@@ -589,15 +589,22 @@ export class RedmontTseClient implements TseClient {
       "1D": { interval: "1m", limit: 1_500, durationMs: 24 * 60 * 60_000 },
       "1W": { interval: "15m", limit: 1_000, durationMs: 7 * 24 * 60 * 60_000 },
       "1M": { interval: "1h", limit: 800, durationMs: 30 * 24 * 60 * 60_000 },
-      "3M": { interval: "1d", limit: 250, durationMs: 90 * 24 * 60 * 60_000 },
-      "1Y": { interval: "1d", limit: 400, durationMs: 365 * 24 * 60 * 60_000 },
-      ALL: { interval: "1w", limit: 1_000, durationMs: null },
+      "3M": { interval: "1h", limit: 2_200, durationMs: 90 * 24 * 60 * 60_000 },
+      "1Y": { interval: "1h", limit: 9_000, durationMs: 365 * 24 * 60 * 60_000 },
+      ALL: { interval: "1h", limit: 10_000, durationMs: null },
     };
     const selected = settings[range];
     const key = `candles:${apiBaseUrl()}:${instrumentKind}:${normalized}:${range}`;
     try {
       return await cacheValue(key, CANDLE_TTL_MS, async () => {
         const params = new URLSearchParams({ interval: selected.interval, limit: String(selected.limit) });
+        const now = Date.now();
+        const endAt = Math.floor(now / 1_000);
+        params.set("end", String(endAt));
+        const startAt = selected.durationMs == null ? null : now - selected.durationMs;
+        if (startAt != null) {
+          params.set("start", String(Math.floor(startAt / 1_000)));
+        }
         const marketPath = instrumentKind === "BOND"
           ? `/api/v1/market/bond/${encodeURIComponent(normalized)}/candles`
           : `/api/v1/market/${encodeURIComponent(normalized)}/candles`;
@@ -611,8 +618,7 @@ export class RedmontTseClient implements TseClient {
           })
           .filter((point): point is PricePoint => point !== null)
           .sort((a, b) => a.t - b.t);
-        const start = selected.durationMs == null ? -Infinity : Date.now() - selected.durationMs;
-        return points.filter((point) => point.t >= start);
+        return points.filter((point) => point.t <= now && (startAt == null || point.t >= startAt));
       });
     } catch {
       return [];

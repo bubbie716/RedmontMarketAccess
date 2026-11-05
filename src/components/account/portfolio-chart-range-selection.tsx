@@ -230,17 +230,21 @@ export function usePortfolioChartRangeSelection({
   containerRef,
   buckets,
   displaySeries,
+  range,
   disabled = false,
   margin = PORTFOLIO_CHART_MARGIN,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
   buckets: PortfolioChartBucket[];
   displaySeries: PortfolioChartPoint[];
+  range: PortfolioTimeRange;
   disabled?: boolean;
   margin?: ChartMargin;
 }) {
   const [selection, setSelection] = useState<PortfolioChartSelectionIndices | null>(null);
   const draggingRef = useRef(false);
+  const previousBucketsRef = useRef(buckets);
+  const previousRangeRef = useRef(range);
   const pendingPressRef = useRef<{
     pointerId: number;
     startX: number;
@@ -268,17 +272,54 @@ export function usePortfolioChartRangeSelection({
     },
     [buckets, containerRef, displaySeries, margin],
   );
+  const resolveIndexFromClientXRef = useRef(resolveIndexFromClientX);
+  resolveIndexFromClientXRef.current = resolveIndexFromClientX;
 
   useEffect(() => {
-    clearSelection();
-  }, [buckets, clearSelection]);
+    const previousBuckets = previousBucketsRef.current;
+    const previousRange = previousRangeRef.current;
+
+    if (previousRange !== range) {
+      clearSelection();
+    } else if (previousBuckets !== buckets) {
+      const remapIndex = (index: number) => {
+        const previousBucket = previousBuckets[index];
+        return previousBucket
+          ? resolveBucketIndexAtPointer(buckets, previousBucket.at)
+          : 0;
+      };
+
+      const pendingPress = pendingPressRef.current;
+      if (pendingPress) {
+        pendingPressRef.current = {
+          ...pendingPress,
+          startIndex: remapIndex(pendingPress.startIndex),
+        };
+      }
+
+      if (draggingRef.current) {
+        setSelection((current) =>
+          current
+            ? {
+                ...current,
+                startIndex: remapIndex(current.startIndex),
+                endIndex: remapIndex(current.endIndex),
+              }
+            : current,
+        );
+      }
+    }
+
+    previousBucketsRef.current = buckets;
+    previousRangeRef.current = range;
+  }, [buckets, clearSelection, range]);
 
   useEffect(() => {
     const element = containerRef.current;
     if (!element || disabled) return;
 
     const beginDrag = (pointerId: number, startIndex: number, clientX: number) => {
-      const endIndex = resolveIndexFromClientX(clientX);
+      const endIndex = resolveIndexFromClientXRef.current(clientX);
       draggingRef.current = true;
       pendingPressRef.current = null;
       setSelection({ startIndex, endIndex, isDragging: true });
@@ -291,7 +332,7 @@ export function usePortfolioChartRangeSelection({
       if (event.button !== 0) return;
       // Defer capture/preventDefault until movement confirms a drag so taps
       // can still pin the hover tooltip on touch devices.
-      const index = resolveIndexFromClientX(event.clientX);
+      const index = resolveIndexFromClientXRef.current(event.clientX);
       pendingPressRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -320,7 +361,7 @@ export function usePortfolioChartRangeSelection({
 
       if (!draggingRef.current) return;
       event.preventDefault();
-      const index = resolveIndexFromClientX(event.clientX);
+      const index = resolveIndexFromClientXRef.current(event.clientX);
       setSelection((current) =>
         current ? { ...current, endIndex: index, isDragging: true } : null,
       );
@@ -351,7 +392,7 @@ export function usePortfolioChartRangeSelection({
       element.removeEventListener("pointerup", releaseSelection);
       element.removeEventListener("pointercancel", releaseSelection);
     };
-  }, [containerRef, disabled, resolveIndexFromClientX]);
+  }, [containerRef, disabled]);
 
   useEffect(() => {
     if (disabled) return;

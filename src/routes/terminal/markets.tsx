@@ -10,7 +10,6 @@ import {
   type MarketFilter,
   type MarketSortKey,
 } from "@/lib/terminal/market-filters";
-import { cn } from "@/lib/utils";
 import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 
 type MarketsSearch = {
@@ -78,24 +77,20 @@ function TerminalMarketsPage() {
         </p>
       </div>
 
-      <div className="flex gap-1 rounded-md bg-[var(--terminal-surface)] p-1 sm:w-fit" aria-label="Market type">
-        {(["stocks", "bonds"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={asset === value}
-            onClick={() => void navigate({ search: (prev) => ({ ...prev, asset: value, filter: "all" }), replace: true })}
-            className={cn(
-              "rounded-md px-4 py-2 text-[13px] capitalize",
-              asset === value
-                ? "bg-[var(--terminal-green)]/15 text-[var(--terminal-green)]"
-                : "text-[var(--terminal-muted)]",
-            )}
-          >
-            {value}
-          </button>
-        ))}
-      </div>
+      <AnimatedSegmentedControl
+        ariaLabel="Market type"
+        className="rounded-md bg-[var(--terminal-surface)] sm:w-fit"
+        indicatorClassName="bg-[var(--terminal-green)]/15"
+        options={(["stocks", "bonds"] as const).map((value) => ({
+          value,
+          label: value,
+          activeTextClassName: "text-[var(--terminal-green)]",
+        }))}
+        value={asset}
+        onValueChange={(value) =>
+          void navigate({ search: (prev) => ({ ...prev, asset: value, filter: "all" }), replace: true })
+        }
+      />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input

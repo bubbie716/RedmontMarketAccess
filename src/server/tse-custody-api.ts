@@ -16,6 +16,11 @@ export type TseCustodyCashBalance = {
   cashCents: number;
 };
 
+export type TseCustodyAccountHistory = {
+  accountId: string | null;
+  entries: unknown[];
+};
+
 export function isTseCustodyApiConfigured(): boolean {
   return Boolean(process.env.ROBINHOOD_TSE_CUSTODY_API_KEY?.trim());
 }
@@ -84,4 +89,86 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
   }
 
   return { accountId: result.account_id, cashCents };
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function findHistoryEntries(value: unknown): unknown[] | null {
+  if (Array.isArray(value)) return value;
+  const root = record(value);
+  if (!root) return null;
+  for (const key of ["entries", "items", "transactions", "history", "ledger_entries"]) {
+    if (Array.isArray(root[key])) return root[key] as unknown[];
+  }
+  for (const key of ["data", "result"]) {
+    if (Array.isArray(root[key])) return root[key] as unknown[];
+    const nested = record(root[key]);
+    if (!nested) continue;
+    for (const nestedKey of ["entries", "items", "transactions", "history", "ledger_entries"]) {
+      if (Array.isArray(nested[nestedKey])) return nested[nestedKey] as unknown[];
+    }
+  }
+  return null;
+}
+
+/** Reads the current custody account's settled ledger entries without changing anything. */
+export async function fetchTseCustodyAccountHistory(
+  limit = 100,
+  offset = 0,
+): Promise<TseCustodyAccountHistory> {
+  const apiKey = process.env.ROBINHOOD_TSE_CUSTODY_API_KEY?.trim();
+  if (!apiKey) {
+    throw new TseCustodyApiError("The TSE custody API is not configured.", true);
+  }
+
+  const baseUrl = (
+    process.env.ROBINHOOD_TSE_API_BASE_URL?.trim() || DEFAULT_TSE_API_BASE_URL
+  ).replace(/\/+$/, "");
+  let response: Response;
+  try {
+    response = await fetch(
+      `${baseUrl}/api/v1/account/history?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}&offset=${Math.max(0, Math.floor(offset))}`,
+      {
+        method: "GET",
+        headers: { Accept: "application/json", "X-API-Key": apiKey },
+        signal: AbortSignal.timeout(12_000),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    throw new TseCustodyApiError("The TSE custody account history could not be reached.", true);
+  }
+
+  if (!response.ok) {
+    throw new TseCustodyApiError(
+      response.status === 401 || response.status === 403
+        ? "The TSE API rejected the configured custody key for account history."
+        : "The TSE custody account history returned an unsuccessful response.",
+      response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500,
+      response.status,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new TseCustodyApiError("The TSE custody account history returned invalid JSON.", true, response.status);
+  }
+
+  const entries = findHistoryEntries(payload);
+  if (!entries) {
+    throw new TseCustodyApiError("The TSE custody account history response did not contain a transaction list.", true, response.status);
+  }
+
+  const root = record(payload);
+  const accountId = root?.account_id ?? root?.accountId;
+  return {
+    accountId: typeof accountId === "string" && accountId.trim() ? accountId.trim() : null,
+    entries,
+  };
 }

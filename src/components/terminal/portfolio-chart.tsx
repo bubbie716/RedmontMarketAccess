@@ -99,6 +99,7 @@ function InteractiveTerminalChart({
     containerRef: chartContainerRef,
     buckets: chartBuckets,
     displaySeries,
+    range: timeRange,
     margin: PORTFOLIO_CHART_MARGIN,
   });
   const showSelectionUi = isSelecting && selection != null && isSelectionVisible(selection);

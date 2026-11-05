@@ -614,6 +614,15 @@ function OrderConfirmSummary({
   onBack: () => void;
   onConfirm: () => void;
 }) {
+  const estimatedBuyTotal = preview.estimatedValue + preview.estimatedFees;
+  const reserveAmount = preview.reserveAmount ?? estimatedBuyTotal;
+  const buyingPowerAvailable = preview.buyingPowerAfter == null
+    ? null
+    : preview.buyingPowerAfter + reserveAmount;
+  const showMarketReserveDetails = preview.side === "buy"
+    && preview.type === "market"
+    && reserveAmount > estimatedBuyTotal + 0.005;
+
   return (
     <div className="space-y-4">
       <div className="space-y-2 text-[13px]">
@@ -635,13 +644,30 @@ function OrderConfirmSummary({
             <MoneyValue
               value={
                 preview.side === "buy"
-                  ? preview.estimatedValue + preview.estimatedFees
+                  ? estimatedBuyTotal
                   : preview.estimatedValue - preview.estimatedFees
               }
               size="sm"
             />
           }
         />
+        {showMarketReserveDetails ? (
+          <>
+            <Row
+              label="Cash held at placement"
+              value={<MoneyValue value={reserveAmount} size="sm" />}
+            />
+            {buyingPowerAvailable != null ? (
+              <Row
+                label="Buying power available"
+                value={<MoneyValue value={buyingPowerAvailable} size="sm" />}
+              />
+            ) : null}
+            <p className="text-[12px] text-[var(--terminal-muted)]">
+              Market orders reserve enough to cover the highest visible price needed to fill the full order.
+            </p>
+          </>
+        ) : null}
         {preview.warnings.map((w) => (
           <p key={w} className="text-[12px] text-[var(--terminal-muted)]">
             {w}

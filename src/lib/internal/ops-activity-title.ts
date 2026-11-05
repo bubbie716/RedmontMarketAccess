@@ -20,6 +20,8 @@ const KNOWN_TITLES: Record<string, string> = {
   TERMINAL_CRYPTO_ORDER_FAILED: "Crypto order failed",
   TERMINAL_PORTFOLIO_CREATED: "Portfolio created",
   TERMINAL_PORTFOLIO_ARCHIVED: "Portfolio archived",
+  TERMINAL_BOND_COUPON_CREDITED: "Bond coupon credited",
+  TERMINAL_BOND_REDEMPTION_CREDITED: "Bond redemption credited",
   TERMINAL_ORDER_SUBMITTED: "Order submitted",
   TERMINAL_ORDER_PLACED: "Order placed",
   TERMINAL_ORDER_FILLED: "Order filled",

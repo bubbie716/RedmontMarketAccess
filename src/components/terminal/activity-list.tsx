@@ -18,6 +18,8 @@ const KIND_LABEL: Record<PortfolioActivityKind, string> = {
 function activityBadgeLabel(row: PortfolioActivityRecord): string {
   const desc = row.description.toLowerCase();
 
+  if (desc.startsWith("bond coupon ·")) return "Bond coupon";
+  if (desc.startsWith("bond redemption ·")) return "Bond redemption";
   if (/cash transfer/i.test(desc)) return "Transfer";
   if (/tse market fee/i.test(desc)) return "TSE fee";
   if (/rma trading fee|redmont trading fee/i.test(desc)) return "RMA fee";
@@ -51,6 +53,7 @@ export function ActivityList({
   return (
     <ul className="divide-y divide-[var(--terminal-border)] overflow-hidden rounded-lg border border-[var(--terminal-border)]">
       {rows.map((row) => {
+        const isBondCashflow = /^Bond (?:coupon|redemption) ·/i.test(row.description);
         return (
           <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
             <div className="min-w-0">
@@ -65,7 +68,7 @@ export function ActivityList({
                     search={{
                       range: "1D",
                       portfolioId: undefined,
-                      instrument: undefined,
+                      instrument: isBondCashflow ? "bonds" : undefined,
                     }}
                     className="text-[13px] font-medium text-[var(--terminal-green)] hover:underline"
                   >
