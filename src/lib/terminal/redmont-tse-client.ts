@@ -715,7 +715,11 @@ export class RedmontTseClient implements TseClient {
       buyingPower,
       holding: availableHolding,
     });
-    if (!base.ok) return base;
+    const insufficientBuyingPower = "Insufficient buying power for this order";
+    const canRecheckMarketBuyingPower = normalizedInput.type === "market"
+      && base.errors.length > 0
+      && base.errors.every((error) => error === insufficientBuyingPower);
+    if (!base.ok && !canRecheckMarketBuyingPower) return base;
     if (!this.tradingAvailable) {
       return { ...base, ok: false, errors: ["TSE trading is not configured. Add the server-side trading API key."] };
     }
@@ -737,9 +741,13 @@ export class RedmontTseClient implements TseClient {
       ? Math.max(estimatedValue, worstPrice * normalizedInput.quantity)
       : estimatedValue;
     const reserveAmount = Number((reserveGross + estimateTerminalTradingFee(reserveGross)).toFixed(2));
-    const errors = [...base.errors];
+    // Re-evaluate price-dependent buying-power validation with the live quote.
+    // The earlier local check used lastPrice, which may not match executable depth.
+    const errors = normalizedInput.type === "market"
+      ? base.errors.filter((error) => error !== insufficientBuyingPower)
+      : [...base.errors];
     if (normalizedInput.side === "buy" && reserveAmount > buyingPower) {
-      errors.push("Insufficient buying power for this order");
+      errors.push(insufficientBuyingPower);
     }
     if (normalizedInput.type === "market" && fillableQuantity === 0) {
       errors.push("TSE reports no available market liquidity for this order.");

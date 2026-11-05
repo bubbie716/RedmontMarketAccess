@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Settings2 } from "lucide-react";
 import { PortfolioChart } from "@/components/terminal/portfolio-chart";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
@@ -61,6 +61,8 @@ export const Route = createFileRoute("/terminal/portfolio/$portfolioId")({
 function TerminalPortfolioDetailPage() {
   const loaderData = Route.useLoaderData();
   const [data, setData] = useState(loaderData);
+  const pendingScrollRestoreRef = useRef<number | null>(null);
+  const previousLoaderPortfolioIdRef = useRef(loaderData.selectedPortfolio?.id ?? null);
   const { range } = Route.useSearch();
   const router = useRouter();
   const navigate = useNavigate();
@@ -77,8 +79,24 @@ function TerminalPortfolioDetailPage() {
     loaderData.mode === "live" && !loaderData.onboarding && !loaderData.portfolioUnavailable && Boolean(refreshPortfolioId);
 
   useEffect(() => {
+    const nextPortfolioId = loaderData.selectedPortfolio?.id ?? null;
+    if (
+      nextPortfolioId &&
+      nextPortfolioId === previousLoaderPortfolioIdRef.current &&
+      loaderData.portfolio
+    ) {
+      pendingScrollRestoreRef.current = window.scrollY;
+    }
+    previousLoaderPortfolioIdRef.current = nextPortfolioId;
     setData(loaderData);
   }, [loaderData]);
+
+  useLayoutEffect(() => {
+    const scrollY = pendingScrollRestoreRef.current;
+    if (scrollY === null) return;
+    pendingScrollRestoreRef.current = null;
+    window.scrollTo({ top: scrollY, behavior: "instant" });
+  }, [data]);
 
   useEffect(() => {
     if (!livePortfolioRefreshEnabled || !refreshPortfolioId) return;
@@ -103,7 +121,15 @@ function TerminalPortfolioDetailPage() {
         const refreshed = await refreshPortfolioFn({
           data: { portfolioId: refreshPortfolioId },
         });
-        if (!stopped) setData({ ...refreshed, onboarding: false });
+        if (
+          !stopped &&
+          !refreshed.portfolioUnavailable &&
+          refreshed.selectedPortfolio?.id === refreshPortfolioId &&
+          refreshed.portfolio
+        ) {
+          pendingScrollRestoreRef.current = window.scrollY;
+          setData({ ...refreshed, onboarding: false });
+        }
       } catch {
         // Keep the latest visible portfolio while a refresh is unavailable.
       } finally {

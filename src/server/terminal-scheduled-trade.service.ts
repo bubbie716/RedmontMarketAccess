@@ -413,11 +413,30 @@ export async function previewCreateScheduledTrade(
       buyingPower: snapshot.buyingPower,
       holding,
     });
+    const orderQuotePreview = await client.previewOrder({
+      portfolioId: input.portfolioId,
+      symbol,
+      instrumentKind: "STOCK",
+      side: "buy",
+      type: "market",
+      quantity: input.quantity,
+      limitPrice: null,
+    }).catch(() => null);
+    const quoteUnavailable = orderQuotePreview?.errors.some((message) =>
+      /current TSE order quote is unavailable|no available market liquidity|market is closed|halted|market data is unavailable|TSE trading is not configured|maintenance/i.test(message),
+    ) ?? false;
+    const hasCurrentOrderQuote = Boolean(orderQuotePreview && !quoteUnavailable);
+    const estimate = hasCurrentOrderQuote ? orderQuotePreview! : preview;
 
     const hardError = (msg: string) =>
       /halted|valid share quantity|whole number|portfolio is required|unknown symbol/i.test(msg);
 
-    for (const err of preview.errors) {
+    const previewErrors = preview.errors.filter((message) =>
+      message !== "Insufficient buying power for this order"
+      || !hasCurrentOrderQuote
+      || orderQuotePreview?.errors.includes(message),
+    );
+    for (const err of previewErrors) {
       if (hardError(err)) errors.push(err);
       else
         warnings.push(
@@ -425,11 +444,11 @@ export async function previewCreateScheduledTrade(
         );
     }
     warnings.push(...preview.warnings);
-    estimatedValue = preview.estimatedValue > 0 ? preview.estimatedValue : null;
+    estimatedValue = estimate.estimatedValue > 0 ? estimate.estimatedValue : null;
     estimatedPlatformFee =
-      preview.estimatedPlatformFee > 0 ? preview.estimatedPlatformFee : null;
-    estimatedMarketFee = preview.estimatedMarketFee > 0 ? preview.estimatedMarketFee : null;
-    estimatedFees = preview.estimatedFees > 0 ? preview.estimatedFees : null;
+      estimate.estimatedPlatformFee > 0 ? estimate.estimatedPlatformFee : null;
+    estimatedMarketFee = estimate.estimatedMarketFee > 0 ? estimate.estimatedMarketFee : null;
+    estimatedFees = estimate.estimatedFees > 0 ? estimate.estimatedFees : null;
   }
 
   return {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Dialog,
@@ -22,7 +22,11 @@ import {
 } from "@/components/terminal/terminal-process-ui";
 import type { OrderTicketDraft } from "@/hooks/use-order-ticket-draft";
 import { validateOrderPreview } from "@/lib/terminal/order-validation";
-import { TERMINAL_TRADING_FEE_LABEL } from "@/lib/terminal/trading-fees";
+import {
+  estimateTerminalTradingFee,
+  TERMINAL_TRADING_FEE_LABEL,
+  TERMINAL_TRADING_FEE_RATE,
+} from "@/lib/terminal/trading-fees";
 import { requireExplicitPortfolioId } from "@/lib/terminal/quick-trade";
 import { previewTerminalOrder, submitTerminalOrder } from "@/lib/terminal/terminal.functions";
 import type {
@@ -42,6 +46,22 @@ type ProcessPhase = "idle" | "processing" | "success" | "error";
 function createOrderClientKey(): string {
   return globalThis.crypto?.randomUUID?.()
     ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function maxAffordableShareQuantity(buyingPower: number, price: number): number {
+  if (!Number.isFinite(buyingPower) || buyingPower <= 0 || !Number.isFinite(price) || price <= 0) {
+    return 0;
+  }
+
+  const totalCost = (quantity: number) => {
+    const value = Number((quantity * price).toFixed(2));
+    return value + estimateTerminalTradingFee(value);
+  };
+
+  let quantity = Math.floor(buyingPower / (price * (1 + TERMINAL_TRADING_FEE_RATE)));
+  while (quantity > 0 && totalCost(quantity) > buyingPower) quantity -= 1;
+  while (totalCost(quantity + 1) <= buyingPower) quantity += 1;
+  return quantity;
 }
 
 export function OrderTicket({
@@ -120,6 +140,19 @@ export function OrderTicket({
   const [processPhase, setProcessPhase] = useState<ProcessPhase>("idle");
   const [submittedOrder, setSubmittedOrder] = useState<OrderRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [marketEstimate, setMarketEstimate] = useState<{
+    key: string;
+    status: "loading" | "ready" | "unavailable";
+    value: number | null;
+    reserveAmount: number | null;
+  } | null>(null);
+  const [checkingMaxQuantity, setCheckingMaxQuantity] = useState(false);
+  const maxRequestContextRef = useRef<{
+    portfolioId: string | null;
+    symbol: string | null;
+    instrumentKind: "STOCK" | "BOND" | null;
+    side: OrderSide;
+  }>({ portfolioId: null, symbol: null, instrumentKind: null, side: "buy" });
 
   const side = draft?.side ?? localSide;
   const type = draft?.type ?? localType;
@@ -129,6 +162,12 @@ export function OrderTicket({
   const setType = draft?.setType ?? setLocalType;
   const setQuantity = draft?.setQuantity ?? setLocalQuantity;
   const setLimitPrice = draft?.setLimitPrice ?? setLocalLimitPrice;
+  maxRequestContextRef.current = {
+    portfolioId,
+    symbol: security?.symbol ?? null,
+    instrumentKind: security?.instrumentKind === "BOND" ? "BOND" : security ? "STOCK" : null,
+    side,
+  };
 
   // Recalculate against the newly selected portfolio; drop stale preview/confirm.
   // Keep side/type/qty/limit intact.
@@ -161,11 +200,118 @@ export function OrderTicket({
     !canTradeSelected;
 
   const qty = Number(quantity);
-  const est = useMemo(() => {
-    const lastPrice = security?.lastPrice ?? 0;
-    const price = type === "limit" ? Number(limitPrice) || 0 : lastPrice;
-    return Number(((Number.isFinite(qty) ? qty : 0) * price).toFixed(2));
-  }, [qty, type, limitPrice, security?.lastPrice]);
+  const marketEstimateInput = useMemo(() => {
+    if (
+      type !== "market" ||
+      !portfolioId ||
+      !security?.symbol ||
+      mode === "unavailable" ||
+      !canTradeSelected ||
+      !Number.isInteger(qty) ||
+      qty <= 0
+    ) {
+      return null;
+    }
+    return {
+      portfolioId,
+      symbol: security.symbol,
+      instrumentKind: security.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+      side,
+      type: "market" as const,
+      quantity: qty,
+      limitPrice: null,
+    };
+  }, [
+    type,
+    portfolioId,
+    security?.symbol,
+    security?.instrumentKind,
+    mode,
+    canTradeSelected,
+    qty,
+    side,
+  ]);
+  const marketEstimateKey = marketEstimateInput
+    ? JSON.stringify({
+        ...marketEstimateInput,
+        securityStatus: security?.tradingStatus,
+        sessionStatus,
+      })
+    : null;
+
+  // Market-order estimates must use the same current TSE quote as order review.
+  // Debounce quantity edits so typing does not send one request per keystroke.
+  useEffect(() => {
+    if (!marketEstimateInput || !marketEstimateKey) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setMarketEstimate({ key: marketEstimateKey, status: "loading", value: null, reserveAmount: null });
+      void previewFn({
+        data: {
+          ...marketEstimateInput,
+          portfolioId: requireExplicitPortfolioId(marketEstimateInput.portfolioId),
+        },
+      })
+        .then((next) => {
+          if (cancelled) return;
+          const quoteUnavailable = next.errors.some((message) =>
+            /current TSE order quote is unavailable|no available market liquidity/i.test(message),
+          );
+          setMarketEstimate({
+            key: marketEstimateKey,
+            status: quoteUnavailable ? "unavailable" : "ready",
+            value: quoteUnavailable ? null : next.estimatedValue,
+            reserveAmount: quoteUnavailable
+              ? null
+              : next.reserveAmount ?? next.estimatedValue + next.estimatedFees,
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setMarketEstimate({ key: marketEstimateKey, status: "unavailable", value: null, reserveAmount: null });
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [marketEstimateInput, marketEstimateKey, previewFn]);
+
+  const estimateValue = useMemo(() => {
+    if (!Number.isInteger(qty) || qty <= 0 || !security) return null;
+    if (type === "limit") {
+      const price = Number(limitPrice) || 0;
+      return Number((qty * price).toFixed(2));
+    }
+    return marketEstimateKey && marketEstimate?.key === marketEstimateKey
+      && marketEstimate.status === "ready"
+      ? marketEstimate.value
+      : null;
+  }, [qty, security, type, limitPrice, marketEstimateKey, marketEstimate]);
+  const estimatePrice = estimateValue == null || !Number.isInteger(qty) || qty <= 0
+    ? null
+    : type === "limit"
+      ? Number(limitPrice) || null
+      : estimateValue / qty;
+  const priceForMaxBuy = type === "limit"
+    ? Number(limitPrice) || 0
+    : estimatePrice ?? security?.lastPrice ?? 0;
+  const quotedReservationPerUnit = type === "market"
+    && qty > 0
+    && marketEstimateKey
+    && marketEstimate?.key === marketEstimateKey
+    && marketEstimate.status === "ready"
+    && marketEstimate.reserveAmount != null
+    ? marketEstimate.reserveAmount / qty
+    : null;
+  const maxBuyQuantity = quotedReservationPerUnit != null && quotedReservationPerUnit > 0
+    ? Math.floor(buyingPower / quotedReservationPerUnit)
+    : maxAffordableShareQuantity(buyingPower, priceForMaxBuy);
+  const maxDisabled = disabled || checkingMaxQuantity || (
+    side === "buy" ? maxBuyQuantity < 1 : !position || position.quantity < 1
+  );
 
   const clientValidation = useMemo(() => {
     if (mode === "unavailable") {
@@ -183,7 +329,7 @@ export function OrderTicket({
     if (!security) {
       return { ok: false as const, errors: ["Select a security"] };
     }
-    return validateOrderPreview({
+    const validation = validateOrderPreview({
       order: {
         portfolioId,
         symbol: security.symbol,
@@ -198,6 +344,17 @@ export function OrderTicket({
       buyingPower,
       holding: position,
     });
+    // The server checks market-order buying power against the live, depth-aware
+    // quote. The client only has the security's last price, which can be stale.
+    if (type === "market" && side === "buy" && !validation.ok) {
+      const errors = validation.errors.filter(
+        (message) => message !== "Insufficient buying power for this order",
+      );
+      if (errors.length !== validation.errors.length) {
+        return { ...validation, ok: errors.length === 0, errors };
+      }
+    }
+    return validation;
   }, [
     mode,
     portfolioId,
@@ -227,6 +384,54 @@ export function OrderTicket({
     setSubmittedOrder(null);
     setError(null);
     setSubmitting(false);
+  }
+
+  async function handleMaxQuantity() {
+    setError(null);
+    if (side === "buy") {
+      setQuantity(String(maxBuyQuantity));
+      return;
+    }
+
+    const heldQuantity = Math.floor(position?.quantity ?? 0);
+    if (!heldQuantity || !portfolioId || !security) return;
+
+    const requestContext = {
+      portfolioId,
+      symbol: security.symbol,
+      instrumentKind: security.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+    };
+    setCheckingMaxQuantity(true);
+    try {
+      const available = await previewFn({
+        data: {
+          portfolioId: requireExplicitPortfolioId(portfolioId),
+          symbol: security.symbol,
+          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          side: "sell",
+          type,
+          quantity: heldQuantity,
+          limitPrice: type === "limit" ? Number(limitPrice) : null,
+        },
+      });
+      const currentContext = maxRequestContextRef.current;
+      if (
+        currentContext.portfolioId !== requestContext.portfolioId ||
+        currentContext.symbol !== requestContext.symbol ||
+        currentContext.instrumentKind !== requestContext.instrumentKind ||
+        currentContext.side !== "sell"
+      ) {
+        return;
+      }
+      const availableQuantity = available.holdingsAfter == null
+        ? heldQuantity
+        : Math.max(0, Math.min(heldQuantity, Math.floor(heldQuantity + available.holdingsAfter)));
+      setQuantity(String(availableQuantity));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to check available shares");
+    } finally {
+      setCheckingMaxQuantity(false);
+    }
   }
 
   async function handlePreview() {
@@ -344,6 +549,7 @@ export function OrderTicket({
       preview={preview}
       portfolioLabel={portfolioLabel}
       side={side}
+      priceLabel={isBond ? "Est. price/unit" : "Est. price/share"}
       submitting={submitting}
       canConfirm={Boolean(preview.ok && portfolioId && security && canTradeSelected)}
       onBack={() => setConfirmOpen(false)}
@@ -464,11 +670,12 @@ export function OrderTicket({
           side === "buy" ? "bg-[var(--terminal-green-fill)]" : "bg-[var(--terminal-red-fill)]"
         }
         options={[
-          { value: "buy", label: "Buy", activeTextClassName: "text-black" },
+          { value: "buy", label: "Buy", activeTextClassName: "text-black", disabled: checkingMaxQuantity },
           {
             value: "sell",
             label: "Sell",
             activeTextClassName: "text-[var(--terminal-red-foreground)]",
+            disabled: checkingMaxQuantity,
           },
         ]}
         value={side}
@@ -487,18 +694,32 @@ export function OrderTicket({
         onValueChange={setType}
       />
 
-      <label className="mt-4 block text-[12px] text-[var(--terminal-muted)]">
-        {isBond ? "Units" : "Shares"}
+      <div className="mt-4">
+        <div className="flex items-center justify-between text-[12px] text-[var(--terminal-muted)]">
+          <span>{isBond ? "Units" : "Shares"}</span>
+          <button
+            type="button"
+            disabled={maxDisabled}
+            onClick={() => void handleMaxQuantity()}
+            aria-label={side === "buy"
+              ? `Set maximum affordable ${isBond ? "bond units" : "shares"}`
+              : `Set maximum available ${isBond ? "bond units" : "shares"} to sell`}
+            className="rounded-full px-2 py-1 text-[11px] font-medium text-[var(--terminal-green)] transition-colors hover:bg-[var(--terminal-green)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {checkingMaxQuantity ? "Checking…" : "Max"}
+          </button>
+        </div>
         <input
           type="number"
           min={1}
           step={1}
           inputMode="numeric"
           value={quantity}
+          aria-label={isBond ? "Units" : "Shares"}
           onChange={(e) => setQuantity(e.target.value)}
           className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[15px] tabular-nums text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
         />
-      </label>
+      </div>
 
       <div
         className="trade-mode-reveal"
@@ -525,8 +746,21 @@ export function OrderTicket({
 
       <div className="mt-4 space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
         <div className="flex justify-between">
+          <span>{isBond ? "Est. price/unit" : "Est. price/share"}</span>
+          <MoneyValue value={estimatePrice} asPrice size="sm" />
+        </div>
+        <div className="flex justify-between">
           <span>Est. value</span>
-          <MoneyValue value={est} size="sm" />
+          <div className="flex items-center gap-2">
+            {type === "market" && marketEstimateKey && marketEstimate?.key !== marketEstimateKey ? (
+              <span className="text-[11px]">Updating…</span>
+            ) : null}
+            {type === "market" && marketEstimate?.key === marketEstimateKey
+              && marketEstimate.status === "unavailable" ? (
+              <span className="text-[11px]">Quote unavailable</span>
+            ) : null}
+            <MoneyValue value={estimateValue} size="sm" />
+          </div>
         </div>
         <div className="flex justify-between">
           <span>Buying power</span>
@@ -601,6 +835,7 @@ function OrderConfirmSummary({
   preview,
   portfolioLabel,
   side,
+  priceLabel,
   submitting,
   canConfirm,
   onBack,
@@ -609,6 +844,7 @@ function OrderConfirmSummary({
   preview: OrderPreviewResult;
   portfolioLabel?: string | null;
   side: OrderSide;
+  priceLabel: string;
   submitting: boolean;
   canConfirm: boolean;
   onBack: () => void;
@@ -622,6 +858,9 @@ function OrderConfirmSummary({
   const showMarketReserveDetails = preview.side === "buy"
     && preview.type === "market"
     && reserveAmount > estimatedBuyTotal + 0.005;
+  const estimatedPrice = preview.quantity > 0
+    ? preview.estimatedValue / preview.quantity
+    : null;
 
   return (
     <div className="space-y-4">
@@ -633,6 +872,10 @@ function OrderConfirmSummary({
         {preview.limitPrice != null ? (
           <Row label="Limit" value={<MoneyValue value={preview.limitPrice} asPrice size="sm" />} />
         ) : null}
+        <Row
+          label={priceLabel}
+          value={<MoneyValue value={estimatedPrice} asPrice size="sm" />}
+        />
         <Row label="Est. value" value={<MoneyValue value={preview.estimatedValue} size="sm" />} />
         <Row
           label={`RMA fee (${TERMINAL_TRADING_FEE_LABEL})`}

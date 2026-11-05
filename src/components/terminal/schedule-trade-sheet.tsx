@@ -309,6 +309,20 @@ export function ScheduleTradeSheet({
             </div>
             <div>
               <dt className="text-[11px] text-[var(--terminal-muted)]">
+                Est. price/share
+              </dt>
+              <dd>
+                <MoneyValue
+                  value={preview.estimatedValue != null && preview.quantity > 0
+                    ? preview.estimatedValue / preview.quantity
+                    : null}
+                  asPrice
+                  size="sm"
+                />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-[var(--terminal-muted)]">
                 Est. value
               </dt>
               <dd>
