@@ -1,9 +1,8 @@
 "use client";
 
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { Holding } from "@/lib/terminal/types";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
-import { Sparkline } from "@/components/terminal/sparkline";
 import { cn } from "@/lib/utils";
 
 export function HoldingsTable({
@@ -15,6 +14,18 @@ export function HoldingsTable({
   portfolioId?: string | null;
   className?: string;
 }) {
+  const navigate = useNavigate();
+  const openSecurity = (holding: Holding) =>
+    void navigate({
+      to: "/terminal/security/$symbol",
+      params: { symbol: holding.symbol },
+      search: {
+        range: "1D",
+        portfolioId: portfolioId ?? undefined,
+        instrument: holding.instrumentKind === "BOND" ? "bonds" : undefined,
+      },
+    });
+
   if (!holdings.length) {
     return (
       <div className="rounded-lg border border-[var(--terminal-border)] px-4 py-10 text-center">
@@ -47,21 +58,24 @@ export function HoldingsTable({
               <th className="text-right">Total return</th>
               <th className="text-right">Day</th>
               <th className="text-right">Weight</th>
-              <th className="text-right">Trend</th>
             </tr>
           </thead>
           <tbody>
             {holdings.map((h) => (
-              <tr key={`${h.instrumentKind ?? "STOCK"}-${h.symbol}`}>
+              <tr
+                key={`${h.instrumentKind ?? "STOCK"}-${h.symbol}`}
+                tabIndex={0}
+                aria-label={`Open ${h.symbol} security page — ${h.name}`}
+                className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--terminal-green)] hover:bg-[var(--terminal-surface-2)]/40"
+                onClick={() => openSecurity(h)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  openSecurity(h);
+                }}
+              >
                 <td>
-                  <Link
-                    to="/terminal/security/$symbol"
-                    params={{ symbol: h.symbol }}
-                    search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: h.instrumentKind === "BOND" ? "bonds" : undefined }}
-                    className="font-medium hover:text-[var(--terminal-green)]"
-                  >
-                    {h.symbol}
-                  </Link>
+                  <span className="font-medium hover:text-[var(--terminal-green)]">{h.symbol}</span>
                   <div className="mt-0.5 max-w-[160px] truncate text-[11px] text-[var(--terminal-muted)]">
                     {h.name}
                   </div>
@@ -84,13 +98,6 @@ export function HoldingsTable({
                 </td>
                 <td className="text-right text-[var(--terminal-muted)]">
                   {h.weightPercent == null ? "—" : `${h.weightPercent.toFixed(1)}%`}
-                </td>
-                <td className="text-right">
-                  {h.sparkline.length > 0 ? (
-                    <Sparkline data={h.sparkline} positive={(h.dayReturn ?? 0) >= 0} />
-                  ) : (
-                    <span className="text-[var(--terminal-muted)]">—</span>
-                  )}
                 </td>
               </tr>
             ))}
