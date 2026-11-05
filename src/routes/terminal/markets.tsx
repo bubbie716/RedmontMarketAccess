@@ -18,6 +18,10 @@ type MarketsSearch = {
   filter: MarketFilter;
 };
 
+function marketButtonLabel(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function validateMarketsSearch(search: Record<string, unknown>): MarketsSearch {
   return {
     q: typeof search.q === "string" ? search.q : "",
@@ -83,7 +87,7 @@ function TerminalMarketsPage() {
         indicatorClassName="bg-[var(--terminal-green)]/15"
         options={(["stocks", "bonds"] as const).map((value) => ({
           value,
-          label: value,
+          label: marketButtonLabel(value),
           activeTextClassName: "text-[var(--terminal-green)]",
         }))}
         value={asset}
@@ -111,7 +115,7 @@ function TerminalMarketsPage() {
           indicatorClassName="bg-[var(--terminal-green)]/15"
           options={filterOptions.map((value) => ({
             value,
-            label: value,
+            label: marketButtonLabel(value),
             activeTextClassName: "text-[var(--terminal-green)]",
           }))}
           value={filter}
