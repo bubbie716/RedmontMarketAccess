@@ -13,6 +13,7 @@ import { upsertRobinhoodUserFromDiscord } from "@/server/robinhood-user.service"
 import type { DiscordProfile } from "@/lib/auth/types";
 import { isDatabaseConfigured } from "@/server/db";
 import { getUiLabUserIfEnabled } from "@/lib/auth/ui-lab";
+import { getTermsAcceptanceStatus } from "@/server/terms-acceptance.service";
 
 const SESSION_USER_CACHE_TTL_MS = 30_000;
 const sessionUserCache = new Map<string, { user: RobinhoodUser; expiresAt: number }>();
@@ -149,6 +150,8 @@ export async function requireAuth(): Promise<RobinhoodUser> {
   if (user.accountStatus === "frozen" || user.accountStatus === "restricted") {
     throw new Error("ACCOUNT_RESTRICTED");
   }
+  const termsAcceptance = await getTermsAcceptanceStatus(user.id);
+  if (termsAcceptance.required) throw new Error("TERMS_ACCEPTANCE_REQUIRED");
   return user;
 }
 

@@ -19,7 +19,7 @@ Never reuse OAuth credentials from another product or Discord application. Secre
 1. Copy `.env.example` to `.env` and configure a new, dedicated PostgreSQL database plus unique session and OAuth secrets.
 2. Generate the Prisma client with `npm run db:generate`.
 3. Start the development server with `npm run dev` and open `http://localhost:3000`.
-4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie.
+4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie. New accounts are sent to the Terms of Service and Privacy Notice acceptance modal before they can use the customer workspace. The modal records the accepted document version, exact content hash, acceptance time, Discord ID, and Minecraft account identifiers available at that time.
 
 The application uses a dedicated Redmont Market Access-only Prisma schema and a consolidated baseline migration. Apply it only to a new, empty Redmont Market Access database; never point this app at another product's database.
 
@@ -29,4 +29,4 @@ The web operator console has been removed, and website sessions do not receive a
 
 ## Route boundary
 
-The `/terms` and `/support` placeholder pages are public and available without signing in. The customer workspace under `/terminal` requires sign-in. Discord OAuth endpoints and Redmont Market Access scheduled-job endpoints remain available. The operator workspace has been removed; other paths redirect to Redmont Market Access sign-in or the customer workspace.
+The `/terms` page and `/support` information page are public and available without signing in. Signed-in users must accept the current Terms and Privacy Notice version before continuing; the owner-only Discord `/send-terms` command advances the required version for all accounts. The customer workspace under `/terminal` requires sign-in. Discord OAuth endpoints and Redmont Market Access scheduled-job endpoints remain available. The operator workspace has been removed; other paths redirect to Redmont Market Access sign-in or the customer workspace.

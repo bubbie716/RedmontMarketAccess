@@ -5,6 +5,7 @@ import {
   HeadContent,
   Scripts,
   redirect,
+  useRouteContext,
   useRouterState,
 } from "@tanstack/react-router";
 
@@ -18,6 +19,9 @@ import type { RobinhoodUser } from "@/lib/auth/types";
 import { getSiteConfig, type SiteConfig } from "@/config/sites";
 import { canBypassMaintenanceMode } from "@/lib/auth/permissions";
 import { TerminalErrorPage, TerminalNotFoundPage } from "@/components/terminal/terminal-status-pages";
+import { TermsAcceptanceDialog } from "@/components/site/terms-acceptance-dialog";
+import type { TermsAcceptanceStatus } from "@/lib/legal/terms-acceptance.types";
+import { TERMS_DOCUMENT_VERSION } from "@/lib/legal/terms-document";
 import {
   emptyMaintenanceScopeFlags,
   isAnyMaintenanceScopeActive,
@@ -43,15 +47,22 @@ export const Route = createRootRouteWithContext<{
   user: RobinhoodUser | null;
   site: SiteConfig;
   maintenanceScopes: MaintenanceScopeFlags;
+  termsAcceptance: TermsAcceptanceStatus;
 }>()({
   beforeLoad: async ({ location }) => {
     const pathname = location.pathname;
     let user: RobinhoodUser | null = null;
     let maintenanceScopes = emptyMaintenanceScopeFlags();
+    let termsAcceptance: TermsAcceptanceStatus = {
+      required: false,
+      version: TERMS_DOCUMENT_VERSION,
+      updatedTerms: false,
+    };
     try {
       const session = await loadRootSession();
       user = session.user;
       maintenanceScopes = session.maintenanceScopes;
+      termsAcceptance = session.termsAcceptance;
     } catch (error) {
       console.error("[auth] Failed to load Redmont Market Access session", error);
     }
@@ -64,13 +75,17 @@ export const Route = createRootRouteWithContext<{
     const maintenanceActive = isAnyMaintenanceScopeActive(maintenanceScopes);
 
     // Keep sign-in and scheduled deposit processing online while the customer pages are offline.
-    if (isRobinhoodApi) return { user, site: robinhoodSite, maintenanceScopes };
+    if (isRobinhoodApi) return { user, site: robinhoodSite, maintenanceScopes, termsAcceptance };
+
+    if (termsAcceptance.required && pathname !== "/terms") {
+      throw redirect({ to: "/terms", replace: true });
+    }
 
     if (isMaintenancePage) {
       if (!maintenanceActive) {
         throw redirect({ to: user ? "/terminal" : "/", replace: true });
       }
-      return { user, site: robinhoodSite, maintenanceScopes };
+      return { user, site: robinhoodSite, maintenanceScopes, termsAcceptance };
     }
 
     if (maintenanceActive && !canBypassMaintenanceMode(user)) {
@@ -92,6 +107,7 @@ export const Route = createRootRouteWithContext<{
       user,
       site: robinhoodSite,
       maintenanceScopes,
+      termsAcceptance,
     };
   },
   head: () => ({
@@ -135,6 +151,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { termsAcceptance } = useRouteContext({ from: "__root__" });
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
   const isFooterExcludedPage = normalizedPathname === "/terms" || normalizedPathname === "/support";
   const isTerminalPage = normalizedPathname === "/terminal" || normalizedPathname.startsWith("/terminal/");
@@ -146,6 +163,9 @@ function RootComponent() {
         <TransientOverlayRouteGuard />
         <div className="flex min-h-screen flex-col bg-background">
           <div className="flex min-h-0 flex-1 flex-col"><Outlet /></div>
+          {termsAcceptance.required ? (
+            <TermsAcceptanceDialog updatedTerms={termsAcceptance.updatedTerms} />
+          ) : null}
           {!isFooterExcludedPage ? (
             <footer
               className={`mt-auto border-t border-border bg-background text-muted-foreground ${
@@ -157,7 +177,7 @@ function RootComponent() {
                 className="mx-auto flex max-w-[1400px] items-center justify-end gap-6 px-4 py-5 text-xs sm:px-6"
               >
                 <Link to="/terms" className="transition-colors hover:text-foreground">
-                  Terms
+                  Terms &amp; Privacy Notice
                 </Link>
                 <Link to="/support" className="transition-colors hover:text-foreground">
                   Support
