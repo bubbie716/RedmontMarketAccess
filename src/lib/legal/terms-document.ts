@@ -1,5 +1,7 @@
 export const TERMS_DOCUMENT_ID = "rma-terms-and-privacy";
 export const TERMS_DOCUMENT_VERSION = "2026-11-07";
+/** Human-readable label; the acceptance revision key remains separate from display metadata. */
+export const TERMS_DOCUMENT_VERSION_LABEL = "v1.0.0";
 export const TERMS_DOCUMENT_TITLE = "Redmont Market Access LLC Terms of Service and Privacy Notice";
 export const TERMS_DOCUMENT_EFFECTIVE_DATE = "Effective Date: November 7th, 2026";
 export const TERMS_DOCUMENT_LAW_NOTICE = "If this agreement conflicts with mandatory Redmont law, the law controls.";

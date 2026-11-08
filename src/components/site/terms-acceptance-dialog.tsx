@@ -11,6 +11,7 @@ import { TermsDocumentContent } from "@/components/site/terms-document-content";
 import { logoutUser } from "@/lib/auth/auth.functions";
 import { invalidateRootSessionCache } from "@/lib/auth/root-session-cache";
 import { acceptTermsAndPrivacyNoticeFn } from "@/lib/legal/terms-acceptance.functions";
+import { TERMS_DOCUMENT_VERSION_LABEL } from "@/lib/legal/terms-document";
 
 const RMA_DISCORD_INVITE = "https://discord.gg/8pbcwDqbt4";
 
@@ -63,11 +64,16 @@ export function TermsAcceptanceDialog({ updatedTerms }: { updatedTerms: boolean 
           <DialogTitle className="text-xl font-medium tracking-tight sm:text-2xl">
             Review and accept the Terms of Service and Privacy Notice
           </DialogTitle>
-          <DialogDescription id="terms-acceptance-description" className="text-[var(--terminal-muted)]">
-            {updatedTerms
-              ? "Please review the updated terms before continuing to Redmont Market Access."
-              : "Please review this agreement before continuing to Redmont Market Access."}
-          </DialogDescription>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <DialogDescription id="terms-acceptance-description" className="text-[var(--terminal-muted)]">
+              {updatedTerms
+                ? "Please review the updated terms before continuing to Redmont Market Access."
+                : "Please review this agreement before continuing to Redmont Market Access."}
+            </DialogDescription>
+            <span className="shrink-0 rounded-full border border-[var(--terminal-border)] px-2.5 py-1 font-mono text-[11px] text-[var(--terminal-muted)]">
+              Document version {TERMS_DOCUMENT_VERSION_LABEL}
+            </span>
+          </div>
         </DialogHeader>
 
         <div className="min-h-0 overflow-y-auto px-5 py-6 sm:px-8">

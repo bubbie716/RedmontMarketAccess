@@ -4,6 +4,7 @@ import {
   TERMS_DOCUMENT_EFFECTIVE_DATE,
   TERMS_DOCUMENT_LAW_NOTICE,
   TERMS_DOCUMENT_TITLE,
+  TERMS_DOCUMENT_VERSION_LABEL,
 } from "@/lib/legal/terms-document";
 
 const agreementBlocks = TERMS_DOCUMENT_CONTENT.trim().split(/\n(?=\d{1,2}\. [^\n]+\n)/);
@@ -67,8 +68,13 @@ export function TermsDocumentContent() {
         <h1 className="mt-3 text-[30px] font-medium leading-tight tracking-tight text-[var(--terminal-text)] sm:text-[42px]">
           {TERMS_DOCUMENT_TITLE}
         </h1>
-        <div className="mt-5 space-y-1 text-[13px] leading-6 text-[var(--terminal-muted)]">
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-6 text-[var(--terminal-muted)]">
           <p>{TERMS_DOCUMENT_EFFECTIVE_DATE}</p>
+          <span>
+            Document version {TERMS_DOCUMENT_VERSION_LABEL}
+          </span>
+        </div>
+        <div className="mt-1 text-[13px] leading-6 text-[var(--terminal-muted)]">
           <p>{TERMS_DOCUMENT_LAW_NOTICE}</p>
         </div>
       </header>
