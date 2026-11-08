@@ -258,7 +258,7 @@ export async function runAdminCopilotCommand(
   const started = Date.now();
   const siteKey: SiteKey = "terminal";
   const user = await requireCopilotAccess(siteKey);
-  assertUserRateLimit(user.id, "admin-copilot", 30, 60_000);
+  await assertUserRateLimit(user.id, "admin-copilot", 30, 60_000);
 
   const corr = correlationId();
 

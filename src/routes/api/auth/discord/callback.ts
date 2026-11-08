@@ -13,6 +13,7 @@ import {
   getDiscordConfig,
   oauthCallbackMatchesReturnOrigin,
   resolveDiscordRedirectUri,
+  safeOAuthReturnPath,
 } from "@/server/discord";
 import { loginWithDiscordProfile } from "@/server/auth.service";
 import { isDatabaseConfigured } from "@/server/db";
@@ -77,10 +78,7 @@ export const Route = createFileRoute("/api/auth/discord/callback")({
           return loginErrorRedirect(request, "session_failed");
         }
 
-        const safePath =
-          parsed.returnTo.startsWith("/") && !parsed.returnTo.startsWith("//")
-            ? parsed.returnTo
-            : "/terminal";
+        const safePath = safeOAuthReturnPath(parsed.returnTo);
 
         if (!oauthCallbackMatchesReturnOrigin(request, parsed.returnOrigin)) {
           return loginErrorRedirect(request, "oauth_callback_mismatch");

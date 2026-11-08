@@ -446,6 +446,14 @@ model Session {
   @@index([expiresAt])
 }
 
+model RateLimitBucket {
+  bucketKey String   @id @db.VarChar(64)
+  hitCount  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
 model FinancialIdempotencyRecord {
   id             String   @id @default(cuid())
   userId         String

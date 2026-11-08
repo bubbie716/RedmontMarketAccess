@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { sealJson } from "@/server/crypto";
-import { buildDiscordAuthorizeUrl, getDiscordConfig, resolveDiscordRedirectUri } from "@/server/discord";
+import {
+  buildDiscordAuthorizeUrl,
+  getDiscordConfig,
+  resolveDiscordRedirectUri,
+  safeOAuthReturnPath,
+} from "@/server/discord";
 import {
   buildOAuthStateCookie,
   generateOAuthStateNonce,
@@ -22,10 +27,7 @@ export const Route = createFileRoute("/api/auth/discord")({
 
         const url = new URL(request.url);
         const requestedReturnTo = url.searchParams.get("redirect") ?? "/terminal";
-        const returnTo =
-          requestedReturnTo.startsWith("/") && !requestedReturnTo.startsWith("//")
-            ? requestedReturnTo
-            : "/terminal";
+        const returnTo = safeOAuthReturnPath(requestedReturnTo);
         const returnOrigin = url.origin;
         const redirectUri = resolveDiscordRedirectUri(request);
         if (!redirectUri) {

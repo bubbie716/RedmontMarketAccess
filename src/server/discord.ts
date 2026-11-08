@@ -93,16 +93,37 @@ export function isAllowedReturnOrigin(origin: string, allowedCallbacks: string[]
   }
 }
 
+export function safeOAuthReturnPath(value: unknown, fallbackRoute = "/terminal"): string {
+  const normalize = (candidate: unknown): string | null => {
+    if (
+      typeof candidate !== "string" ||
+      !candidate.startsWith("/") ||
+      candidate.startsWith("//") ||
+      candidate.includes("\\") ||
+      /[\u0000-\u001f\u007f]/.test(candidate)
+    ) {
+      return null;
+    }
+
+    try {
+      const url = new URL(candidate, "https://rma.invalid");
+      if (url.origin !== "https://rma.invalid") return null;
+      return `${url.pathname}${url.search}${url.hash}`;
+    } catch {
+      return null;
+    }
+  };
+
+  return normalize(value) ?? normalize(fallbackRoute) ?? "/terminal";
+}
+
 export function resolveOAuthReturnUrl(
   request: Request,
   parsed: { returnTo: string; returnOrigin?: string },
   fallbackRoute: string,
 ): string {
   const allowed = parseRedirectUriList(process.env.ROBINHOOD_DISCORD_REDIRECT_URI);
-  const safePath =
-    parsed.returnTo.startsWith("/") && !parsed.returnTo.startsWith("//")
-      ? parsed.returnTo
-      : fallbackRoute;
+  const safePath = safeOAuthReturnPath(parsed.returnTo, fallbackRoute);
 
   const requestOrigin = new URL(request.url).origin;
   const origin =

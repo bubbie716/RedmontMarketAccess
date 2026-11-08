@@ -12,6 +12,8 @@ The active Redmont Market Access-only Prisma schema is `prisma/robinhood/schema.
 
 The Redmont Market Access schema is the only application schema in this project. Its migration history is maintained under `prisma/robinhood/migrations/`.
 
+The November 8, 2026 security migration hashes existing `Session.sessionToken` values in place and creates the `RateLimitBucket` table used for production-wide request limits. It preserves current session cookies. Apply it only after confirming the target database and complete migration history; deploy the matching application code after the migration succeeds.
+
 This baseline is for a **new, empty Redmont Market Access database only**. Do not run it against an existing database or another product's database. Existing databases need deliberate history reconciliation; do not solve that by resetting or dropping data.
 
 ## Commands

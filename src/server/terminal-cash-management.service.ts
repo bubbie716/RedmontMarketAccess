@@ -513,16 +513,22 @@ export async function checkMinecraftVerificationNow(user: RobinhoodUser, challen
 
   await assertDepositRoutingReady();
   try {
-    assertUserRateLimit(
+    await assertUserRateLimit(
       user.id,
       `minecraft-verification-check:${challenge.id}`,
       1,
       VERIFICATION_LIFETIME_MS + 60_000,
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "RATE_LIMITED") {
+      throw new CashManagementError(
+        "Check now has already been used for this verification amount.",
+        "CHECK_ALREADY_USED",
+      );
+    }
     throw new CashManagementError(
-      "Check now has already been used for this verification amount.",
-      "CHECK_ALREADY_USED",
+      "Deposit checking is temporarily unavailable. Please try again later.",
+      "DEPOSIT_CHECK_UNAVAILABLE",
     );
   }
 
@@ -547,7 +553,7 @@ export async function startMinecraftVerification(
   const minecraftUsername = normalizeMinecraftUsername(input.minecraftUsername);
   const portfolioId = await resolveUserPortfolio(user, input.portfolioId);
   await assertDepositRoutingReady();
-  assertUserRateLimit(user.id, "minecraft-verification-start", 6, 60 * 60_000);
+  await assertUserRateLimit(user.id, "minecraft-verification-start", 6, 60 * 60_000);
 
   let player: Awaited<ReturnType<typeof lookupTreasuryPlayer>>;
   try {

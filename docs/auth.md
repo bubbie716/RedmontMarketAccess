@@ -1,6 +1,6 @@
 # Redmont Market Access Authentication
 
-Redmont Market Access uses a dedicated Discord OAuth application, PostgreSQL-backed sessions, and a separate `robinhood_session` cookie. It does not use another product's single sign-on, banking credentials, or company memberships.
+Redmont Market Access uses a dedicated Discord OAuth application, PostgreSQL-backed sessions, and a separate `robinhood_session` cookie. Session cookies contain random bearer tokens; the database stores only their SHA-256 hashes. It does not use another product's single sign-on, banking credentials, or company memberships.
 
 ## Discord OAuth setup
 
@@ -21,7 +21,7 @@ Never reuse OAuth credentials from another product or Discord application. Secre
 3. Start the development server with `npm run dev` and open `http://localhost:3000`.
 4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie. New accounts are taken to `/terminal` with the Terms of Service and Privacy Notice acceptance modal over the workspace before they can use it. The same `/terminal` modal is used when `/send-terms` requires prior users to accept an updated version. The modal records the accepted document version, exact content hash, acceptance time, Discord ID, and Minecraft account identifiers available at that time.
 
-The application uses a dedicated Redmont Market Access-only Prisma schema and a consolidated baseline migration. Apply it only to a new, empty Redmont Market Access database; never point this app at another product's database.
+The application uses a dedicated Redmont Market Access-only Prisma schema and a consolidated baseline migration. The security migration hashes existing session tokens in place, preserving existing browser sessions, and adds the shared rate-limit buckets used in production. Apply pending migrations only to the verified Redmont Market Access database; never point this app at another product's database. Apply the security migration before deploying the code that reads hashed sessions and writes shared rate limits.
 
 ## Staff access
 

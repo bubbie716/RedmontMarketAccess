@@ -65,7 +65,7 @@ export const createScheduledTradeFn = createServerFn({ method: "POST" })
 
     const user = await requireTerminalUser();
     const { assertUserRateLimit } = await import("@/server/rate-limit.service");
-    assertUserRateLimit(user.id, "terminal-scheduled-trade", 20, 60_000);
+    await assertUserRateLimit(user.id, "terminal-scheduled-trade", 20, 60_000);
 
     const { createScheduledTrade } = await import("@/server/terminal-scheduled-trade.service");
     const { uiLabScenario: _ignored, ...payload } = data;

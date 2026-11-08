@@ -117,7 +117,7 @@ export const submitTerminalCryptoOrderFn = createServerFn({ method: "POST" })
 
     try {
       const { assertUserRateLimit } = await import("@/server/rate-limit.service");
-      assertUserRateLimit(user.id, "terminal-crypto-order", CRYPTO_ORDER_RATE_LIMIT_PER_MIN, 60_000);
+      await assertUserRateLimit(user.id, "terminal-crypto-order", CRYPTO_ORDER_RATE_LIMIT_PER_MIN, 60_000);
 
       const { submitTerminalCryptoOrder } = await import(
         "@/lib/terminal/crypto/terminal-crypto-execution.service"

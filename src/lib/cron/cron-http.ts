@@ -11,9 +11,23 @@ function secretsMatch(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isStrongCronSecret(secret: string): boolean {
+  if (!/^[a-f\d]{64}$/i.test(secret)) return false;
+
+  const normalized = secret.toLowerCase();
+  // Reject obvious repeated placeholders as well as values with the wrong shape.
+  for (let period = 1; period <= 32; period += 1) {
+    if (64 % period === 0 && normalized === normalized.slice(0, period).repeat(64 / period)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function validateCronSecret(request: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim() || process.env.ROBINHOOD_CRON_SECRET?.trim();
-  if (!secret) return false;
+  if (!secret || !isStrongCronSecret(secret)) return false;
   const authHeader = request.headers.get("authorization")?.trim();
   const bearerMatch = authHeader?.match(/^Bearer\s+(.+)$/i);
   if (bearerMatch && secretsMatch(bearerMatch[1].trim(), secret)) return true;

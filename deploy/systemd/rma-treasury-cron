@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -29,8 +30,15 @@ try:
 except OSError:
     fail("Could not read the cron secret credential.")
 
-if len(secret) < 32 or any(character not in "0123456789abcdefABCDEF" for character in secret):
-    fail("The cron secret must be a 32-byte hexadecimal value.")
+normalized_secret = secret.lower()
+if re.fullmatch(r"[0-9a-f]{64}", normalized_secret) is None:
+    fail("The cron secret must be a 64-character hexadecimal value from openssl rand -hex 32.")
+if any(
+    normalized_secret == normalized_secret[:period] * (64 // period)
+    for period in range(1, 33)
+    if 64 % period == 0
+):
+    fail("The cron secret is a weak or repeated value; generate a new one with openssl rand -hex 32.")
 
 request = Request(
     f"{site_url}/api/cron/terminal-treasury-deposits",
