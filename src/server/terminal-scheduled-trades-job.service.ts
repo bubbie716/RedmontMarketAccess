@@ -5,11 +5,7 @@ export const TERMINAL_SCHEDULED_TRADES_JOB_KEY = "terminal_scheduled_trades";
 
 const JOB_LABEL = "Terminal scheduled trades";
 
-/**
- * Future mini-PC timer:
- *   POST /api/cron/terminal-scheduled-trades (scheduled by the deployment platform)
- * maps to GET /api/cron/terminal-scheduled-trades with CRON_SECRET.
- */
+/** The mini-PC timer calls POST /api/cron/terminal-scheduled-trades with CRON_SECRET. */
 export async function runTerminalScheduledTradesJob(): Promise<{
   ok: boolean;
   result: Awaited<ReturnType<typeof executeDueTerminalScheduledTrades>>;

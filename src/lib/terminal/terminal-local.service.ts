@@ -146,6 +146,12 @@ export async function getLocalPortfolioSnapshot(portfolioId: string): Promise<Po
     const available = serializeMoney(cashAccount.availableCash);
     const reserved = serializeMoney(cashAccount.reservedCash);
     const cashBalance = Number((available + reserved).toFixed(2));
+    const realizedReturn = Number(positions.reduce(
+      (sum, position) => position.instrumentKind === "CRYPTO"
+        ? sum
+        : sum + serializeMoney(position.realizedGainLoss),
+      0,
+    ).toFixed(2));
     const holdings: Holding[] = positions
       .filter((p) => serializeQuantity(p.quantity) !== 0)
       .map((p) => ({
@@ -154,6 +160,7 @@ export async function getLocalPortfolioSnapshot(portfolioId: string): Promise<Po
         instrumentKind: p.instrumentKind,
         quantity: serializeQuantity(p.quantity),
         averageCost: serializePrice(p.averageCost) ?? 0,
+        realizedReturn: p.instrumentKind === "CRYPTO" ? 0 : serializeMoney(p.realizedGainLoss),
         lastPrice: null,
         marketValue: null,
         totalReturn: null,
@@ -176,6 +183,7 @@ export async function getLocalPortfolioSnapshot(portfolioId: string): Promise<Po
       dayChangePercent: null,
       totalReturn: null,
       totalReturnPercent: null,
+      realizedReturn,
       unrealizedReturn: null,
       unrealizedReturnPercent: null,
       seriesByRange: emptySeries(),

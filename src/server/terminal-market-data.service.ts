@@ -5,17 +5,187 @@ import type {
   TseMarketClient,
   WatchlistItem,
 } from "@/lib/terminal/types";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/server/db";
+import { tseTradingDayStart } from "@/lib/terminal/trading-hours";
+
+type IntradayFillSummary = {
+  buyQuantity: number;
+  buyValue: number;
+  sellQuantity: number;
+  sellValue: number;
+  fees: number;
+};
+
+function instrumentKey(symbol: string, instrumentKind: string): string {
+  return `${instrumentKind}:${symbol.toUpperCase()}`;
+}
+
+function emptyIntradayFillSummary(): IntradayFillSummary {
+  return { buyQuantity: 0, buyValue: 0, sellQuantity: 0, sellValue: 0, fees: 0 };
+}
+
+function positionDayChange(
+  currentQuantity: number,
+  currentPrice: number,
+  previousClose: number,
+  fills: IntradayFillSummary,
+): number | null {
+  const openingQuantity = currentQuantity - fills.buyQuantity + fills.sellQuantity;
+  if (openingQuantity < -0.00000001) return null;
+
+  return Number((
+    currentQuantity * currentPrice -
+    openingQuantity * previousClose -
+    fills.buyValue +
+    fills.sellValue -
+    fills.fees
+  ).toFixed(2));
+}
 
 export async function valueLocalPortfolio(
   portfolio: PortfolioSnapshot,
   client: TseMarketClient,
 ): Promise<PortfolioSnapshot> {
-  const quotes = await Promise.all(portfolio.holdings.map((holding) => client.getQuote(
-    holding.symbol,
-    holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
-  )));
-  const allQuoted = quotes.every((quote) => quote != null);
-  if (!allQuoted) {
+  const now = new Date();
+  const sessionStart = tseTradingDayStart(now);
+  const [fills, bondCashflows, lifetimeCoupons, lifetimeInvestedRows] = await Promise.all([
+    prisma.terminalOrderFill.findMany({
+      where: {
+        executedAt: { gte: sessionStart, lte: now },
+        order: {
+          portfolioId: portfolio.portfolioId,
+          executionVenue: "TSE",
+          instrumentKind: { in: ["STOCK", "BOND"] },
+        },
+      },
+      select: {
+        quantity: true,
+        price: true,
+        fee: true,
+        order: { select: { symbol: true, instrumentKind: true, side: true } },
+      },
+    }),
+    prisma.terminalPortfolioActivity.findMany({
+      where: {
+        portfolioId: portfolio.portfolioId,
+        kind: "DIVIDEND",
+        occurredAt: { gte: sessionStart, lte: now },
+        OR: [
+          { description: { startsWith: "Bond coupon ·" } },
+          { description: { startsWith: "Bond redemption ·" } },
+        ],
+      },
+      select: { symbol: true, quantity: true, amount: true, description: true },
+    }),
+    prisma.terminalPortfolioActivity.groupBy({
+      by: ["symbol"],
+      where: {
+        portfolioId: portfolio.portfolioId,
+        kind: "DIVIDEND",
+        description: { startsWith: "Bond coupon ·" },
+        symbol: { not: null },
+      },
+      _sum: { amount: true },
+    }),
+    prisma.$queryRaw<Array<{
+      symbol: string;
+      instrumentKind: "STOCK" | "BOND";
+      totalInvested: Prisma.Decimal;
+    }>>`
+      SELECT o."symbol", o."instrumentKind",
+        SUM(f."quantity" * f."price" + f."fee") AS "totalInvested"
+      FROM "TerminalOrderFill" f
+      INNER JOIN "TerminalOrder" o ON o."id" = f."orderId"
+      WHERE o."portfolioId" = ${portfolio.portfolioId}
+        AND o."executionVenue" = 'TSE'
+        AND o."instrumentKind" IN ('STOCK', 'BOND')
+        AND o."side" = 'BUY'
+      GROUP BY o."symbol", o."instrumentKind"
+    `,
+  ]);
+
+  const lifetimeInvested = new Map(
+    lifetimeInvestedRows.map((row) => [
+      instrumentKey(row.symbol, row.instrumentKind),
+      Number(row.totalInvested),
+    ]),
+  );
+
+  const lifetimeCouponIncome = new Map(
+    lifetimeCoupons.flatMap((row) => row.symbol == null
+      ? []
+      : [[instrumentKey(row.symbol, "BOND"), Number(row._sum.amount ?? 0)] as const]),
+  );
+  const intradayCouponIncome = new Map<string, number>();
+  const intradayFills = new Map<string, IntradayFillSummary>();
+  for (const fill of fills) {
+    const key = instrumentKey(fill.order.symbol, fill.order.instrumentKind);
+    const summary = intradayFills.get(key) ?? emptyIntradayFillSummary();
+    const quantity = Number(fill.quantity);
+    const value = quantity * Number(fill.price);
+    if (fill.order.side === "BUY") {
+      summary.buyQuantity += quantity;
+      summary.buyValue += value;
+    } else {
+      summary.sellQuantity += quantity;
+      summary.sellValue += value;
+    }
+    summary.fees += Number(fill.fee);
+    intradayFills.set(key, summary);
+  }
+  for (const cashflow of bondCashflows) {
+    if (!cashflow.symbol) continue;
+    const key = instrumentKey(cashflow.symbol, "BOND");
+    if (cashflow.description.startsWith("Bond coupon ·")) {
+      intradayCouponIncome.set(
+        key,
+        (intradayCouponIncome.get(key) ?? 0) + Number(cashflow.amount),
+      );
+      continue;
+    }
+
+    if (cashflow.description.startsWith("Bond redemption ·") && cashflow.quantity) {
+      const summary = intradayFills.get(key) ?? emptyIntradayFillSummary();
+      summary.sellQuantity += Number(cashflow.quantity);
+      summary.sellValue += Number(cashflow.amount);
+      intradayFills.set(key, summary);
+    }
+  }
+
+  const instruments = new Map<string, { symbol: string; kind: "STOCK" | "BOND" }>();
+  for (const holding of portfolio.holdings) {
+    const kind = holding.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    instruments.set(instrumentKey(holding.symbol, kind), { symbol: holding.symbol, kind });
+  }
+  for (const fill of fills) {
+    const kind = fill.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    instruments.set(instrumentKey(fill.order.symbol, kind), { symbol: fill.order.symbol, kind });
+  }
+  for (const cashflow of bondCashflows) {
+    if (!cashflow.symbol || !cashflow.description.startsWith("Bond redemption ·")) continue;
+    instruments.set(instrumentKey(cashflow.symbol, "BOND"), {
+      symbol: cashflow.symbol,
+      kind: "BOND",
+    });
+  }
+
+  const quoteEntries = await Promise.all([...instruments].map(async ([key, instrument]) => [
+    key,
+    await client.getQuote(instrument.symbol, instrument.kind),
+  ] as const));
+  const quoteByInstrument = new Map(quoteEntries);
+  const allHoldingsQuoted = portfolio.holdings.every((holding) =>
+    quoteByInstrument.get(instrumentKey(
+      holding.symbol,
+      holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
+    )) != null,
+  );
+  const allIntradayInstrumentsQuoted = [...intradayFills.keys()].every((key) =>
+    quoteByInstrument.get(key) != null,
+  );
+
+  if (!allHoldingsQuoted) {
     return {
       ...portfolio,
       holdings: portfolio.holdings.map((holding) => ({
@@ -41,29 +211,96 @@ export async function valueLocalPortfolio(
     };
   }
 
-  const marketValues = portfolio.holdings.map((holding, index) => {
-    const quote = quotes[index] as SecuritySummary;
+  const marketValues = portfolio.holdings.map((holding) => {
+    const kind = holding.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const key = instrumentKey(holding.symbol, kind);
+    const quote = quoteByInstrument.get(key) as SecuritySummary;
     const marketValue = Number((holding.quantity * quote.lastPrice).toFixed(2));
     const costBasis = Number((holding.quantity * holding.averageCost).toFixed(2));
-    const totalReturn = Number((marketValue - costBasis).toFixed(2));
-    const dayReturn = Number((holding.quantity * quote.dayChange).toFixed(2));
+    const unrealizedReturn = Number((marketValue - costBasis).toFixed(2));
+    const couponKey = kind === "BOND" ? instrumentKey(holding.symbol, "BOND") : null;
+    const realizedReturn = Number((
+      (holding.realizedReturn ?? 0) + (couponKey ? lifetimeCouponIncome.get(couponKey) ?? 0 : 0)
+    ).toFixed(2));
+    const totalReturn = Number((unrealizedReturn + realizedReturn).toFixed(2));
+    const fillSummary = intradayFills.get(key) ?? emptyIntradayFillSummary();
+    const dayReturn = positionDayChange(
+      holding.quantity,
+      quote.lastPrice,
+      quote.previousClose,
+      fillSummary,
+    );
+    const dayReturnCapital =
+      (holding.quantity - fillSummary.buyQuantity + fillSummary.sellQuantity) * quote.previousClose +
+      fillSummary.buyValue;
     return {
       ...holding,
       name: quote.name,
       lastPrice: quote.lastPrice,
       marketValue,
       totalReturn,
-      totalReturnPercent: costBasis > 0 ? (totalReturn / costBasis) * 100 : 0,
-      dayReturn,
-      dayReturnPercent: quote.dayChangePercent,
+      totalReturnPercent: (lifetimeInvested.get(key) ?? costBasis) > 0
+        ? (totalReturn / (lifetimeInvested.get(key) ?? costBasis)) * 100
+        : 0,
+      realizedReturn,
+      unrealizedReturn,
+      dayReturn: dayReturn == null
+        ? null
+        : Number((dayReturn + (couponKey ? intradayCouponIncome.get(couponKey) ?? 0 : 0)).toFixed(2)),
+      dayReturnPercent: dayReturn != null && dayReturnCapital > 0
+        ? ((dayReturn + (couponKey ? intradayCouponIncome.get(couponKey) ?? 0 : 0)) / dayReturnCapital) * 100
+        : null,
       sparkline: quote.sparkline,
     };
   });
   const equityValue = Number(marketValues.reduce((sum, holding) => sum + (holding.marketValue ?? 0), 0).toFixed(2));
   const totalValue = Number((portfolio.cashBalance + equityValue).toFixed(2));
-  const dayChange = Number(marketValues.reduce((sum, holding) => sum + (holding.dayReturn ?? 0), 0).toFixed(2));
-  const totalReturn = Number(marketValues.reduce((sum, holding) => sum + (holding.totalReturn ?? 0), 0).toFixed(2));
-  const totalCostBasis = marketValues.reduce((sum, holding) => sum + holding.quantity * holding.averageCost, 0);
+  const positionDayChangeTotal = allIntradayInstrumentsQuoted
+    ? [...new Set([
+        ...marketValues.map((holding) => instrumentKey(
+          holding.symbol,
+          holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
+        )),
+        ...intradayFills.keys(),
+      ])].reduce((total, key) => {
+        const quote = quoteByInstrument.get(key);
+        if (!quote) return total;
+        const holding = marketValues.find((row) => instrumentKey(
+          row.symbol,
+          row.instrumentKind === "BOND" ? "BOND" : "STOCK",
+        ) === key);
+        const currentQuantity = holding?.quantity ?? 0;
+        return total + (positionDayChange(
+          currentQuantity,
+          quote.lastPrice,
+          quote.previousClose,
+          intradayFills.get(key) ?? emptyIntradayFillSummary(),
+        ) ?? 0);
+      }, 0)
+    : null;
+  const dayChange = positionDayChangeTotal == null
+    ? null
+    : Number((positionDayChangeTotal + [...intradayCouponIncome.values()].reduce(
+      (sum, value) => sum + value,
+      0,
+    )).toFixed(2));
+  const unrealizedReturn = Number(marketValues.reduce(
+    (sum, holding) => sum + (holding.unrealizedReturn ?? 0),
+    0,
+  ).toFixed(2));
+  const realizedReturn = Number((
+    (portfolio.realizedReturn ?? 0) + [...lifetimeCouponIncome.values()].reduce(
+      (sum, value) => sum + value,
+      0,
+    )
+  ).toFixed(2));
+  const totalReturn = Number((unrealizedReturn + realizedReturn).toFixed(2));
+  const currentCostBasis = marketValues.reduce(
+    (sum, holding) => sum + holding.quantity * holding.averageCost,
+    0,
+  );
+  const lifetimeCostBasis = [...lifetimeInvested.values()].reduce((sum, value) => sum + value, 0);
+  const totalCostBasis = lifetimeCostBasis > 0 ? lifetimeCostBasis : currentCostBasis;
 
   return {
     ...portfolio,
@@ -75,11 +312,14 @@ export async function valueLocalPortfolio(
     equityValue,
     totalValue,
     dayChange,
-    dayChangePercent: totalValue - dayChange > 0 ? (dayChange / (totalValue - dayChange)) * 100 : 0,
+    dayChangePercent: dayChange != null && totalValue - dayChange > 0
+      ? (dayChange / (totalValue - dayChange)) * 100
+      : null,
     totalReturn,
     totalReturnPercent: totalCostBasis > 0 ? (totalReturn / totalCostBasis) * 100 : 0,
-    unrealizedReturn: totalReturn,
-    unrealizedReturnPercent: totalCostBasis > 0 ? (totalReturn / totalCostBasis) * 100 : 0,
+    realizedReturn,
+    unrealizedReturn,
+    unrealizedReturnPercent: currentCostBasis > 0 ? (unrealizedReturn / currentCostBasis) * 100 : 0,
   };
 }
 

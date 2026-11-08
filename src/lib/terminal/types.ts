@@ -83,6 +83,7 @@ export type Holding = {
   marketValue: number | null;
   totalReturn: number | null;
   totalReturnPercent: number | null;
+  realizedReturn?: number;
   dayReturn: number | null;
   dayReturnPercent: number | null;
   weightPercent: number | null;
@@ -109,6 +110,7 @@ export type PortfolioSnapshot = {
   dayChangePercent: number | null;
   totalReturn: number | null;
   totalReturnPercent: number | null;
+  realizedReturn?: number;
   unrealizedReturn: number | null;
   unrealizedReturnPercent: number | null;
   seriesByRange: Record<TerminalChartRange, PricePoint[]>;

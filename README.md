@@ -26,6 +26,8 @@ For Vercel, set the Redmont Market Access variables in the Redmont Market Access
 
 Deposit polling is scheduled by a systemd timer on the Linux mini PC. See [the mini PC setup guide](./docs/mini-pc-treasury-cron.md). The timer calls the protected production route; it does not require the website checkout or Node.js on the mini PC.
 
+Scheduled-trade execution is also triggered by a separate systemd timer on the Linux mini PC. See [the scheduled-trade timer guide](./docs/mini-pc-scheduled-trades-cron.md). It reuses the deposit poller's site URL and cron secret.
+
 Use a dedicated Redmont Market Access database and credentials. No secret values belong in source control.
 
 ## Discord bot

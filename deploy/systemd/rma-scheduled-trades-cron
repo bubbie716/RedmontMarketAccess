@@ -1,0 +1,78 @@
+#!/usr/bin/python3
+"""Trigger the protected RMA scheduled-trade executor route."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+def fail(message: str) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+site_url = os.environ.get("RMA_SITE_URL", "").rstrip("/")
+if not site_url.startswith("https://"):
+    fail("RMA_SITE_URL must be the HTTPS production website URL.")
+
+credentials_directory = os.environ.get("CREDENTIALS_DIRECTORY")
+if not credentials_directory:
+    fail("systemd did not provide the cron secret credential.")
+
+try:
+    secret = (Path(credentials_directory) / "cron_secret").read_text().strip()
+except OSError:
+    fail("Could not read the cron secret credential.")
+
+normalized_secret = secret.lower()
+if re.fullmatch(r"[0-9a-f]{64}", normalized_secret) is None:
+    fail("The cron secret must be a 64-character hexadecimal value from openssl rand -hex 32.")
+if any(
+    normalized_secret == normalized_secret[:period] * (64 // period)
+    for period in range(1, 33)
+    if 64 % period == 0
+):
+    fail("The cron secret is a weak or repeated value; generate a new one with openssl rand -hex 32.")
+
+request = Request(
+    f"{site_url}/api/cron/terminal-scheduled-trades",
+    data=b"",
+    headers={"Authorization": f"Bearer {secret}"},
+    method="POST",
+)
+
+try:
+    with urlopen(request, timeout=90) as response:
+        result = json.load(response)
+except HTTPError as error:
+    fail(f"RMA scheduled-trade request returned HTTP {error.code}.")
+except (URLError, TimeoutError, json.JSONDecodeError, OSError):
+    fail("RMA scheduled-trade request failed; check network and website logs.")
+
+if not isinstance(result, dict) or result.get("ok") is not True:
+    fail("RMA scheduled-trade run did not report success; check website logs.")
+
+counts = result.get("scheduledTrades", {})
+if not isinstance(counts, dict):
+    counts = {}
+
+
+def count(field: str) -> int:
+    try:
+        return int(counts.get(field, 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+print(
+    "RMA scheduled-trade run succeeded "
+    f"(due={count('dueCount')}, submitted={count('submittedCount')}, "
+    f"failed={count('failedCount')}, skipped={count('skippedCount')}, "
+    f"deferred={count('deferredCount')})."
+)

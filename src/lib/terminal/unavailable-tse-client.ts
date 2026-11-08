@@ -99,6 +99,7 @@ export function emptyLocalPortfolioSnapshot(portfolioId = ""): PortfolioSnapshot
     dayChangePercent: null,
     totalReturn: null,
     totalReturnPercent: null,
+    realizedReturn: 0,
     unrealizedReturn: null,
     unrealizedReturnPercent: null,
     seriesByRange: emptySeries(),

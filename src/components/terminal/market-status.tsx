@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { MarketSessionStatus, SecurityTradingStatus } from "@/lib/terminal/types";
+import { isTseDailyMaintenanceWindow } from "@/lib/terminal/trading-hours";
 import { tradingStatusLabel } from "@/lib/terminal/order-validation";
 
 export function MarketStatusBadge({
@@ -13,7 +15,19 @@ export function MarketStatusBadge({
   label: string;
   className?: string;
 }) {
-  const open = status === "open";
+  const [maintenanceWindowActive, setMaintenanceWindowActive] = useState(false);
+
+  useEffect(() => {
+    const updateStatus = () => setMaintenanceWindowActive(isTseDailyMaintenanceWindow());
+    updateStatus();
+    const intervalId = window.setInterval(updateStatus, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  const displayedStatus = maintenanceWindowActive ? "closed" : status;
+  const displayedLabel = maintenanceWindowActive ? "Market closed" : label;
+  const open = displayedStatus === "open";
+  const closed = displayedStatus === "closed" || displayedStatus === "holiday";
   return (
     <span
       className={cn(
@@ -25,11 +39,15 @@ export function MarketStatusBadge({
       <span
         className={cn(
           "size-1.5 rounded-full",
-          open ? "bg-[var(--terminal-green)]" : "bg-[var(--terminal-muted)]",
+          open
+            ? "bg-[var(--terminal-green)]"
+            : closed
+              ? "bg-[var(--terminal-red)]"
+              : "bg-[var(--terminal-muted)]",
         )}
         aria-hidden
       />
-      {label}
+      {displayedLabel}
     </span>
   );
 }

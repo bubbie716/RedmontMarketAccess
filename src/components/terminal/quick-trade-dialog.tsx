@@ -336,7 +336,7 @@ export function QuickTradeDialog({
             "z-[130] data-[state=closed]:pointer-events-none",
           )}
           className={cn(
-            "z-[130] gap-0 border-[var(--terminal-border)] bg-[var(--menu-surface)] p-0 text-[var(--terminal-text)]",
+            "z-[130] flex max-h-[min(90dvh,calc(100dvh-4rem))] flex-col gap-0 overflow-hidden border-[var(--terminal-border)] bg-[var(--menu-surface)] p-0 text-[var(--terminal-text)]",
             "data-[state=closed]:pointer-events-none",
             "sm:max-w-md",
             // Mobile: bottom sheet above Terminal chrome (SSR-safe)
@@ -366,7 +366,7 @@ export function QuickTradeDialog({
             onCloseAutoFocus?.();
           }}
         >
-          <DialogHeader className="border-b border-[var(--terminal-border)] px-4 py-3 pr-14 text-left sm:px-5 sm:py-4">
+          <DialogHeader className="shrink-0 border-b border-[var(--terminal-border)] px-4 py-3 pr-14 text-left sm:px-5 sm:py-4">
             <DialogTitle className="text-[16px] font-medium">
               {phase === "success"
                 ? "Order placed"
@@ -387,7 +387,7 @@ export function QuickTradeDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] max-lg:max-h-[min(70dvh,calc(100dvh-10rem))]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))]">
             {phase === "success" && lastOrder ? (
               <SuccessPanel
                 order={lastOrder}

@@ -4,6 +4,8 @@ This moves the schedule for deposit polling off Vercel Hobby, whose cron jobs ca
 
 Keep the Discord bot deployment plan separate. This timer is a small systemd service for the website's Treasury poller; it does not run the bot or require a website checkout after installation.
 
+Scheduled-trade execution uses a separate systemd timer and the same site URL and cron secret. See [the scheduled-trade timer guide](./mini-pc-scheduled-trades-cron.md).
+
 ## 1. Push the cron fix to GitHub
 
 From the website repository on your Mac, commit and push the prepared changes:
