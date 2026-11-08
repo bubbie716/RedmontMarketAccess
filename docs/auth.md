@@ -29,4 +29,4 @@ The web operator console has been removed, and website sessions do not receive a
 
 ## Route boundary
 
-Only the customer workspace under `/terminal`, Discord OAuth endpoints, and Redmont Market Access scheduled-job endpoints are exposed. The operator workspace has been removed. Other paths redirect to Redmont Market Access sign-in or the customer workspace.
+The `/terms` and `/support` placeholder pages are public and available without signing in. The customer workspace under `/terminal` requires sign-in. Discord OAuth endpoints and Redmont Market Access scheduled-job endpoints remain available. The operator workspace has been removed; other paths redirect to Redmont Market Access sign-in or the customer workspace.

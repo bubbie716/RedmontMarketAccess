@@ -1,9 +1,11 @@
 import {
+  Link,
   Outlet,
   createRootRouteWithContext,
   HeadContent,
   Scripts,
   redirect,
+  useRouterState,
 } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
@@ -79,9 +81,10 @@ export const Route = createRootRouteWithContext<{
       pathname === "/" ||
       pathname === "/terminal" ||
       pathname.startsWith("/terminal/");
-    // This fork exposes Redmont Market Access customer pages and API endpoints. Legacy product
-    // routes, including retired legal pages and the withdrawn web operator console, redirect away.
-    if (!isRobinhoodApi && !isRobinhoodWorkspace) {
+    const isPublicInfoPage = pathname === "/terms" || pathname === "/support";
+    // This fork exposes the customer workspace, public information placeholders, and API endpoints.
+    // Legacy product routes and the withdrawn web operator console redirect away.
+    if (!isRobinhoodApi && !isRobinhoodWorkspace && !isPublicInfoPage) {
       throw redirect({ to: user ? "/terminal" : "/", replace: true });
     }
 
@@ -131,6 +134,11 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
+  const isFooterExcludedPage = normalizedPathname === "/terms" || normalizedPathname === "/support";
+  const isTerminalPage = normalizedPathname === "/terminal" || normalizedPathname.startsWith("/terminal/");
+
   return (
     <ThemeProvider>
       <RouteTransitionProvider>
@@ -138,6 +146,25 @@ function RootComponent() {
         <TransientOverlayRouteGuard />
         <div className="flex min-h-screen flex-col bg-background">
           <div className="flex min-h-0 flex-1 flex-col"><Outlet /></div>
+          {!isFooterExcludedPage ? (
+            <footer
+              className={`mt-auto border-t border-border bg-background text-muted-foreground ${
+                isTerminalPage ? "pb-[calc(3rem+env(safe-area-inset-bottom))] md:pb-0" : ""
+              }`}
+            >
+              <nav
+                aria-label="Site footer"
+                className="mx-auto flex max-w-[1400px] items-center justify-end gap-6 px-4 py-5 text-xs sm:px-6"
+              >
+                <Link to="/terms" className="transition-colors hover:text-foreground">
+                  Terms
+                </Link>
+                <Link to="/support" className="transition-colors hover:text-foreground">
+                  Support
+                </Link>
+              </nav>
+            </footer>
+          ) : null}
         </div>
       </RouteTransitionProvider>
     </ThemeProvider>

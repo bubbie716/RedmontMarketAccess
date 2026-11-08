@@ -212,14 +212,6 @@ function SignedOutHero({
         />
       </div>
 
-      <p className="mt-5 max-w-md text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-        Redmont Market Access is a fictional brokerage for the Redmont role-play economy, not a
-        real-world financial service.
-      </p>
-
-      <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--terminal-muted)]/80">
-        Secure sign-in · Market availability shown in the app
-      </p>
     </>
   );
 }
@@ -251,9 +243,6 @@ function SignedInContinue({
       >
         Continue to Redmont Market Access
       </Link>
-      <p className="mt-5 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--terminal-muted)]/80">
-        Authenticated session · Market availability shown in the app
-      </p>
     </>
   );
 }

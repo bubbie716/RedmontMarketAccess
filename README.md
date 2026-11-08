@@ -9,6 +9,7 @@ Redmont Market Access is a fictional in-game product for the Redmont role-play e
 - Customer sign-in uses its own Discord OAuth application and the `robinhood_session` cookie.
 - User provisioning and portfolios are personal-account-only.
 - Customer pages are Home, Markets, Portfolio, Watchlist, and Activity. Crypto is not exposed on the public-facing site.
+- Public `/terms` and `/support` placeholder pages are available without signing in.
 - The web operator console has been removed from active routes; /internal/* redirects away. Its old page source is archived under archive/internal-web-console/. Staff operations use a Discord bot maintained and deployed from its own repository.
 - The market adapter defaults to unavailable and fails closed until a Redmont/TSE connection is configured.
 

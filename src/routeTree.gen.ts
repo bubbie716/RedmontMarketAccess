@@ -9,6 +9,8 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as TermsRouteImport } from './routes/terms'
+import { Route as SupportRouteImport } from './routes/support'
 import { Route as MaintenanceRouteImport } from './routes/maintenance'
 import { Route as TerminalRouteRouteImport } from './routes/terminal/route'
 import { Route as IndexRouteImport } from './routes/index'
@@ -35,6 +37,16 @@ import { Route as ApiAuthDiscordRouteImport } from './routes/api/auth/discord'
 import { Route as TerminalOrdersScheduledInstructionIdRouteImport } from './routes/terminal/orders/scheduled.$instructionId'
 import { Route as ApiAuthDiscordCallbackRouteImport } from './routes/api/auth/discord/callback'
 
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MaintenanceRoute = MaintenanceRouteImport.update({
   id: '/maintenance',
   path: '/maintenance',
@@ -171,6 +183,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/terminal': typeof TerminalRouteRouteWithChildren
   '/maintenance': typeof MaintenanceRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -197,6 +211,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/maintenance': typeof MaintenanceRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -224,6 +240,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/terminal': typeof TerminalRouteRouteWithChildren
   '/maintenance': typeof MaintenanceRoute
+  '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/legal/$docId': typeof LegalDocIdRoute
   '/terminal/ipo': typeof TerminalIpoRoute
   '/terminal/leaderboard': typeof TerminalLeaderboardRoute
@@ -253,6 +271,8 @@ export interface FileRouteTypes {
     | '/'
     | '/terminal'
     | '/maintenance'
+    | '/support'
+    | '/terms'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -279,6 +299,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/maintenance'
+    | '/support'
+    | '/terms'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -305,6 +327,8 @@ export interface FileRouteTypes {
     | '/'
     | '/terminal'
     | '/maintenance'
+    | '/support'
+    | '/terms'
     | '/legal/$docId'
     | '/terminal/ipo'
     | '/terminal/leaderboard'
@@ -333,6 +357,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   TerminalRouteRoute: typeof TerminalRouteRouteWithChildren
   MaintenanceRoute: typeof MaintenanceRoute
+  SupportRoute: typeof SupportRoute
+  TermsRoute: typeof TermsRoute
   LegalDocIdRoute: typeof LegalDocIdRoute
   LegalIndexRoute: typeof LegalIndexRoute
   ApiAuthDiscordRoute: typeof ApiAuthDiscordRouteWithChildren
@@ -344,6 +370,20 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/maintenance': {
       id: '/maintenance'
       path: '/maintenance'
@@ -596,6 +636,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   TerminalRouteRoute: TerminalRouteRouteWithChildren,
   MaintenanceRoute: MaintenanceRoute,
+  SupportRoute: SupportRoute,
+  TermsRoute: TermsRoute,
   LegalDocIdRoute: LegalDocIdRoute,
   LegalIndexRoute: LegalIndexRoute,
   ApiAuthDiscordRoute: ApiAuthDiscordRouteWithChildren,
