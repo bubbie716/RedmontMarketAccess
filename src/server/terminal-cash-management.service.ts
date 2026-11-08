@@ -146,6 +146,37 @@ type DepositRoutingReady = {
   businessAccountId: bigint;
 };
 
+function logDepositReadinessFailure(stage: string, error: unknown): void {
+  const details: Record<string, string | number> = { stage };
+
+  if (error instanceof TreasuryRoutingApiError || error instanceof TseCustodyApiError || error instanceof TreasuryApiError) {
+    details.errorType = error.name;
+    if (error.status !== null) details.status = error.status;
+  } else if (error instanceof CashManagementError) {
+    details.errorType = error.name;
+    details.code = error.code;
+  } else if (error instanceof Error) {
+    details.errorType = error.name;
+  } else {
+    details.errorType = "UnknownError";
+  }
+
+  // Keep credentials, response bodies, player names, and account IDs out of logs.
+  console.error("RMA deposit readiness check failed", details);
+}
+
+async function checkDepositReadinessStage<T>(
+  stage: string,
+  check: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await check();
+  } catch (error) {
+    logDepositReadinessFailure(stage, error);
+    throw error;
+  }
+}
+
 async function assertDepositRoutingReady(): Promise<DepositRoutingReady> {
   const custodianPlayerName =
     process.env.ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME?.trim() || "prv8";
@@ -163,16 +194,20 @@ async function assertDepositRoutingReady(): Promise<DepositRoutingReady> {
 
   try {
     const [businessAccountId, identities, tseFirm] = await Promise.all([
-      resolveRmaTreasuryAccountId(),
-      fetchTreasuryDepositRoutingIdentities(custodianPlayerName),
-      fetchTreasuryFirmIdentity(tseFirmName),
+      checkDepositReadinessStage("rma_business_account_lookup", () => resolveRmaTreasuryAccountId()),
+      checkDepositReadinessStage("treasury_key_identity_lookup", () =>
+        fetchTreasuryDepositRoutingIdentities(custodianPlayerName),
+      ),
+      checkDepositReadinessStage("tse_firm_lookup", () => fetchTreasuryFirmIdentity(tseFirmName)),
     ]);
-    await fetchTseCustodyCashBalance();
+    await checkDepositReadinessStage("tse_custody_balance_lookup", () => fetchTseCustodyCashBalance());
     if (tseFirm.displayName.toLowerCase() !== tseFirmName.toLowerCase()) {
-      throw new CashManagementError(
+      const error = new CashManagementError(
         "The configured TSE firm name does not match the Treasury firm record.",
         "DEPOSIT_TSE_FIRM_MISMATCH",
       );
+      logDepositReadinessFailure("tse_firm_identity_validation", error);
+      throw error;
     }
     if (
       identities.personal.keyType !== "PERSONAL" ||
@@ -180,10 +215,12 @@ async function assertDepositRoutingReady(): Promise<DepositRoutingReady> {
       identities.personal.accountId !== identities.custodian.accountId ||
       identities.custodian.playerName.toLowerCase() !== custodianPlayerName.toLowerCase()
     ) {
-      throw new CashManagementError(
+      const error = new CashManagementError(
         "The personal Treasury key does not belong to the configured custodian player.",
         "DEPOSIT_CUSTODIAN_IDENTITY_MISMATCH",
       );
+      logDepositReadinessFailure("custodian_identity_validation", error);
+      throw error;
     }
     return { businessAccountId };
   } catch (error) {
