@@ -153,6 +153,9 @@ function logDepositReadinessFailure(stage: string, error: unknown): void {
     details.errorType = error.name;
     if (error.status !== null) details.status = error.status;
     if (error instanceof TseCustodyApiError) details.reason = error.message;
+    if (error instanceof TseCustodyApiError && error.safeDetail) {
+      details.safeDetail = error.safeDetail;
+    }
   } else if (error instanceof CashManagementError) {
     details.errorType = error.name;
     details.code = error.code;

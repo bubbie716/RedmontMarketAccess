@@ -5,6 +5,7 @@ export class TseCustodyApiError extends Error {
     message: string,
     readonly unavailable: boolean,
     readonly status: number | null = null,
+    readonly safeDetail: string | null = null,
   ) {
     super(message);
     this.name = "TseCustodyApiError";
@@ -25,12 +26,26 @@ export function isTseCustodyApiConfigured(): boolean {
   return Boolean(process.env.ROBINHOOD_TSE_CUSTODY_API_KEY?.trim());
 }
 
-function parseCashCents(value: string): number | null {
+function parseCashCents(value: unknown): number | null {
+  if (typeof value !== "string") return null;
   const normalized = value.trim();
   if (!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/.test(normalized)) return null;
   const [whole, fraction = ""] = normalized.split(".");
   const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
   return Number.isSafeInteger(cents) && cents >= 0 ? cents : null;
+}
+
+function describeCashBalanceFormat(value: unknown): string {
+  if (typeof value !== "string") return `type=${typeof value}`;
+  const fraction = value.match(/\.(\d+)$/)?.[1];
+  return [
+    "type=string",
+    `length=${value.length}`,
+    `currency_symbol=${/[$€£]/.test(value)}`,
+    `group_separator=${value.includes(",")}`,
+    `decimal_places=${fraction?.length ?? 0}`,
+    `surrounding_whitespace=${value !== value.trim()}`,
+  ].join(",");
 }
 
 export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalance> {
@@ -85,7 +100,12 @@ export async function fetchTseCustodyCashBalance(): Promise<TseCustodyCashBalanc
 
   const cashCents = parseCashCents(result.cash_balance);
   if (cashCents == null) {
-    throw new TseCustodyApiError("The TSE custody account returned an invalid cash balance.", true, response.status);
+    throw new TseCustodyApiError(
+      "The TSE custody account returned an invalid cash balance.",
+      true,
+      response.status,
+      describeCashBalanceFormat(result.cash_balance),
+    );
   }
 
   return { accountId: result.account_id, cashCents };
