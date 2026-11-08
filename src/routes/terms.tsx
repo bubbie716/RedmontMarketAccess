@@ -49,7 +49,7 @@ For a partially filled order, RMA calculates the fee on the cumulative filled va
 7. Funding and withdrawals
 Use only current funding instructions shown on the RMA website or in the official Discord server. Do not rely on an old post or a link sent by an unverified account. RMA will tell you when a payment is credited and available for trading.
 
-You may request a withdrawal of settled cash that is available and not committed to an order, fee or lawful hold. Submit the request through the withdrawal modal at the top of https://redmontmarketaccess.com/terminal. RMA may verify the request, your account and the destination before processing it. A securities transfer is available only if the service and TSE support it.
+You may request a withdrawal of settled cash that is available and not committed to an order, fee or lawful hold. Submit the request through the withdrawal modal at the top of https://www.redmontmarketaccess.com/terminal. RMA may verify the request, your account and the destination before processing it. A securities transfer is available only if the service and TSE support it.
 
 RMA processes each withdrawal request individually after verification; withdrawals are not automatic. RMA usually processes requests within 24 hours and targets completion within 48 hours. This is a target, not a guarantee. Processing may take longer if TSE processing is delayed or DemocracyCraft is unavailable and RMA cannot complete the in-game payment. RMA will provide a status update when a material delay occurs and process the request when the relevant service is available. This paragraph does not remove any withdrawal right or deadline imposed by law.
 
@@ -70,7 +70,7 @@ You may ask RMA to provide or correct your information, complain about its handl
 10. Support and service updates
 For account support, privacy requests and complaints, join the official RMA Discord server at https://discord.gg/8pbcwDqbt4 and open a private ticket in #support. Do not post balances, order details or personal identifiers in a public channel.
 
-RMA makes the current Terms of Service, including the Privacy Notice in section 9, available at https://redmontmarketaccess.com/terms. RMA posts service announcements and update notices in the official Discord server.
+RMA makes the current Terms of Service, including the Privacy Notice in section 9, available at https://www.redmontmarketaccess.com/terms. RMA posts service announcements and update notices in the official Discord server.
 
 RMA may update these Terms, including the Privacy Notice. RMA will post the full updated document, a short summary and its effective date on the RMA website, and announce the update in the official Discord server at least 7 calendar days before it takes effect. Unless law requires a fresh click, if you continue using RMA after the effective date, that use means you accept the updated version. If you do not agree, stop using the service by that date and submit a withdrawal request through the RMA website or an account-closure request through a private support ticket. This does not cancel fees or duties already incurred, or change the rules for completed transactions. RMA will obtain separate consent before starting a new use of personal information when the Privacy Act requires it.
 
