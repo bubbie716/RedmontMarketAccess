@@ -77,8 +77,13 @@ export const Route = createRootRouteWithContext<{
     // Keep sign-in and scheduled deposit processing online while the customer pages are offline.
     if (isRobinhoodApi) return { user, site: robinhoodSite, maintenanceScopes, termsAcceptance };
 
-    if (termsAcceptance.required && pathname !== "/terms") {
-      throw redirect({ to: "/terms", replace: true });
+    const isTerminalWorkspace = pathname === "/terminal" || pathname.startsWith("/terminal/");
+    if (
+      termsAcceptance.required &&
+      !isTerminalWorkspace &&
+      !(isMaintenancePage && maintenanceActive)
+    ) {
+      throw redirect({ to: "/terminal", replace: true });
     }
 
     if (isMaintenancePage) {
