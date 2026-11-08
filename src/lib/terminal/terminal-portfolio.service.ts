@@ -65,6 +65,7 @@ function toSummary(
     dayChange?: number | null;
     dayChangePercent?: number | null;
     cashBalance?: number | null;
+    buyingPower?: number | null;
     valuationAvailable?: boolean;
   },
 ): TerminalPortfolioSummary {
@@ -83,6 +84,7 @@ function toSummary(
     dayChangePercent: values?.dayChangePercent ?? null,
     valuationAvailable: values?.valuationAvailable ?? false,
     cashBalance: values?.cashBalance ?? null,
+    buyingPower: values?.buyingPower ?? values?.cashBalance ?? null,
     capabilities,
   };
 }

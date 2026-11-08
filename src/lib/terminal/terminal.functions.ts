@@ -160,6 +160,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
         dayChangePercent: valued.dayChangePercent,
         valuationAvailable: valued.valuationAvailable,
         cashBalance: valued.cashBalance,
+        buyingPower: valued.buyingPower,
       };
     }));
 
@@ -579,6 +580,7 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
       dayChangePercent: valuedPortfolio.dayChangePercent,
       valuationAvailable: valuedPortfolio.valuationAvailable,
       cashBalance: valuedPortfolio.cashBalance,
+      buyingPower: valuedPortfolio.buyingPower,
     };
     return {
       mode: client.mode,

@@ -447,7 +447,7 @@ export function PortfolioOwnerBadge({
 
 export function HomePortfolioCard({ portfolio }: { portfolio: TerminalPortfolioSummary }) {
   const marketValue = portfolio.totalValue ?? portfolio.cashBalance;
-  const buyingPower = portfolio.cashBalance ?? portfolio.totalValue;
+  const buyingPower = portfolio.buyingPower ?? portfolio.cashBalance ?? portfolio.totalValue;
   return (
     <Link
       to="/terminal/portfolio/$portfolioId"

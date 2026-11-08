@@ -97,6 +97,7 @@ export async function valuePortfolioSummary(
     dayChangePercent: valued.dayChangePercent,
     valuationAvailable: valued.valuationAvailable,
     cashBalance: valued.cashBalance,
+    buyingPower: valued.buyingPower,
   };
 }
 

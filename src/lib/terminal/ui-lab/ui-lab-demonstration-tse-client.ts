@@ -500,6 +500,7 @@ export class UiLabDemonstrationTseClient {
           dayChangePercent: snap.dayChangePercent,
           valuationAvailable: true,
           cashBalance: snap.cashBalance,
+          buyingPower: snap.buyingPower,
         });
         allOrders.push(...(await this.listOrders(p.id)));
       } catch {

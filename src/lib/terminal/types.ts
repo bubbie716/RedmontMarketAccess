@@ -129,6 +129,8 @@ export type TerminalPortfolioSummary = {
   valuationAvailable: boolean;
   /** Total authoritative local cash, including order reservations, when loaded. */
   cashBalance: number | null;
+  /** Cash available for new orders after open-order and pending-withdrawal reservations. */
+  buyingPower: number | null;
   capabilities: {
     canView: boolean;
     canTrade: boolean;

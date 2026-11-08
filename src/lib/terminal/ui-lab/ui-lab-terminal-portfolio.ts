@@ -120,6 +120,7 @@ function toSummary(record: UiLabPortfolioRecord): TerminalPortfolioSummary {
     dayChangePercent: null,
     valuationAvailable: false,
     cashBalance: null,
+    buyingPower: null,
     capabilities,
   };
 }
