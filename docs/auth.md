@@ -19,7 +19,7 @@ Never reuse OAuth credentials from another product or Discord application. Secre
 1. Copy `.env.example` to `.env` and configure a new, dedicated PostgreSQL database plus unique session and OAuth secrets.
 2. Generate the Prisma client with `npm run db:generate`.
 3. Start the development server with `npm run dev` and open `http://localhost:3000`.
-4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie. New accounts are taken to `/terminal` with the Terms of Service and Privacy Notice acceptance modal over the workspace before they can use it. The modal records the accepted document version, exact content hash, acceptance time, Discord ID, and Minecraft account identifiers available at that time.
+4. Sign in with Discord. The callback creates or updates a Redmont Market Access user and an HTTP-only session cookie. New accounts are taken to `/terminal` with the Terms of Service and Privacy Notice acceptance modal over the workspace before they can use it. The same `/terminal` modal is used when `/send-terms` requires prior users to accept an updated version. The modal records the accepted document version, exact content hash, acceptance time, Discord ID, and Minecraft account identifiers available at that time.
 
 The application uses a dedicated Redmont Market Access-only Prisma schema and a consolidated baseline migration. Apply it only to a new, empty Redmont Market Access database; never point this app at another product's database.
 
