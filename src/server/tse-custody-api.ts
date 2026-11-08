@@ -29,9 +29,13 @@ export function isTseCustodyApiConfigured(): boolean {
 function parseCashCents(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
-  if (!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/.test(normalized)) return null;
-  const [whole, fraction = ""] = normalized.split(".");
-  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  const match = normalized.match(/^(0|[1-9]\d{0,14})(?:\.(\d{1,8}))?$/);
+  if (!match) return null;
+
+  const [, whole, fraction = ""] = match;
+  if (/[^0]/.test(fraction.slice(2))) return null;
+
+  const cents = Number(whole) * 100 + Number(fraction.slice(0, 2).padEnd(2, "0"));
   return Number.isSafeInteger(cents) && cents >= 0 ? cents : null;
 }
 
@@ -44,6 +48,7 @@ function describeCashBalanceFormat(value: unknown): string {
     `currency_symbol=${/[$€£]/.test(value)}`,
     `group_separator=${value.includes(",")}`,
     `decimal_places=${fraction?.length ?? 0}`,
+    `subcent_nonzero=${Boolean(fraction && /[1-9]/.test(fraction.slice(2)))}`,
     `surrounding_whitespace=${value !== value.trim()}`,
   ].join(",");
 }
