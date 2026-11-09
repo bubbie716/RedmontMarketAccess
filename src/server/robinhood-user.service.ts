@@ -52,42 +52,53 @@ export async function upsertRobinhoodUserFromDiscord(
 
   let user: RobinhoodUserRecord;
   let created = false;
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const createdUser = await tx.user.create({ data: createData });
-      const auditInput = {
-        actorUserId: createdUser.id,
-        actorDiscordId: createdUser.discordId,
-        targetUserId: createdUser.id,
-        action: "USER_SIGNED_UP",
-        entityType: "USER" as const,
-        entityId: createdUser.id,
-        description: "Signed up for Redmont Market Access",
-        metadata: {
-          source: "WEBSITE",
-          severity: "action",
-          outcome: "SUCCEEDED",
-        },
-      };
-      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
-      const metadata = await writeAuditLogInTransaction(tx, auditInput);
-      return { user: createdUser, auditInput, metadata };
-    });
-    user = result.user;
-    created = true;
-    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
-    await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
-  } catch (error) {
-    const isUniqueConflict =
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002";
-    if (!isUniqueConflict) throw error;
+  const existingUser = await prisma.user.findUnique({
+    where: { discordId: profile.id },
+  });
+
+  if (existingUser) {
     user = await prisma.user.update({
-      where: { discordId: profile.id },
+      where: { id: existingUser.id },
       data: updateData,
     });
+  } else {
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const createdUser = await tx.user.create({ data: createData });
+        const auditInput = {
+          actorUserId: createdUser.id,
+          actorDiscordId: createdUser.discordId,
+          targetUserId: createdUser.id,
+          action: "USER_SIGNED_UP",
+          entityType: "USER" as const,
+          entityId: createdUser.id,
+          description: "Signed up for Redmont Market Access",
+          metadata: {
+            source: "WEBSITE",
+            severity: "action",
+            outcome: "SUCCEEDED",
+          },
+        };
+        const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+        const metadata = await writeAuditLogInTransaction(tx, auditInput);
+        return { user: createdUser, auditInput, metadata };
+      });
+      user = result.user;
+      created = true;
+      const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+      await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
+    } catch (error) {
+      const isUniqueConflict =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2002";
+      if (!isUniqueConflict) throw error;
+      user = await prisma.user.update({
+        where: { discordId: profile.id },
+        data: updateData,
+      });
+    }
   }
 
   return { user: toRobinhoodUser(user), created };
