@@ -27,14 +27,14 @@ function isPublicCryptoWatchlistItem(item: Pick<WatchlistItem, "symbol" | "instr
   return item.instrumentKind === "CRYPTO" || isTerminalCryptoSymbol(item.symbol);
 }
 
-async function requireTerminalUser() {
+async function requireTerminalUser(options: { allowTermsPending?: boolean } = {}) {
   const { isUiLabMode, getUiLabUserIfEnabled } = await import("@/lib/auth/ui-lab");
   if (isUiLabMode()) {
     const labUser = getUiLabUserIfEnabled();
     if (labUser) return labUser;
   }
-  const { requireAuth } = await import("@/server/auth.service");
-  return requireAuth();
+  const { requireAuth, requireAuthenticatedUser } = await import("@/server/auth.service");
+  return options.allowTermsPending ? requireAuthenticatedUser() : requireAuth();
 }
 
 async function isUiLab(): Promise<boolean> {
@@ -91,7 +91,7 @@ function auditErrorReason(error: unknown): string {
 }
 
 export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async () => {
-  const user = await requireTerminalUser();
+  const user = await requireTerminalUser({ allowTermsPending: true });
 
   if (await isUiLab()) {
     const { listUiLabTerminalPortfolios } = await import(
@@ -114,6 +114,18 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
       pendingWithdrawalRequests: [],
       userDisplayName: user.minecraftUsername || user.discordUsername,
       persistence: "ui_lab" as const,
+    };
+  }
+
+  const { getTermsAcceptanceStatus } = await import("@/server/terms-acceptance.service");
+  if ((await getTermsAcceptanceStatus(user.id)).required) {
+    return {
+      mode: "unavailable" as const,
+      dashboard: emptyHomeDashboard(),
+      recentCashActivity: [],
+      pendingWithdrawalRequests: [],
+      userDisplayName: user.minecraftUsername || user.discordUsername,
+      persistence: "database" as const,
     };
   }
 

@@ -138,7 +138,7 @@ export async function getCurrentUser(): Promise<RobinhoodUser | null> {
   return readCurrentUser();
 }
 
-export async function requireAuth(): Promise<RobinhoodUser> {
+export async function requireAuthenticatedUser(): Promise<RobinhoodUser> {
   // UI LAB ONLY — DO NOT ENABLE IN PRODUCTION
   const labUser = getUiLabUserIfEnabled();
   if (labUser) return labUser;
@@ -150,6 +150,11 @@ export async function requireAuth(): Promise<RobinhoodUser> {
   if (user.accountStatus === "frozen" || user.accountStatus === "restricted") {
     throw new Error("ACCOUNT_RESTRICTED");
   }
+  return user;
+}
+
+export async function requireAuth(): Promise<RobinhoodUser> {
+  const user = await requireAuthenticatedUser();
   const termsAcceptance = await getTermsAcceptanceStatus(user.id);
   if (termsAcceptance.required) throw new Error("TERMS_ACCEPTANCE_REQUIRED");
   return user;
