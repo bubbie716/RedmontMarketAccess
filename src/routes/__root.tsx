@@ -20,6 +20,7 @@ import { getSiteConfig, type SiteConfig } from "@/config/sites";
 import { canBypassMaintenanceMode } from "@/lib/auth/permissions";
 import { TerminalErrorPage, TerminalNotFoundPage } from "@/components/terminal/terminal-status-pages";
 import { TermsAcceptanceDialog } from "@/components/site/terms-acceptance-dialog";
+import { DiscordInvitePrompt } from "@/components/site/discord-invite-prompt";
 import type { TermsAcceptanceStatus } from "@/lib/legal/terms-acceptance.types";
 import { TERMS_DOCUMENT_VERSION } from "@/lib/legal/terms-document";
 import {
@@ -156,7 +157,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const { termsAcceptance } = useRouteContext({ from: "__root__" });
+  const { user, termsAcceptance } = useRouteContext({ from: "__root__" });
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
   const isFooterExcludedPage = normalizedPathname === "/terms" || normalizedPathname === "/support";
   const isTerminalPage = normalizedPathname === "/terminal" || normalizedPathname.startsWith("/terminal/");
@@ -170,6 +171,9 @@ function RootComponent() {
           <div className="flex min-h-0 flex-1 flex-col"><Outlet /></div>
           {termsAcceptance.required ? (
             <TermsAcceptanceDialog updatedTerms={termsAcceptance.updatedTerms} />
+          ) : null}
+          {user && normalizedPathname === "/terminal" && !termsAcceptance.required ? (
+            <DiscordInvitePrompt userId={user.id} />
           ) : null}
           {!isFooterExcludedPage ? (
             <footer
