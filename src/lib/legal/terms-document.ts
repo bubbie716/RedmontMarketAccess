@@ -31,7 +31,9 @@ To use the service, you must have at least six hours of total DemocracyCraft pla
 4. Pooled holdings and your RMA record
 TSE holds the portfolio in one pooled account controlled by RMA. Under this agreement, you have an indirect beneficial interest in the cash or investments RMA allocates to you in its customer ledger. That ledger is RMA’s record, not a separate TSE account or a TSE register in your name. TSE may recognize only the holder shown in its own records.
 
-The pooled account can be delayed, restricted or affected by a provider failure, record mismatch or shortfall. This can delay access to your allocation and may affect recovery. RMA will review a reported mismatch and correct its records when the supporting information shows an error.
+TSE account structure. Customer investments and uninvested balances are held in a pooled TSE account registered under the Minecraft username prv8 and accessible only to RMA’s owner. Customers do not have individual TSE accounts or direct access to the pooled account. RMA tracks each customer’s allocated position in its records. A restriction, suspension, or loss of access to the pooled account or TSE services may delay or prevent trading or withdrawals.
+
+A provider failure, record mismatch or shortfall may affect recovery. RMA will review a reported mismatch and correct its records when the supporting information shows an error.
 
 RMA will use customer value only for your directed trades, settlement, disclosed service charges and withdrawals, and will maintain the customer records and fund safeguards required by law. RMA will not use customer value for its own expenses, debts or personal use. These terms do not waive any customer-property or client-fund right provided by law.
 
