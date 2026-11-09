@@ -29,13 +29,11 @@ You are responsible for protecting your Minecraft and Discord accounts. RMA will
 To use the service, you must have at least six hours of total DemocracyCraft playtime and hold a valid Redmont passport.
 
 4. Pooled holdings and your RMA record
-TSE holds the portfolio in one pooled account controlled by RMA. Under this agreement, you have an indirect beneficial interest in the cash or investments RMA allocates to you in its customer ledger. That ledger is RMA’s record, not a separate TSE account or a TSE register in your name. TSE may recognize only the holder shown in its own records.
+Customer investments and uninvested balances are held in one pooled TSE account registered under the Minecraft username prv8 and accessible only to RMA’s owner. You do not have an individual TSE account or direct access to the pooled account. Under this agreement, you have an indirect beneficial interest in the assets RMA allocates to you. RMA’s customer ledger records your allocated position; it is not a separate TSE account or a TSE register in your name. TSE may recognize only the account holder shown in its own records.
 
-TSE account structure. Customer investments and uninvested balances are held in a pooled TSE account registered under the Minecraft username prv8 and accessible only to RMA’s owner. Customers do not have individual TSE accounts or direct access to the pooled account. RMA tracks each customer’s allocated position in its records. A restriction, suspension, or loss of access to the pooled account or TSE services may delay or prevent trading or withdrawals.
+A provider failure, restriction or loss of access to the pooled account or TSE services, record mismatch, or shortfall may delay trading or withdrawals and affect recovery. RMA will review a reported mismatch and correct its records when supporting information shows an error.
 
-A provider failure, record mismatch or shortfall may affect recovery. RMA will review a reported mismatch and correct its records when the supporting information shows an error.
-
-RMA will use customer value only for your directed trades, settlement, disclosed service charges and withdrawals, and will maintain the customer records and fund safeguards required by law. RMA will not use customer value for its own expenses, debts or personal use. These terms do not waive any customer-property or client-fund right provided by law.
+RMA will use customer value only for your directed trades, settlement, disclosed service charges and withdrawals. RMA will maintain the customer records and fund safeguards required by law and will not use customer value for its own expenses, debts or personal use. These Terms do not waive any customer-property or client-fund right provided by law.
 
 Funding instructions are available only through verified RMA channels. Value is pending until RMA confirms it is received and available in your account. A transfer can be delayed, reversed or unavailable before confirmation.
 
