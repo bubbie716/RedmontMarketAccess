@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { WriteAuditLogInput } from "@/lib/internal/audit.types";
 import { isDatabaseConfigured, prisma } from "@/server/db";
+import { isPaperTradingEnabled } from "@/server/paper-trading-mode.service";
 import {
   fetchTseCustodyAccountHistory,
   fetchTseCustodyCashBalance,
@@ -533,6 +534,7 @@ async function applyCashflow(event: BondCashflow, allocations: CashflowAllocatio
 }
 
 export async function pollTseBondCashflows() {
+  if (isPaperTradingEnabled()) return { ok: true, status: "paper_trading_enabled" as const };
   if (!isDatabaseConfigured()) return { ok: false, status: "database_unavailable" as const };
   if (!isTseCustodyApiConfigured()) return { ok: false, status: "not_configured" as const };
 

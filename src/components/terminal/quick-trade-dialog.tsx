@@ -505,7 +505,7 @@ export function QuickTradeDialog({
                   />
                 )}
 
-                {!reviewing && !orderProcessing && portfolioForLabel ? (
+                {!reviewing && !orderProcessing && ctx && portfolioForLabel ? (
                   <div className="flex justify-end">
                     <button
                       type="button"

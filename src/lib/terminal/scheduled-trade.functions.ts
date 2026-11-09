@@ -18,6 +18,8 @@ async function requireTerminalUser() {
 export const previewScheduledTradeFn = createServerFn({ method: "POST" })
   .validator((input: ScheduledTradePreviewInput) => input)
   .handler(async ({ data }) => {
+    const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
+    if (isPaperTradingEnabled()) throw new Error("Scheduled live trades are unavailable while paper trading is enabled.");
     const { isUiLabMode } = await import("@/lib/auth/ui-lab");
     if (isUiLabMode()) {
       const { previewUiLabScheduledTrade } = await import(
@@ -41,6 +43,8 @@ export const createScheduledTradeFn = createServerFn({ method: "POST" })
     ) => input,
   )
   .handler(async ({ data }) => {
+    const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
+    if (isPaperTradingEnabled()) throw new Error("Scheduled live trades are unavailable while paper trading is enabled.");
     if (
       data.instrumentKind === "CRYPTO" ||
       isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())

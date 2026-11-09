@@ -8,6 +8,7 @@ import type {
   TerminalCashFlowRecord,
 } from "@/lib/terminal/types";
 import { prisma, isDatabaseConfigured } from "@/server/db";
+import { assertLiveCashOperationsEnabled, isPaperTradingEnabled } from "@/server/paper-trading-mode.service";
 import { getRmaDiscordBotPermission } from "@/server/discord-bot-config";
 import { assertUserRateLimit } from "@/server/rate-limit.service";
 import {
@@ -530,6 +531,7 @@ export async function getMinecraftVerificationState(user: RobinhoodUser, challen
 }
 
 export async function checkMinecraftVerificationNow(user: RobinhoodUser, challengeId: string) {
+  assertLiveCashOperationsEnabled();
   requireDatabase();
   const challenge = await prisma.minecraftVerificationChallenge.findFirst({
     where: { id: challengeId, userId: user.id },
@@ -587,6 +589,7 @@ export async function startMinecraftVerification(
   user: RobinhoodUser,
   input: { minecraftUsername: string; portfolioId?: string | null },
 ) {
+  assertLiveCashOperationsEnabled();
   requireDatabase();
   if (user.minecraftVerifiedAt) {
     return { verified: true, minecraftUsername: user.minecraftUsername, challenge: null };
@@ -687,6 +690,7 @@ export async function createTerminalDepositInstruction(
   user: RobinhoodUser,
   input: { portfolioId: string; amount: string },
 ) {
+  assertLiveCashOperationsEnabled();
   requireDatabase();
   const linkedMinecraftAccount = await prisma.user.findUnique({
     where: { id: user.id },
@@ -754,6 +758,7 @@ export async function cancelTerminalDepositInstruction(
   user: RobinhoodUser,
   input: { instructionId: string },
 ) {
+  assertLiveCashOperationsEnabled();
   requireDatabase();
   const instructionId = input.instructionId.trim();
   if (!instructionId) {
@@ -817,6 +822,7 @@ export async function createManualWithdrawalRequest(
   user: RobinhoodUser,
   input: { portfolioId: string; amount: string },
 ) {
+  assertLiveCashOperationsEnabled();
   requireDatabase();
   await assertCashMutationAllowed(user.id, "withdrawal");
   if (!user.minecraftVerifiedAt || !user.minecraftUsername) {
@@ -943,6 +949,10 @@ export async function transferCashBetweenPortfolios(
   user: RobinhoodUser,
   input: { fromPortfolioId: string; toPortfolioId: string; amount: string },
 ) {
+  if (isPaperTradingEnabled()) {
+    const { transferPaperCashBetweenPortfolios } = await import("@/server/terminal-paper-trading.service");
+    return transferPaperCashBetweenPortfolios(user, input);
+  }
   requireDatabase();
   await assertCashMutationAllowed(user.id, "transfer");
   const amountCents = parseDollarCents(input.amount);
@@ -2108,6 +2118,7 @@ async function processOnePendingDepositTransferWithLock(
 }
 
 export async function pollTreasuryDeposits() {
+  if (isPaperTradingEnabled()) return { ok: true, status: "paper_trading_enabled" as const };
   requireDatabase();
   if (
     !isTreasuryDepositRoutingConfigured() ||

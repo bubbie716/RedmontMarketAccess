@@ -77,6 +77,12 @@ function tradingApiKey(): string | null {
   return process.env.ROBINHOOD_TSE_TRADING_API_KEY?.trim() || null;
 }
 
+function isPaperTradingEnabled(): boolean {
+  return ["true", "1", "yes"].includes(
+    String(process.env.ROBINHOOD_PAPER_TRADING ?? "").trim().toLowerCase(),
+  );
+}
+
 function cacheValue<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const existing = cache.get(key);
   if (existing && existing.expiresAt > Date.now()) return existing.value as Promise<T>;
@@ -784,6 +790,9 @@ export class RedmontTseClient implements TseClient {
   }
 
   async submitOrder(input: OrderPreviewInput): Promise<SubmitOrderResult> {
+    if (isPaperTradingEnabled()) {
+      return { ok: false, errors: ["Live TSE order submission is disabled while paper trading is enabled."], code: "unavailable" };
+    }
     if (isTseDailyMaintenanceWindow()) {
       return { ok: false, errors: [TSE_DAILY_MAINTENANCE_MESSAGE], code: "validation" };
     }
@@ -912,6 +921,9 @@ export class RedmontTseClient implements TseClient {
   }
 
   async cancelExternalOrder(externalOrderId: string): Promise<ExternalTseOrderSnapshot | null> {
+    if (isPaperTradingEnabled()) {
+      return null;
+    }
     if (!tradingApiKey()) return null;
     try {
       const value = await fetchJson(`/api/v1/orders/${encodeURIComponent(externalOrderId)}`, {

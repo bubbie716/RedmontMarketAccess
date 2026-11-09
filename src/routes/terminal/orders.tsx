@@ -98,9 +98,10 @@ export const Route = createFileRoute("/terminal/orders")({
     instructionId: search.instructionId,
   }),
   loader: async ({ deps }) => {
-    const [orders, scheduled, cashFlow] = await Promise.all([
-      fetchTerminalOrders({ data: { portfolioId: deps.portfolioId } }),
-      deps.tab === "scheduled" || deps.instructionId
+    const orders = await fetchTerminalOrders({ data: { portfolioId: deps.portfolioId } });
+    const paperTradingEnabled = "paperTradingEnabled" in orders && orders.paperTradingEnabled;
+    const [scheduled, cashFlow] = await Promise.all([
+      (deps.tab === "scheduled" || deps.instructionId)
         ? fetchScheduledTradesFn({ data: deps.portfolioId })
         : Promise.resolve([] as ScheduledTradeInstructionRow[]),
       deps.tab === "cash-flow"
@@ -110,7 +111,7 @@ export const Route = createFileRoute("/terminal/orders")({
     const scheduledDetail = deps.instructionId
       ? await fetchScheduledTradeDetailFn({ data: deps.instructionId }).catch(() => null)
       : null;
-    return { ...orders, scheduled, scheduledDetail, cashFlow };
+    return { ...orders, paperTradingEnabled, scheduled, scheduledDetail, cashFlow };
   },
   pendingComponent: () => <RoutePendingFallback label="Loading activity" page="activity" />,
   head: () => ({ meta: [{ title: "Activity — Redmont Market Access" }] }),
@@ -120,6 +121,7 @@ export const Route = createFileRoute("/terminal/orders")({
 function TerminalActivityPage() {
   const {
     mode,
+    paperTradingEnabled,
     orders,
     portfolios,
     selectedPortfolio,
@@ -290,6 +292,7 @@ function TerminalActivityPage() {
 
       {selectedPortfolio && tab === "scheduled" ? (
         <ScheduleTradeSheet
+          disabled={Boolean(paperTradingEnabled)}
           open={scheduleOpen}
           onOpenChange={setScheduleOpen}
           portfolioId={selectedPortfolio.id}

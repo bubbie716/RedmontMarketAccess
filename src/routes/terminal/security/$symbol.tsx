@@ -45,6 +45,7 @@ import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 
 type StockSecurityLoaderData = Awaited<ReturnType<typeof fetchTerminalSecurity>> & {
   kind: "stocks" | "bonds";
+  paperTradingEnabled?: boolean;
 };
 type SecurityLoaderData = StockSecurityLoaderData | { kind: "unavailable"; mode: "unavailable" };
 type InstrumentSearch = "stocks" | "bonds" | "crypto" | undefined;
@@ -498,6 +499,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
 
       {portfolioId && data.selectedPortfolio ? (
         <ScheduleTradeSheet
+          disabled={Boolean(data.paperTradingEnabled)}
           open={scheduleOpen}
           onOpenChange={setScheduleOpen}
           portfolioId={portfolioId}

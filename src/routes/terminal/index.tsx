@@ -34,6 +34,7 @@ function TerminalHomePage() {
     userDisplayName,
     recentCashActivity,
     pendingWithdrawalRequests,
+    paperTradingEnabled,
   } = Route.useLoaderData();
   const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
@@ -101,7 +102,7 @@ function TerminalHomePage() {
           Trade
         </button>
         {portfolios[0] ? (
-          <CashManagementActions portfolios={portfolios} />
+          <CashManagementActions portfolios={portfolios} paperTradingEnabled={paperTradingEnabled} />
         ) : null}
       </section>
 

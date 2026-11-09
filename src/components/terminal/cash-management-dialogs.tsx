@@ -346,8 +346,10 @@ function CashPortfolioSwitcher({
 
 export function CashManagementActions({
   portfolios,
+  paperTradingEnabled = false,
 }: {
   portfolios: CashPortfolioOption[];
+  paperTradingEnabled?: boolean;
 }) {
   const user = useCurrentUser();
   const [selectedPortfolioId, setSelectedPortfolioId] = useState(portfolios[0]?.id ?? "");
@@ -419,6 +421,7 @@ export function CashManagementActions({
         portfolioName={selectedPortfolio.name}
         onPortfolioChange={setSelectedPortfolioId}
         onVerifyNow={openVerification}
+        paperTradingEnabled={paperTradingEnabled}
       />
       <WithdrawalDialog
         open={withdrawalOpen}
@@ -428,6 +431,7 @@ export function CashManagementActions({
         portfolioName={selectedPortfolio.name}
         onPortfolioChange={setSelectedPortfolioId}
         onVerifyNow={openVerification}
+        paperTradingEnabled={paperTradingEnabled}
       />
       <CashTransferDialog
         open={transferOpen}
@@ -435,11 +439,11 @@ export function CashManagementActions({
         portfolios={portfolios}
         initialFromPortfolioId={selectedPortfolio.id}
       />
-      <MinecraftVerificationDialog
+      {!paperTradingEnabled ? <MinecraftVerificationDialog
         open={verificationOpen}
         onOpenChange={setVerificationOpen}
         portfolioId={selectedPortfolio.id}
-      />
+      /> : null}
     </>
   );
 }
@@ -653,6 +657,7 @@ function DepositDialog({
   portfolioName,
   onPortfolioChange,
   onVerifyNow,
+  paperTradingEnabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -661,6 +666,7 @@ function DepositDialog({
   portfolioName: string;
   onPortfolioChange: (portfolioId: string) => void;
   onVerifyNow: () => void;
+  paperTradingEnabled?: boolean;
 }) {
   const user = useCurrentUser();
   const stateFn = useServerFn(getTerminalCashManagementStateFn);
@@ -724,14 +730,14 @@ function DepositDialog({
   }, [portfolioId, stateFn]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || paperTradingEnabled) return;
     setError(null);
     setCredited(false);
     void loadState().catch((loadError) => setError(errorMessage(loadError)));
-  }, [loadState, open]);
+  }, [loadState, open, paperTradingEnabled]);
 
   useEffect(() => {
-    if (!open || !instruction) return;
+    if (!open || paperTradingEnabled || !instruction) return;
     let cancelled = false;
     let timer: number | undefined;
     const poll = async () => {
@@ -750,7 +756,7 @@ function DepositDialog({
       cancelled = true;
       if (timer != null) window.clearTimeout(timer);
     };
-  }, [instruction, loadState, open]);
+  }, [instruction, loadState, open, paperTradingEnabled]);
 
   async function makeCommand() {
     setBusy(true);
@@ -809,6 +815,11 @@ function DepositDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {paperTradingEnabled ? (
+          <div role="status" className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 text-[13px] leading-relaxed text-[var(--terminal-muted)]">
+            Deposits are disabled while paper trading is enabled. Paper accounts use simulated cash and do not accept real deposits.
+          </div>
+        ) : <>
         <CashPortfolioSwitcher
           portfolios={portfolios}
           portfolioId={portfolioId}
@@ -939,6 +950,7 @@ function DepositDialog({
         )}
         {error ? <p role="alert" className="text-[12px] text-[var(--terminal-red)]">{error}</p> : null}
         {copyError ? <p role="status" className="text-[12px] text-[var(--terminal-muted)]">{copyError}</p> : null}
+        </>}
       </DialogContent>
     </Dialog>
   );
@@ -952,6 +964,7 @@ function WithdrawalDialog({
   portfolioName,
   onPortfolioChange,
   onVerifyNow,
+  paperTradingEnabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -960,6 +973,7 @@ function WithdrawalDialog({
   portfolioName: string;
   onPortfolioChange: (portfolioId: string) => void;
   onVerifyNow: () => void;
+  paperTradingEnabled?: boolean;
 }) {
   const user = useCurrentUser();
   const router = useRouter();
@@ -979,7 +993,7 @@ function WithdrawalDialog({
   }, [portfolioId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || paperTradingEnabled) return;
     let cancelled = false;
     setError(null);
     void stateFn({ data: { portfolioId } })
@@ -992,7 +1006,7 @@ function WithdrawalDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, portfolioId, stateFn]);
+  }, [open, paperTradingEnabled, portfolioId, stateFn]);
 
   async function submitRequest() {
     setBusy(true);
@@ -1026,6 +1040,11 @@ function WithdrawalDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {paperTradingEnabled ? (
+          <div role="status" className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 text-[13px] leading-relaxed text-[var(--terminal-muted)]">
+            Withdrawals are disabled while paper trading is enabled. Paper cash cannot be paid out to a real account.
+          </div>
+        ) : <>
         <CashPortfolioSwitcher
           portfolios={portfolios}
           portfolioId={portfolioId}
@@ -1087,6 +1106,7 @@ function WithdrawalDialog({
           </div>
         )}
         {error ? <p role="alert" className="text-[12px] text-[var(--terminal-red)]">{error}</p> : null}
+        </>}
       </DialogContent>
     </Dialog>
   );

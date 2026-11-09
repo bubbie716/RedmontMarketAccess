@@ -1,5 +1,6 @@
 import { recordOpsJobRunDetail } from "@/server/ops-job-run.service";
 import { executeDueTerminalScheduledTrades } from "@/server/terminal-scheduled-trade-executor.service";
+import { isPaperTradingEnabled } from "@/server/paper-trading-mode.service";
 
 export const TERMINAL_SCHEDULED_TRADES_JOB_KEY = "terminal_scheduled_trades";
 
@@ -11,6 +12,12 @@ export async function runTerminalScheduledTradesJob(): Promise<{
   result: Awaited<ReturnType<typeof executeDueTerminalScheduledTrades>>;
   error?: string;
 }> {
+  if (isPaperTradingEnabled()) {
+    return {
+      ok: true,
+      result: { dueCount: 0, submittedCount: 0, failedCount: 0, skippedCount: 0, deferredCount: 0 },
+    };
+  }
   const startedAt = new Date();
 
   try {

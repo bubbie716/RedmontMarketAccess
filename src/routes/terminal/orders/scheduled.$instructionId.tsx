@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   cancelScheduledTradeFn,
@@ -16,7 +16,17 @@ export const Route = createFileRoute("/terminal/orders/scheduled/$instructionId"
   validateSearch: (search: Record<string, unknown>) => ({
     site: readDevSiteFromSearch(search) ?? "terminal",
   }),
-  loader: ({ params }) => fetchScheduledTradeDetailFn({ data: params.instructionId }),
+  loader: async ({ params }) => {
+    const detail = await fetchScheduledTradeDetailFn({ data: params.instructionId });
+    if (!detail) {
+      throw redirect({
+        to: "/terminal/orders",
+        search: { tab: "orders", status: "all", side: "all" },
+        replace: true,
+      });
+    }
+    return detail;
+  },
   pendingComponent: () => <RoutePendingFallback label="Loading scheduled trade" page="scheduled-trade" />,
   head: () => ({ meta: [{ title: "Scheduled trade — Redmont Market Access" }] }),
   component: ScheduledTradeDetailPage,

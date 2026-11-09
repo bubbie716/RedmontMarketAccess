@@ -70,6 +70,7 @@ export function ScheduleTradeSheet({
   allowSymbolEdit = false,
   defaultQuantity,
   onCreated,
+  disabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -79,6 +80,7 @@ export function ScheduleTradeSheet({
   allowSymbolEdit?: boolean;
   defaultQuantity?: number;
   onCreated?: (detail: ScheduledTradeDetail) => void;
+  disabled?: boolean;
 }) {
   const navigate = useNavigate();
   const previewFn = useServerFn(previewScheduledTradeFn);
@@ -145,6 +147,7 @@ export function ScheduleTradeSheet({
   };
 
   async function runPreview() {
+    if (disabled) return;
     setError(null);
     try {
       const nextPreview = await previewFn({ data: payload });
@@ -161,6 +164,7 @@ export function ScheduleTradeSheet({
   }
 
   async function runSubmit() {
+    if (disabled) return;
     setError(null);
     let startedAt = Date.now();
     try {
@@ -187,7 +191,13 @@ export function ScheduleTradeSheet({
 
   const body = (
     <div className="space-y-4 text-[13px]">
-      {step === "details" ? (
+      {disabled ? (
+        <div role="status" className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 leading-relaxed text-[var(--terminal-muted)]">
+          <p className="font-medium text-[var(--terminal-text)]">Scheduled orders are disabled</p>
+          <p className="mt-1">You can still place immediate paper orders using live TSE prices.</p>
+        </div>
+      ) : null}
+      {!disabled && step === "details" ? (
         <>
           {allowSymbolEdit ? (
             <label className="block">
@@ -286,7 +296,7 @@ export function ScheduleTradeSheet({
         </>
       ) : null}
 
-      {step === "review" && preview ? (
+      {!disabled && step === "review" && preview ? (
         <>
           <dl className="grid grid-cols-2 gap-3">
             <div>
@@ -399,11 +409,11 @@ export function ScheduleTradeSheet({
         </>
       ) : null}
 
-      {step === "submitting" ? (
+      {!disabled && step === "submitting" ? (
         <TerminalProcessProcessing label="Creating schedule…" />
       ) : null}
 
-      {step === "success" && result ? (
+      {!disabled && step === "success" && result ? (
         <TerminalProcessResult
           kind="success"
           title={`Scheduled ${result.side} ${sizeLabel} ${result.symbol}`}
@@ -427,7 +437,7 @@ export function ScheduleTradeSheet({
         />
       ) : null}
 
-      {step === "error" ? (
+      {!disabled && step === "error" ? (
         <TerminalProcessError
           title="Could not create schedule"
           message={error ?? "Something went wrong."}

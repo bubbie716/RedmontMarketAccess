@@ -42,6 +42,11 @@ async function isUiLab(): Promise<boolean> {
   return isUiLabMode();
 }
 
+async function isPaperTradingMode(): Promise<boolean> {
+  const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
+  return isPaperTradingEnabled();
+}
+
 async function recordTerminalOrderAudit(input: {
   user: { id: string; discordId: string };
   order: OrderPreviewInput;
@@ -93,6 +98,8 @@ function auditErrorReason(error: unknown): string {
 export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async () => {
   const user = await requireTerminalUser({ allowTermsPending: true });
 
+  const paperTradingEnabled = await isPaperTradingMode();
+
   if (await isUiLab()) {
     const { listUiLabTerminalPortfolios } = await import(
       "@/lib/terminal/ui-lab/ui-lab-terminal-portfolio"
@@ -114,6 +121,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
       pendingWithdrawalRequests: [],
       userDisplayName: user.minecraftUsername || user.discordUsername,
       persistence: "ui_lab" as const,
+      paperTradingEnabled,
     };
   }
 
@@ -126,7 +134,14 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
       pendingWithdrawalRequests: [],
       userDisplayName: user.minecraftUsername || user.discordUsername,
       persistence: "database" as const,
+      paperTradingEnabled,
     };
+  }
+
+  if (paperTradingEnabled) {
+    const { getTseClient } = await import("@/lib/terminal/tse-client");
+    const { getPaperHome } = await import("@/server/terminal-paper-trading.service");
+    return getPaperHome(user, getTseClient({ userId: user.id }));
   }
 
   const { listAccessibleTerminalPortfolios, TerminalPersistenceUnavailableError } = await import(
@@ -214,6 +229,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
       ...cashOverview,
       userDisplayName: user.minecraftUsername || user.discordUsername,
       persistence: "database" as const,
+      paperTradingEnabled,
     };
   } catch (error) {
     if (error instanceof TerminalPersistenceUnavailableError) {
@@ -226,6 +242,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
         userDisplayName: user.minecraftUsername || user.discordUsername,
         persistence: "unavailable" as const,
         persistenceError: error.message,
+        paperTradingEnabled,
       };
     }
     throw error;
@@ -353,6 +370,19 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
         portfolios,
         selectedPortfolio,
       };
+    }
+
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { getPaperSecurityContext } = await import("@/server/terminal-paper-trading.service");
+      return getPaperSecurityContext(
+        user,
+        symbol,
+        instrumentKind,
+        data.portfolioId,
+        getTseClient({ userId: user.id }),
+        ranges,
+      );
     }
 
     const {
@@ -529,6 +559,12 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
         activity: activity.filter((row) => !isPublicCryptoActivity(row)),
         portfolioUnavailable: false as const,
       };
+    }
+
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { getPaperPortfolioPage } = await import("@/server/terminal-paper-trading.service");
+      return getPaperPortfolioPage(user, data.portfolioId, getTseClient({ userId: user.id }));
     }
 
     const {
@@ -712,6 +748,12 @@ export const fetchTerminalOrders = createServerFn({ method: "GET" })
       };
     }
 
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { getPaperOrdersPage } = await import("@/server/terminal-paper-trading.service");
+      return getPaperOrdersPage(user, data.portfolioId, getTseClient({ userId: user.id }));
+    }
+
     const {
       listAccessibleTerminalPortfolios,
       resolveTerminalPortfolioId,
@@ -768,6 +810,12 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
       };
     }
 
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { previewPaperOrder } = await import("@/server/terminal-paper-trading.service");
+      return previewPaperOrder(user, order, getTseClient({ userId: user.id }));
+    }
+
     if (await isUiLab()) {
       const { getUiLabTerminalPortfolio } = await import(
         "@/lib/terminal/ui-lab/ui-lab-terminal-portfolio"
@@ -814,6 +862,12 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
         errors: [reason],
         code: "portfolio_required" as const,
       };
+    }
+
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { submitPaperOrder } = await import("@/server/terminal-paper-trading.service");
+      return submitPaperOrder(user, order, getTseClient({ userId: user.id }));
     }
 
     if (await isUiLab()) {
@@ -892,6 +946,11 @@ export const cancelTerminalOrder = createServerFn({ method: "POST" })
   .validator((input: { portfolioId: string; orderId: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
+
+    if (await isPaperTradingMode()) {
+      const { cancelPaperOrder } = await import("@/server/terminal-paper-trading.service");
+      return cancelPaperOrder(user, data.portfolioId, data.orderId);
+    }
 
     if (await isUiLab()) {
       const { getUiLabTerminalPortfolio } = await import(
@@ -1005,6 +1064,10 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
       throw new Error("This symbol is not available.");
     }
     const symbol = requestedSymbol;
+    const paperTradingEnabled = await isPaperTradingMode();
+    if (paperTradingEnabled && symbol && isTerminalCryptoSymbol(symbol)) {
+      throw new Error("This symbol is not available for paper trading.");
+    }
     const { LAUNCH_ASSET_SYMBOLS } = await import("@/lib/terminal/crypto/crypto-constants");
     const isCryptoSymbol =
       symbol != null && (LAUNCH_ASSET_SYMBOLS as readonly string[]).includes(symbol);
@@ -1176,6 +1239,12 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
       };
     }
 
+    if (paperTradingEnabled) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { getPaperQuickTradeContext } = await import("@/server/terminal-paper-trading.service");
+      return getPaperQuickTradeContext(user, symbol, data.portfolioId, getTseClient({ userId: user.id }));
+    }
+
     if (await isUiLab()) {
       const {
         listUiLabTerminalPortfolios,
@@ -1321,6 +1390,10 @@ export const createTerminalPortfolioFn = createServerFn({ method: "POST" })
   .validator((input: CreateTerminalPortfolioInput) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
+    if (await isPaperTradingMode()) {
+      const { createPaperPortfolio } = await import("@/server/terminal-paper-trading.service");
+      return createPaperPortfolio(user, data);
+    }
     if (await isUiLab()) {
       const {
         createUiLabTerminalPortfolio,
@@ -1346,6 +1419,10 @@ export const renameTerminalPortfolioFn = createServerFn({ method: "POST" })
   .validator((input: { portfolioId: string; name: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
+    if (await isPaperTradingMode()) {
+      const { renamePaperPortfolio } = await import("@/server/terminal-paper-trading.service");
+      return renamePaperPortfolio(user, data.portfolioId, data.name);
+    }
     if (await isUiLab()) {
       const { renameUiLabTerminalPortfolio } = await import(
         "@/lib/terminal/ui-lab/ui-lab-terminal-portfolio"
@@ -1360,6 +1437,10 @@ export const archiveTerminalPortfolioFn = createServerFn({ method: "POST" })
   .validator((portfolioId: string) => portfolioId)
   .handler(async ({ data: portfolioId }) => {
     const user = await requireTerminalUser();
+    if (await isPaperTradingMode()) {
+      const { archivePaperPortfolio } = await import("@/server/terminal-paper-trading.service");
+      return archivePaperPortfolio(user, portfolioId);
+    }
     if (await isUiLab()) {
       const { archiveUiLabTerminalPortfolio } = await import(
         "@/lib/terminal/ui-lab/ui-lab-terminal-portfolio"
@@ -1374,6 +1455,11 @@ export const selectTerminalPortfolioFn = createServerFn({ method: "POST" })
   .validator((portfolioId: string) => portfolioId)
   .handler(async ({ data: portfolioId }) => {
     const user = await requireTerminalUser();
+    if (await isPaperTradingMode()) {
+      const { getTseClient } = await import("@/lib/terminal/tse-client");
+      const { selectPaperPortfolio } = await import("@/server/terminal-paper-trading.service");
+      return selectPaperPortfolio(user, portfolioId, getTseClient({ userId: user.id }));
+    }
     if (await isUiLab()) {
       const { rememberUiLabSelectedPortfolio, getUiLabTerminalPortfolio } = await import(
         "@/lib/terminal/ui-lab/ui-lab-terminal-portfolio"

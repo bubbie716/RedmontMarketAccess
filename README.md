@@ -28,6 +28,14 @@ Deposit polling is scheduled by a systemd timer on the Linux mini PC. See [the m
 
 Scheduled-trade execution is also triggered by a separate systemd timer on the Linux mini PC. See [the scheduled-trade timer guide](./docs/mini-pc-scheduled-trades-cron.md). It reuses the deposit poller's site URL and cron secret.
 
+## Paper trading
+
+`ROBINHOOD_PAPER_TRADING` is a server-only, global switch and defaults to `false`. When enabled, customers use a separate paper ledger with $100,000 in one initial Paper portfolio. They can create additional paper portfolios, transfer paper cash between them, and place simulated stock or bond orders using read-only live TSE market data. Paper balances, holdings, orders, and activity are stored separately from the live customer ledger and are not included in Discord bot finance reports.
+
+Paper mode blocks deposits, withdrawals, account verification, TSE order submission/cancellation, and scheduled-order creation or execution. Their website entry points remain visible and explain that the action is disabled; paper portfolio transfers remain available. The treasury and bond-cashflow pollers skip work, while the website keeps market and quote reads available. Existing live scheduled-order records remain visible in Activity, but their execution timer skips them while paper mode is on. Review or cancel any live schedules before switching the mode back off, since they can become eligible for execution again afterward.
+
+Before enabling paper mode on a deployed website, apply the `TerminalPaperAccount` migration to the intended RMA database after verifying its target and migration history. The app does not apply this migration automatically. Set `ROBINHOOD_PAPER_TRADING=true` only in the website server environment; do not add it to the separate Discord bot environment. Keep the setting off in normal live operation.
+
 Use a dedicated Redmont Market Access database and credentials. No secret values belong in source control.
 
 ## Discord bot

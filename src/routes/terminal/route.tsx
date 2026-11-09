@@ -13,12 +13,14 @@ export const Route = createFileRoute("/terminal")({
         mode: home.mode,
         marketStatus: home.dashboard.marketStatus,
         marketDataAvailable: home.dashboard.marketDataAvailable,
+        paperTradingEnabled: home.paperTradingEnabled,
       };
     } catch {
       return {
         mode: "unavailable" as const,
         marketStatus: null,
         marketDataAvailable: false,
+        paperTradingEnabled: false,
       };
     }
   },
@@ -26,12 +28,13 @@ export const Route = createFileRoute("/terminal")({
 });
 
 function TerminalLayoutRoute() {
-  const { mode, marketStatus, marketDataAvailable } = Route.useLoaderData();
+  const { mode, marketStatus, marketDataAvailable, paperTradingEnabled } = Route.useLoaderData();
   return (
     <TerminalAppShell
       mode={mode}
       marketStatus={marketStatus}
       marketDataAvailable={marketDataAvailable}
+      paperTradingEnabled={paperTradingEnabled}
     >
       <Outlet />
     </TerminalAppShell>

@@ -2,9 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { handleCronRoute } from "@/lib/cron/cron-http";
 import { pollTreasuryDeposits } from "@/server/terminal-cash-management.service";
 import { pollTseBondCashflows } from "@/server/terminal-bond-cashflow.service";
+import { isPaperTradingEnabled } from "@/server/paper-trading-mode.service";
 
 // The mini PC timer calls this route every 5 seconds; run one check per invocation.
 async function runExecutor() {
+  if (isPaperTradingEnabled()) {
+    return { ok: true, skipped: "paper_trading_enabled", treasuryDeposits: null, bondCashflows: null };
+  }
   const treasuryDeposits = await pollTreasuryDeposits();
   const bondCashflows = await pollTseBondCashflows();
   return {

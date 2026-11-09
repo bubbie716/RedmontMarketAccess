@@ -374,6 +374,7 @@ model User {
   terminalSettings                           UserTerminalSettings?
   terminalPortfoliosOwned                    TerminalPortfolio[]                  @relation("TerminalPortfolioOwnerUser")
   terminalPortfoliosCreated                  TerminalPortfolio[]                  @relation("TerminalPortfolioCreator")
+  terminalPaperAccount                        TerminalPaperAccount?
   terminalOrdersCreated                      TerminalOrder[]                      @relation("TerminalOrderCreatedBy")
   minecraftVerificationChallenges             MinecraftVerificationChallenge[]
   terminalDepositInstructions                 TerminalDepositInstruction[]
@@ -621,6 +622,19 @@ model TerminalPortfolio {
   @@index([ownerUserId, status])
   @@index([createdByUserId])
   @@index([isDefault])
+}
+
+/// Separate paper-trading ledger. Never shares rows with live customer balances or orders.
+model TerminalPaperAccount {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  state     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
 }
 
 model MinecraftVerificationChallenge {

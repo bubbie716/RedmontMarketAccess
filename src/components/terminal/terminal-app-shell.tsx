@@ -56,7 +56,7 @@ export function UiLabDataBanner({ mode }: { mode: TseDataSourceMode }) {
   );
 }
 
-function MarketDataNotice() {
+function MarketDataNotice({ paperTradingEnabled = false }: { paperTradingEnabled?: boolean }) {
   return (
     <div
       role="status"
@@ -65,8 +65,9 @@ function MarketDataNotice() {
       <div className="mx-auto flex min-h-12 max-w-[1400px] items-center justify-center gap-2 px-4 py-2 text-center text-[13px] text-[var(--terminal-muted)] sm:text-[14px]">
         <Info className="size-4 shrink-0" aria-hidden />
         <p>
-          Stock market data is currently unavailable. Your portfolio details and local cash records
-          remain available.
+          {paperTradingEnabled
+            ? "Paper trading is enabled. Use live TSE prices in a separate practice account; paper portfolio transfers remain available. Real deposits and withdrawals are disabled."
+            : "Stock market data is currently unavailable. Your portfolio details and local cash records remain available."}
         </p>
       </div>
     </div>
@@ -106,9 +107,7 @@ function useSymbolSearch() {
     }
     const handle = window.setTimeout(() => {
       void searchFn({ data: query })
-        .then((rows) =>
-          setResults(rows.filter((row) => row.instrumentKind !== "CRYPTO").slice(0, 8)),
-        )
+        .then((rows) => setResults(rows.slice(0, 8)))
         .catch(() => setResults([]));
     }, 180);
     return () => window.clearTimeout(handle);
@@ -435,11 +434,13 @@ export function TerminalAppShell({
   mode,
   marketStatus,
   marketDataAvailable,
+  paperTradingEnabled = false,
 }: {
   children: React.ReactNode;
   mode: TseDataSourceMode;
   marketStatus?: MarketStatusSnapshot | null;
   marketDataAvailable: boolean;
+  paperTradingEnabled?: boolean;
 }) {
   const title = useMemo(() => "Redmont Market Access", []);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -447,7 +448,11 @@ export function TerminalAppShell({
     <div className="terminal-shell">
       <UiLabDataBanner mode={mode} />
       <TerminalTopNav marketStatus={marketStatus} marketDataAvailable={marketDataAvailable} />
-      {!marketDataAvailable ? <MarketDataNotice /> : null}
+      {paperTradingEnabled ? (
+        <MarketDataNotice paperTradingEnabled />
+      ) : !marketDataAvailable ? (
+        <MarketDataNotice />
+      ) : null}
       <main className="terminal-content">
         <div key={pathname} className="route-content-enter min-w-0">
           {children}
