@@ -12,6 +12,11 @@ export type OrderStatus = "open" | "filled" | "cancelled" | "rejected" | "partia
 
 export type TerminalPortfolioOwnerTypeCode = "personal" | "business";
 export type TerminalPortfolioStatusCode = "active" | "archived";
+export type TerminalBusinessTypeCode =
+  | "LLC"
+  | "CORPORATION"
+  | "SOLE_PROPRIETORSHIP"
+  | "GOVERNMENT";
 
 export type TerminalBusinessAccountSummary = {
   id: string;

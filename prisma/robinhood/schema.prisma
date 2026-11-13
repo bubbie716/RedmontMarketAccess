@@ -198,6 +198,13 @@ enum TerminalPortfolioOwnerType {
   BUSINESS
 }
 
+enum TerminalBusinessType {
+  LLC
+  CORPORATION
+  SOLE_PROPRIETORSHIP
+  GOVERNMENT
+}
+
 enum TerminalPortfolioStatus {
   ACTIVE
   ARCHIVED
@@ -630,12 +637,14 @@ model TerminalPortfolio {
 }
 
 model TerminalBusinessAccount {
-  id          String   @id @default(cuid())
-  ownerUserId String
-  legalName   String
-  description String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String                @id @default(cuid())
+  ownerUserId      String
+  legalName        String
+  businessType     TerminalBusinessType?
+  companyDocketUrl String?
+  description      String
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   owner      User                   @relation("TerminalBusinessAccountOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   portfolios TerminalPortfolio[]

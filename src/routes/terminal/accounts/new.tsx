@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useId, useState, type FormEvent } from "react";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { createTerminalBusinessAccountFn } from "@/lib/terminal/business-account.functions";
+import type { TerminalBusinessTypeCode } from "@/lib/terminal/types";
 
 export const Route = createFileRoute("/terminal/accounts/new")({
   head: () => ({ meta: [{ title: "Open a business account — Redmont Market Access" }] }),
@@ -13,8 +14,12 @@ function OpenBusinessAccountPage() {
   const navigate = useNavigate();
   const createAccount = useServerFn(createTerminalBusinessAccountFn);
   const legalNameId = useId();
+  const businessTypeId = useId();
+  const companyDocketUrlId = useId();
   const descriptionId = useId();
   const [legalName, setLegalName] = useState("");
+  const [businessType, setBusinessType] = useState<TerminalBusinessTypeCode | "">("");
+  const [companyDocketUrl, setCompanyDocketUrl] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +30,14 @@ function OpenBusinessAccountPage() {
     setBusy(true);
     setError(null);
     try {
-      await createAccount({ data: { legalName, description } });
+      await createAccount({
+        data: {
+          legalName,
+          businessType: businessType as TerminalBusinessTypeCode,
+          companyDocketUrl,
+          description,
+        },
+      });
       await navigate({ to: "/terminal" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not open the business account.");
@@ -33,6 +45,8 @@ function OpenBusinessAccountPage() {
       setBusy(false);
     }
   }
+
+  const requiresCompanyDocket = businessType === "LLC" || businessType === "CORPORATION";
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-7 py-8 sm:py-12">
@@ -82,6 +96,56 @@ function OpenBusinessAccountPage() {
           />
         </label>
 
+        <label htmlFor={businessTypeId} className="block space-y-1.5">
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+            Business type
+          </span>
+          <select
+            id={businessTypeId}
+            required
+            value={businessType}
+            onChange={(event) => {
+              const nextType = event.target.value as TerminalBusinessTypeCode | "";
+              setBusinessType(nextType);
+              if (nextType !== "LLC" && nextType !== "CORPORATION") setCompanyDocketUrl("");
+            }}
+            disabled={busy}
+            className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
+          >
+            <option value="">Select business type</option>
+            <option value="LLC">LLC</option>
+            <option value="CORPORATION">Corporation</option>
+            <option value="SOLE_PROPRIETORSHIP">Sole proprietorship</option>
+            <option value="GOVERNMENT">Government</option>
+          </select>
+        </label>
+
+        {requiresCompanyDocket ? (
+          <label htmlFor={companyDocketUrlId} className="block space-y-1.5">
+            <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+              Company docket link
+            </span>
+            <input
+              id={companyDocketUrlId}
+              type="url"
+              required
+              pattern="https://www\\.democracycraft\\.net/threads/.+"
+              title="Use a link starting with https://www.democracycraft.net/threads/"
+              maxLength={2_048}
+              autoComplete="url"
+              placeholder="https://www.democracycraft.net/threads/your-company.12345/"
+              value={companyDocketUrl}
+              onChange={(event) => setCompanyDocketUrl(event.target.value)}
+              disabled={busy}
+              className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)] disabled:opacity-60"
+            />
+            <span className="block text-[12px] leading-relaxed text-[var(--terminal-muted)]">
+              Required for LLCs and corporations. The link must start with
+              {" "}https://www.democracycraft.net/threads/.
+            </span>
+          </label>
+        ) : null}
+
         <label htmlFor={descriptionId} className="block space-y-1.5">
           <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
             Business description
@@ -116,7 +180,7 @@ function OpenBusinessAccountPage() {
           </Link>
           <button
             type="submit"
-            disabled={busy || !legalName.trim() || !description.trim()}
+            disabled={busy || !legalName.trim() || !businessType || !description.trim()}
             className="inline-flex min-h-10 items-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Opening account…" : "Open account"}

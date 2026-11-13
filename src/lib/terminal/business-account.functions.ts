@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { TerminalBusinessTypeCode } from "@/lib/terminal/types";
 
 async function requireBusinessAccountUser() {
   const { requireAuth } = await import("@/server/auth.service");
@@ -42,7 +43,14 @@ export const setActiveTerminalBusinessAccountFn = createServerFn({ method: "POST
   });
 
 export const createTerminalBusinessAccountFn = createServerFn({ method: "POST" })
-  .validator((input: { legalName: string; description: string }) => input)
+  .validator(
+    (input: {
+      legalName: string;
+      businessType: TerminalBusinessTypeCode;
+      companyDocketUrl?: string;
+      description: string;
+    }) => input,
+  )
   .handler(async ({ data }) => {
     const user = await requireBusinessAccountUser();
     const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");

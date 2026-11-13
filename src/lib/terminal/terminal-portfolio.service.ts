@@ -3,6 +3,7 @@ import { personalPortfolioCapabilities } from "@/lib/terminal/portfolio-auth";
 import type {
   TerminalAccountSwitcherContext,
   TerminalBusinessAccountSummary,
+  TerminalBusinessTypeCode,
   TerminalPortfolioSummary,
 } from "@/lib/terminal/types";
 import { serializeMoney } from "@/lib/terminal/terminal-decimal";
@@ -252,12 +253,45 @@ export async function setActiveTerminalBusinessAccount(
 
 export async function createTerminalBusinessAccount(
   user: RobinhoodUser,
-  input: { legalName: string; description: string },
+  input: {
+    legalName: string;
+    businessType: TerminalBusinessTypeCode;
+    companyDocketUrl?: string;
+    description: string;
+  },
 ): Promise<TerminalBusinessAccountSummary> {
   const legalName = input.legalName.trim();
   const description = input.description.trim();
+  const businessType = input.businessType;
+  const companyDocketUrl = input.companyDocketUrl?.trim() ?? "";
+  const requiresCompanyDocket = businessType === "LLC" || businessType === "CORPORATION";
   if (!legalName) throw new Error("Legal business name is required.");
   if (legalName.length > 160) throw new Error("Legal business name must be 160 characters or fewer.");
+  if (!(["LLC", "CORPORATION", "SOLE_PROPRIETORSHIP", "GOVERNMENT"] as const).includes(businessType)) {
+    throw new Error("Select a business type.");
+  }
+  if (requiresCompanyDocket && !companyDocketUrl) {
+    throw new Error("A company docket link is required for LLCs and corporations.");
+  }
+  if (requiresCompanyDocket) {
+    let parsedDocketUrl: URL;
+    try {
+      parsedDocketUrl = new URL(companyDocketUrl);
+    } catch {
+      throw new Error("Enter a valid company docket link.");
+    }
+    if (
+      parsedDocketUrl.protocol !== "https:" ||
+      parsedDocketUrl.hostname !== "www.democracycraft.net" ||
+      !parsedDocketUrl.pathname.startsWith("/threads/") ||
+      parsedDocketUrl.pathname.length <= "/threads/".length ||
+      parsedDocketUrl.username ||
+      parsedDocketUrl.password
+    ) {
+      throw new Error("Company docket links must start with https://www.democracycraft.net/threads/.");
+    }
+  }
+  if (companyDocketUrl.length > 2_048) throw new Error("Company docket links must be 2,048 characters or fewer.");
   if (!description) throw new Error("Business description is required.");
   if (description.length > 1_000) throw new Error("Business description must be 1,000 characters or fewer.");
 
@@ -265,7 +299,13 @@ export async function createTerminalBusinessAccount(
   try {
     const result = await prisma.$transaction(async (tx) => {
       const account = await tx.terminalBusinessAccount.create({
-        data: { ownerUserId: user.id, legalName, description },
+        data: {
+          ownerUserId: user.id,
+          legalName,
+          businessType,
+          companyDocketUrl: requiresCompanyDocket ? companyDocketUrl : null,
+          description,
+        },
       });
       const portfolio = await tx.terminalPortfolio.create({
         data: {
@@ -298,6 +338,7 @@ export async function createTerminalBusinessAccount(
           outcome: "SUCCEEDED",
           businessAccountId: account.id,
           legalBusinessName: account.legalName,
+          businessType: account.businessType,
         },
       };
       const { writeAuditLogInTransaction } = await import("@/server/audit.service");
