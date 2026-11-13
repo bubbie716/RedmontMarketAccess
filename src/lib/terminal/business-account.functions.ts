@@ -49,6 +49,7 @@ export const createTerminalBusinessAccountFn = createServerFn({ method: "POST" }
       businessType: TerminalBusinessTypeCode;
       companyDocketUrl?: string;
       description: string;
+      authorizationConfirmed: boolean;
     }) => input,
   )
   .handler(async ({ data }) => {

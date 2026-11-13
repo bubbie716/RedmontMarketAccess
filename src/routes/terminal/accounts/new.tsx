@@ -17,10 +17,12 @@ function OpenBusinessAccountPage() {
   const businessTypeId = useId();
   const companyDocketUrlId = useId();
   const descriptionId = useId();
+  const authorizationId = useId();
   const [legalName, setLegalName] = useState("");
   const [businessType, setBusinessType] = useState<TerminalBusinessTypeCode | "">("");
   const [companyDocketUrl, setCompanyDocketUrl] = useState("");
   const [description, setDescription] = useState("");
+  const [authorizationConfirmed, setAuthorizationConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +38,7 @@ function OpenBusinessAccountPage() {
           businessType: businessType as TerminalBusinessTypeCode,
           companyDocketUrl,
           description,
+          authorizationConfirmed,
         },
       });
       await navigate({ to: "/terminal" });
@@ -90,7 +93,10 @@ function OpenBusinessAccountPage() {
             maxLength={160}
             autoComplete="organization"
             value={legalName}
-            onChange={(event) => setLegalName(event.target.value)}
+            onChange={(event) => {
+              setLegalName(event.target.value);
+              setAuthorizationConfirmed(false);
+            }}
             disabled={busy}
             className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
           />
@@ -116,7 +122,6 @@ function OpenBusinessAccountPage() {
             <option value="LLC">LLC</option>
             <option value="CORPORATION">Corporation</option>
             <option value="SOLE_PROPRIETORSHIP">Sole proprietorship</option>
-            <option value="GOVERNMENT">Government</option>
           </select>
         </label>
 
@@ -165,6 +170,25 @@ function OpenBusinessAccountPage() {
           </span>
         </label>
 
+        <label
+          htmlFor={authorizationId}
+          className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3.5 text-[13px] leading-relaxed text-[var(--terminal-text)]"
+        >
+          <input
+            id={authorizationId}
+            type="checkbox"
+            required
+            checked={authorizationConfirmed}
+            onChange={(event) => setAuthorizationConfirmed(event.target.checked)}
+            disabled={busy}
+            className="mt-0.5 size-4 shrink-0 accent-[var(--terminal-green)]"
+          />
+          <span>
+            I am authorized to open and operate this account for{" "}
+            <span className="font-medium">{legalName.trim() || "the business"}</span>.
+          </span>
+        </label>
+
         {error ? (
           <p role="alert" className="text-[13px] text-[var(--terminal-red)]">
             {error}
@@ -180,7 +204,13 @@ function OpenBusinessAccountPage() {
           </Link>
           <button
             type="submit"
-            disabled={busy || !legalName.trim() || !businessType || !description.trim()}
+            disabled={
+              busy ||
+              !legalName.trim() ||
+              !businessType ||
+              !description.trim() ||
+              !authorizationConfirmed
+            }
             className="inline-flex min-h-10 items-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Opening account…" : "Open account"}

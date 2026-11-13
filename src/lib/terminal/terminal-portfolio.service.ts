@@ -258,6 +258,7 @@ export async function createTerminalBusinessAccount(
     businessType: TerminalBusinessTypeCode;
     companyDocketUrl?: string;
     description: string;
+    authorizationConfirmed: boolean;
   },
 ): Promise<TerminalBusinessAccountSummary> {
   const legalName = input.legalName.trim();
@@ -265,9 +266,12 @@ export async function createTerminalBusinessAccount(
   const businessType = input.businessType;
   const companyDocketUrl = input.companyDocketUrl?.trim() ?? "";
   const requiresCompanyDocket = businessType === "LLC" || businessType === "CORPORATION";
+  if (input.authorizationConfirmed !== true) {
+    throw new Error("Confirm that you are authorized to open and operate this business account.");
+  }
   if (!legalName) throw new Error("Legal business name is required.");
   if (legalName.length > 160) throw new Error("Legal business name must be 160 characters or fewer.");
-  if (!(["LLC", "CORPORATION", "SOLE_PROPRIETORSHIP", "GOVERNMENT"] as const).includes(businessType)) {
+  if (!["LLC", "CORPORATION", "SOLE_PROPRIETORSHIP"].includes(businessType)) {
     throw new Error("Select a business type.");
   }
   if (requiresCompanyDocket && !companyDocketUrl) {
@@ -295,6 +299,8 @@ export async function createTerminalBusinessAccount(
   if (!description) throw new Error("Business description is required.");
   if (description.length > 1_000) throw new Error("Business description must be 1,000 characters or fewer.");
 
+  const authorizationConfirmedAt = new Date();
+  const authorizationStatement = `I am authorized to open and operate this account for ${legalName}.`;
   const prisma = await requirePrisma();
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -304,6 +310,7 @@ export async function createTerminalBusinessAccount(
           legalName,
           businessType,
           companyDocketUrl: requiresCompanyDocket ? companyDocketUrl : null,
+          authorizationConfirmedAt,
           description,
         },
       });
@@ -339,6 +346,8 @@ export async function createTerminalBusinessAccount(
           businessAccountId: account.id,
           legalBusinessName: account.legalName,
           businessType: account.businessType,
+          authorizationStatement,
+          authorizationConfirmedAt: authorizationConfirmedAt.toISOString(),
         },
       };
       const { writeAuditLogInTransaction } = await import("@/server/audit.service");

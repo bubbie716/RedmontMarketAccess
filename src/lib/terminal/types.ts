@@ -15,8 +15,7 @@ export type TerminalPortfolioStatusCode = "active" | "archived";
 export type TerminalBusinessTypeCode =
   | "LLC"
   | "CORPORATION"
-  | "SOLE_PROPRIETORSHIP"
-  | "GOVERNMENT";
+  | "SOLE_PROPRIETORSHIP";
 
 export type TerminalBusinessAccountSummary = {
   id: string;
