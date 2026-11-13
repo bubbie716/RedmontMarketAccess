@@ -10,8 +10,20 @@ export type OrderSide = "buy" | "sell";
 export type OrderType = "market" | "limit";
 export type OrderStatus = "open" | "filled" | "cancelled" | "rejected" | "partial";
 
-export type TerminalPortfolioOwnerTypeCode = "personal";
+export type TerminalPortfolioOwnerTypeCode = "personal" | "business";
 export type TerminalPortfolioStatusCode = "active" | "archived";
+
+export type TerminalBusinessAccountSummary = {
+  id: string;
+  legalName: string;
+  description: string;
+  createdAt: string;
+};
+
+export type TerminalAccountSwitcherContext = {
+  activeBusinessAccountId: string | null;
+  businessAccounts: TerminalBusinessAccountSummary[];
+};
 
 export type PricePoint = {
   t: number;

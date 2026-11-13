@@ -16,7 +16,10 @@ import {
   RmaMutationGuardError,
   type RmaMutationKind,
 } from "@/server/terminal-mutation-guard.service";
-import { resolveTerminalPortfolioId } from "@/lib/terminal/terminal-portfolio.service";
+import {
+  getOwnedTerminalPortfolioForUser,
+  resolveTerminalPortfolioId,
+} from "@/lib/terminal/terminal-portfolio.service";
 import {
   fetchTreasuryTransactionFeed,
   lookupTreasuryPlayer,
@@ -240,10 +243,13 @@ async function assertDepositRoutingReady(): Promise<DepositRoutingReady> {
 export async function getTerminalCashManagementState(
   user: RobinhoodUser,
   requestedPortfolioId?: string | null,
+  allowAnyOwnedPortfolio = false,
 ) {
   requireDatabase();
   const portfolioId = requestedPortfolioId
-    ? await resolveUserPortfolio(user, requestedPortfolioId)
+    ? allowAnyOwnedPortfolio
+      ? (await getOwnedTerminalPortfolioForUser(user, requestedPortfolioId)).id
+      : await resolveUserPortfolio(user, requestedPortfolioId)
     : null;
   const [depositInstruction, pendingWithdrawalRequests, cashAccount] = await Promise.all([
     prisma.terminalDepositInstruction.findFirst({
@@ -965,18 +971,25 @@ export async function transferCashBetweenPortfolios(
 
   const amount = centsDecimal(amountCents);
   const transferId = crypto.randomUUID();
-
   try {
     const result = await prisma.$transaction(async (tx) => {
       await assertCashMutationAllowed(user.id, "transfer", tx);
       const portfolios = await tx.terminalPortfolio.findMany({
         where: {
           id: { in: [input.fromPortfolioId, input.toPortfolioId] },
-          ownerType: "PERSONAL",
           ownerUserId: user.id,
           status: "ACTIVE",
+          OR: [
+            { ownerType: "PERSONAL", businessAccountId: null },
+            {
+              ownerType: "BUSINESS",
+              businessAccount: { is: { ownerUserId: user.id } },
+            },
+          ],
         },
-        select: { id: true, name: true },
+        include: {
+          businessAccount: { select: { legalName: true, ownerUserId: true } },
+        },
       });
       if (portfolios.length !== 2) {
         throw new CashManagementError(
@@ -993,6 +1006,12 @@ export async function transferCashBetweenPortfolios(
           "PORTFOLIO_ACCESS_DENIED",
         );
       }
+      const displayPortfolio = (portfolio: NonNullable<typeof fromPortfolio>) =>
+        portfolio.ownerType === "BUSINESS"
+          ? `${portfolio.name} · ${portfolio.businessAccount?.legalName ?? "Business"}`
+          : `${portfolio.name} · Personal`;
+      const fromPortfolioLabel = displayPortfolio(fromPortfolio);
+      const toPortfolioLabel = displayPortfolio(toPortfolio);
 
       const [fromAccount, toAccount] = await Promise.all([
         tx.terminalPortfolioCashAccount.upsert({
@@ -1038,7 +1057,7 @@ export async function transferCashBetweenPortfolios(
           amount: amount.neg(),
           availableCashAfter: fromBalance.availableCash,
           reservedCashAfter: fromBalance.reservedCash,
-          description: `Cash transfer to ${toPortfolio.name}`,
+          description: `Cash transfer to ${toPortfolioLabel}`,
           idempotencyKey: `${reference}:out`,
         },
         {
@@ -1047,7 +1066,7 @@ export async function transferCashBetweenPortfolios(
           amount,
           availableCashAfter: toBalance.availableCash,
           reservedCashAfter: toBalance.reservedCash,
-          description: `Cash transfer from ${fromPortfolio.name}`,
+          description: `Cash transfer from ${fromPortfolioLabel}`,
           idempotencyKey: `${reference}:in`,
         },
       ];
@@ -1072,7 +1091,7 @@ export async function transferCashBetweenPortfolios(
             kind: "ADJUSTMENT",
             occurredAt: new Date(),
             amount: amount.neg(),
-            description: `Cash transfer to ${toPortfolio.name}`,
+            description: `Cash transfer to ${toPortfolioLabel}`,
             cashAfter: fromBalance.availableCash.add(fromBalance.reservedCash),
           },
           {
@@ -1080,7 +1099,7 @@ export async function transferCashBetweenPortfolios(
             kind: "ADJUSTMENT",
             occurredAt: new Date(),
             amount,
-            description: `Cash transfer from ${fromPortfolio.name}`,
+            description: `Cash transfer from ${fromPortfolioLabel}`,
             cashAfter: toBalance.availableCash.add(toBalance.reservedCash),
           },
         ],
@@ -1093,16 +1112,16 @@ export async function transferCashBetweenPortfolios(
         action: "TERMINAL_CASH_TRANSFERRED",
         entityType: "USER",
         entityId: transferId,
-        description: `Transferred ${formatDollarCents(amountCents)} from ${fromPortfolio.name} to ${toPortfolio.name}`,
+        description: `Transferred ${formatDollarCents(amountCents)} from ${fromPortfolioLabel} to ${toPortfolioLabel}`,
         metadata: {
           source: "CUSTOMER_APP",
           severity: "action",
           outcome: "SUCCEEDED",
           transferId,
           fromPortfolioId: fromPortfolio.id,
-          fromPortfolioName: fromPortfolio.name,
+          fromPortfolioName: fromPortfolioLabel,
           toPortfolioId: toPortfolio.id,
-          toPortfolioName: toPortfolio.name,
+          toPortfolioName: toPortfolioLabel,
           amount: formatDollarCents(amountCents),
           amountCents,
           currency: "FLORIN",
@@ -1116,9 +1135,9 @@ export async function transferCashBetweenPortfolios(
           id: transferId,
           amountCents,
           fromPortfolioId: fromPortfolio.id,
-          fromPortfolioName: fromPortfolio.name,
+          fromPortfolioName: fromPortfolioLabel,
           toPortfolioId: toPortfolio.id,
-          toPortfolioName: toPortfolio.name,
+          toPortfolioName: toPortfolioLabel,
         },
         auditInput,
         auditMetadata,

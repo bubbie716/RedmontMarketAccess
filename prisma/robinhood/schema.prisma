@@ -195,6 +195,7 @@ enum TerminalCryptoCandleInterval {
 
 enum TerminalPortfolioOwnerType {
   PERSONAL
+  BUSINESS
 }
 
 enum TerminalPortfolioStatus {
@@ -374,6 +375,7 @@ model User {
   terminalSettings                           UserTerminalSettings?
   terminalPortfoliosOwned                    TerminalPortfolio[]                  @relation("TerminalPortfolioOwnerUser")
   terminalPortfoliosCreated                  TerminalPortfolio[]                  @relation("TerminalPortfolioCreator")
+  terminalBusinessAccounts                   TerminalBusinessAccount[]             @relation("TerminalBusinessAccountOwner")
   terminalPaperAccount                        TerminalPaperAccount?
   terminalOrdersCreated                      TerminalOrder[]                      @relation("TerminalOrderCreatedBy")
   minecraftVerificationChallenges             MinecraftVerificationChallenge[]
@@ -591,19 +593,21 @@ model PlatformSetting {
 }
 
 model TerminalPortfolio {
-  id              String                     @id @default(cuid())
-  name            String
-  ownerType       TerminalPortfolioOwnerType
-  ownerUserId     String?
-  createdByUserId String
-  status          TerminalPortfolioStatus    @default(ACTIVE)
-  isDefault       Boolean                    @default(false)
-  createdAt       DateTime                   @default(now())
-  updatedAt       DateTime                   @updatedAt
+  id                String                     @id @default(cuid())
+  name              String
+  ownerType         TerminalPortfolioOwnerType
+  ownerUserId       String?
+  businessAccountId String?
+  createdByUserId   String
+  status            TerminalPortfolioStatus    @default(ACTIVE)
+  isDefault         Boolean                    @default(false)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
 
-  ownerUser     User?                  @relation("TerminalPortfolioOwnerUser", fields: [ownerUserId], references: [id], onDelete: Cascade)
-  createdByUser User                   @relation("TerminalPortfolioCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
-  selectedBy    UserTerminalSettings[]
+  ownerUser       User?                    @relation("TerminalPortfolioOwnerUser", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  createdByUser   User                     @relation("TerminalPortfolioCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  businessAccount TerminalBusinessAccount? @relation(fields: [businessAccountId], references: [id], onDelete: Cascade)
+  selectedBy      UserTerminalSettings[]
 
   cashAccount      TerminalPortfolioCashAccount?
   cashLedger       TerminalCashLedgerEntry[]
@@ -612,16 +616,32 @@ model TerminalPortfolio {
   activity         TerminalPortfolioActivity[]
   scheduledTrades  TerminalScheduledTradeInstruction[]
   verificationChallenges MinecraftVerificationChallenge[]
-  depositInstructions TerminalDepositInstruction[]
-  withdrawalRequests TerminalWithdrawalRequest[]
-  treasuryPostings TerminalTreasuryPosting[]
-  depositTransfers TerminalDepositTransfer[]
+  depositInstructions    TerminalDepositInstruction[]
+  withdrawalRequests     TerminalWithdrawalRequest[]
+  treasuryPostings       TerminalTreasuryPosting[]
+  depositTransfers       TerminalDepositTransfer[]
   /// Custodial fictional-crypto ledger wallet (lazy; one per portfolio). Not a blockchain wallet.
   cryptoWallet     TerminalCryptoWallet?
 
   @@index([ownerUserId, status])
+  @@index([businessAccountId, status])
   @@index([createdByUserId])
   @@index([isDefault])
+}
+
+model TerminalBusinessAccount {
+  id          String   @id @default(cuid())
+  ownerUserId String
+  legalName   String
+  description String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner      User                   @relation("TerminalBusinessAccountOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  portfolios TerminalPortfolio[]
+  selectedBy UserTerminalSettings[]
+
+  @@index([ownerUserId, createdAt])
 }
 
 /// Separate paper-trading ledger. Never shares rows with live customer balances or orders.
@@ -771,13 +791,16 @@ model UserTerminalSettings {
   id                      String   @id @default(cuid())
   userId                  String   @unique
   lastSelectedPortfolioId String?
+  activeBusinessAccountId String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  user                  User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lastSelectedPortfolio TerminalPortfolio? @relation(fields: [lastSelectedPortfolioId], references: [id], onDelete: SetNull)
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastSelectedPortfolio TerminalPortfolio?       @relation(fields: [lastSelectedPortfolioId], references: [id], onDelete: SetNull)
+  activeBusinessAccount TerminalBusinessAccount? @relation(fields: [activeBusinessAccountId], references: [id], onDelete: SetNull)
 
   @@index([lastSelectedPortfolioId])
+  @@index([activeBusinessAccountId])
 }
 
 model TerminalPortfolioCashAccount {

@@ -162,9 +162,11 @@ function SearchResultList({
 export function TerminalTopNav({
   marketStatus,
   marketDataAvailable,
+  paperTradingEnabled = false,
 }: {
   marketStatus?: MarketStatusSnapshot | null;
   marketDataAvailable: boolean;
+  paperTradingEnabled?: boolean;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
@@ -357,7 +359,7 @@ export function TerminalTopNav({
           >
             {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
-          <RedmontUserMenu />
+          <RedmontUserMenu paperTradingEnabled={paperTradingEnabled} />
         </div>
       </div>
 
@@ -447,7 +449,11 @@ export function TerminalAppShell({
   return (
     <div className="terminal-shell">
       <UiLabDataBanner mode={mode} />
-      <TerminalTopNav marketStatus={marketStatus} marketDataAvailable={marketDataAvailable} />
+      <TerminalTopNav
+        marketStatus={marketStatus}
+        marketDataAvailable={marketDataAvailable}
+        paperTradingEnabled={paperTradingEnabled}
+      />
       {paperTradingEnabled ? (
         <MarketDataNotice paperTradingEnabled />
       ) : !marketDataAvailable ? (

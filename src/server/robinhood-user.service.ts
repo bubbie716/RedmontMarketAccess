@@ -65,6 +65,17 @@ export async function upsertRobinhoodUserFromDiscord(
     try {
       const result = await prisma.$transaction(async (tx) => {
         const createdUser = await tx.user.create({ data: createData });
+        await tx.terminalPortfolio.create({
+          data: {
+            name: `${createdUser.discordUsername}'s Portfolio`,
+            ownerType: "PERSONAL",
+            ownerUserId: createdUser.id,
+            createdByUserId: createdUser.id,
+            isDefault: true,
+            status: "ACTIVE",
+            cashAccount: { create: { availableCash: 0, reservedCash: 0 } },
+          },
+        });
         const auditInput = {
           actorUserId: createdUser.id,
           actorDiscordId: createdUser.discordId,

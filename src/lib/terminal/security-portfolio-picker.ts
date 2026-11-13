@@ -7,8 +7,8 @@ export type SecurityPortfolioOption = TerminalPortfolioSummary & {
   holdingQuantity: number;
 };
 
-export function formatPortfolioOwnerLine(_portfolio: Pick<TerminalPortfolioSummary, "ownerType" | "ownerLabel">): string {
-  return "Personal";
+export function formatPortfolioOwnerLine(portfolio: Pick<TerminalPortfolioSummary, "ownerType" | "ownerLabel">): string {
+  return portfolio.ownerType === "business" ? portfolio.ownerLabel : "Personal";
 }
 
 export function formatPortfolioTicketLabel(
@@ -20,8 +20,8 @@ export function formatPortfolioTicketLabel(
   return `${portfolio.name} · ${formatPortfolioOwnerLine(portfolio)}`;
 }
 
-export function personalSecurityPortfolios(portfolios: SecurityPortfolioOption[]) {
-  return portfolios.filter((portfolio) => portfolio.ownerType === "personal");
+export function terminalAccountSecurityPortfolios(portfolios: SecurityPortfolioOption[]) {
+  return portfolios;
 }
 
 export function tradeBlockReason(portfolio: SecurityPortfolioOption): string | null {

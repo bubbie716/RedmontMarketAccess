@@ -13,7 +13,7 @@ import {
 import { MoneyValue } from "@/components/terminal/money-value";
 import {
   formatPortfolioOwnerLine,
-  personalSecurityPortfolios,
+  terminalAccountSecurityPortfolios,
   tradeBlockReason,
   type SecurityPortfolioOption,
 } from "@/lib/terminal/security-portfolio-picker";
@@ -127,7 +127,7 @@ export function SecurityPortfolioDropdown({
   compact?: boolean;
   ownerLine?: string | null;
 }) {
-  const personal = personalSecurityPortfolios(portfolios);
+  const accountPortfolios = terminalAccountSecurityPortfolios(portfolios);
 
   return (
     <div className="relative">
@@ -146,7 +146,7 @@ export function SecurityPortfolioDropdown({
         >
           <div className="max-h-[min(50dvh,18rem)] overflow-y-auto overscroll-contain px-1 py-2">
             <PortfolioPickerBody
-              personal={personal}
+              portfolios={accountPortfolios}
               selectedId={selectedId}
               securitySymbol={securitySymbol}
               onSelect={(id) => {
@@ -184,7 +184,7 @@ export function SecurityPortfolioPicker({
   /** Restore focus to the control that opened the picker (Radix close-autofocus). */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const personal = personalSecurityPortfolios(portfolios);
+  const accountPortfolios = terminalAccountSecurityPortfolios(portfolios);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -216,7 +216,7 @@ export function SecurityPortfolioPicker({
         </DialogHeader>
         <div className="max-h-[min(70dvh,28rem)] overflow-y-auto overscroll-contain px-2 py-2 max-lg:max-h-[min(60dvh,24rem)]">
           <PortfolioPickerBody
-            personal={personal}
+            portfolios={accountPortfolios}
             selectedId={selectedId}
             securitySymbol={securitySymbol}
             onSelect={onSelect}
@@ -229,13 +229,13 @@ export function SecurityPortfolioPicker({
 }
 
 function PortfolioPickerBody({
-  personal,
+  portfolios,
   selectedId,
   securitySymbol,
   onSelect,
   onManage,
 }: {
-  personal: SecurityPortfolioOption[];
+  portfolios: SecurityPortfolioOption[];
   selectedId: string | null;
   securitySymbol: string;
   onSelect: (id: string) => void;
@@ -243,9 +243,9 @@ function PortfolioPickerBody({
 }) {
   return (
     <div className="space-y-3">
-      {personal.length > 0 ? (
-        <PickerGroup title="Personal">
-          {personal.map((portfolio) => (
+      {portfolios.length > 0 ? (
+        <PickerGroup title={portfolios[0]?.ownerType === "business" ? "Business account" : "Personal"}>
+          {portfolios.map((portfolio) => (
             <PortfolioOptionButton
               key={portfolio.id}
               portfolio={portfolio}
@@ -256,7 +256,7 @@ function PortfolioPickerBody({
           ))}
         </PickerGroup>
       ) : null}
-      {personal.length === 0 ? (
+      {portfolios.length === 0 ? (
         <p className="px-3 py-6 text-center text-[13px] text-[var(--terminal-muted)]">
           No portfolios available. Create one from the Portfolio page.
         </p>

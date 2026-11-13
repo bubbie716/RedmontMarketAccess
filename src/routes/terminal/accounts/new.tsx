@@ -1,0 +1,128 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useId, useState, type FormEvent } from "react";
+import { ArrowLeft, Building2 } from "lucide-react";
+import { createTerminalBusinessAccountFn } from "@/lib/terminal/business-account.functions";
+
+export const Route = createFileRoute("/terminal/accounts/new")({
+  head: () => ({ meta: [{ title: "Open a business account — Redmont Market Access" }] }),
+  component: OpenBusinessAccountPage,
+});
+
+function OpenBusinessAccountPage() {
+  const navigate = useNavigate();
+  const createAccount = useServerFn(createTerminalBusinessAccountFn);
+  const legalNameId = useId();
+  const descriptionId = useId();
+  const [legalName, setLegalName] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await createAccount({ data: { legalName, description } });
+      await navigate({ to: "/terminal" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open the business account.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-7 py-8 sm:py-12">
+      <Link
+        to="/terminal"
+        className="inline-flex min-h-9 items-center gap-2 rounded-md text-[13px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        Back to Terminal
+      </Link>
+
+      <header className="space-y-3">
+        <span className="inline-flex size-11 items-center justify-center rounded-full bg-[var(--terminal-green)]/10 text-[var(--terminal-green)]">
+          <Building2 className="size-5" aria-hidden />
+        </span>
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--terminal-muted)]">
+            Business account
+          </p>
+          <h1 className="mt-1 text-[26px] font-medium tracking-tight sm:text-[30px]">
+            Open a new account
+          </h1>
+          <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-[var(--terminal-muted)]">
+            Add a business account for its own portfolios, cash, holdings, and orders. You can
+            switch between accounts from the Account menu.
+          </p>
+        </div>
+      </header>
+
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        className="space-y-5 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-5 sm:p-7"
+      >
+        <label htmlFor={legalNameId} className="block space-y-1.5">
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+            Legal business name
+          </span>
+          <input
+            id={legalNameId}
+            required
+            maxLength={160}
+            autoComplete="organization"
+            value={legalName}
+            onChange={(event) => setLegalName(event.target.value)}
+            disabled={busy}
+            className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
+          />
+        </label>
+
+        <label htmlFor={descriptionId} className="block space-y-1.5">
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+            Business description
+          </span>
+          <textarea
+            id={descriptionId}
+            required
+            maxLength={1_000}
+            rows={5}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            disabled={busy}
+            className="w-full resize-y rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[14px] leading-relaxed text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
+          />
+          <span className="block text-right text-[11px] text-[var(--terminal-muted)]">
+            {description.length}/1,000
+          </span>
+        </label>
+
+        {error ? (
+          <p role="alert" className="text-[13px] text-[var(--terminal-red)]">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--terminal-border)] pt-4">
+          <Link
+            to="/terminal"
+            className="inline-flex min-h-10 items-center rounded-md border border-[var(--terminal-border)] px-4 text-[13px] text-[var(--terminal-text)] hover:bg-[var(--terminal-surface-2)]"
+          >
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            disabled={busy || !legalName.trim() || !description.trim()}
+            className="inline-flex min-h-10 items-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy ? "Opening account…" : "Open account"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

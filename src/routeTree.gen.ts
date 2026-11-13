@@ -29,6 +29,7 @@ import { Route as LegalDocIdRouteImport } from './routes/legal/$docId'
 import { Route as TerminalPortfolioIndexRouteImport } from './routes/terminal/portfolio/index'
 import { Route as TerminalSecuritySymbolRouteImport } from './routes/terminal/security/$symbol'
 import { Route as TerminalPortfolioPortfolioIdRouteImport } from './routes/terminal/portfolio/$portfolioId'
+import { Route as TerminalAccountsNewRouteImport } from './routes/terminal/accounts/new'
 import { Route as ApiCronTerminalTreasuryDepositsRouteImport } from './routes/api/cron/terminal-treasury-deposits'
 import { Route as ApiCronTerminalScheduledTradesRouteImport } from './routes/api/cron/terminal-scheduled-trades'
 import { Route as ApiCronTerminalCryptoReconciliationRouteImport } from './routes/api/cron/terminal-crypto-reconciliation'
@@ -138,6 +139,11 @@ const TerminalPortfolioPortfolioIdRoute =
     path: '/$portfolioId',
     getParentRoute: () => TerminalPortfolioRoute,
   } as any)
+const TerminalAccountsNewRoute = TerminalAccountsNewRouteImport.update({
+  id: '/accounts/new',
+  path: '/accounts/new',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
 const ApiCronTerminalTreasuryDepositsRoute =
   ApiCronTerminalTreasuryDepositsRouteImport.update({
     id: '/api/cron/terminal-treasury-deposits',
@@ -202,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
+  '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio/': typeof TerminalPortfolioIndexRoute
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
+  '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio': typeof TerminalPortfolioIndexRoute
@@ -259,6 +267,7 @@ export interface FileRoutesById {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
+  '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio/': typeof TerminalPortfolioIndexRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
+    | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio/'
@@ -317,6 +327,7 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
+    | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio'
@@ -346,6 +357,7 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
+    | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio/'
@@ -510,6 +522,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TerminalPortfolioPortfolioIdRouteImport
       parentRoute: typeof TerminalPortfolioRoute
     }
+    '/terminal/accounts/new': {
+      id: '/terminal/accounts/new'
+      path: '/accounts/new'
+      fullPath: '/terminal/accounts/new'
+      preLoaderRoute: typeof TerminalAccountsNewRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
     '/api/cron/terminal-treasury-deposits': {
       id: '/api/cron/terminal-treasury-deposits'
       path: '/api/cron/terminal-treasury-deposits'
@@ -599,6 +618,7 @@ interface TerminalRouteRouteChildren {
   TerminalTradeRoute: typeof TerminalTradeRoute
   TerminalWatchlistRoute: typeof TerminalWatchlistRoute
   TerminalIndexRoute: typeof TerminalIndexRoute
+  TerminalAccountsNewRoute: typeof TerminalAccountsNewRoute
   TerminalSecuritySymbolRoute: typeof TerminalSecuritySymbolRoute
 }
 
@@ -613,6 +633,7 @@ const TerminalRouteRouteChildren: TerminalRouteRouteChildren = {
   TerminalTradeRoute: TerminalTradeRoute,
   TerminalWatchlistRoute: TerminalWatchlistRoute,
   TerminalIndexRoute: TerminalIndexRoute,
+  TerminalAccountsNewRoute: TerminalAccountsNewRoute,
   TerminalSecuritySymbolRoute: TerminalSecuritySymbolRoute,
 }
 

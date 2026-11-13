@@ -1,13 +1,18 @@
 import type { RobinhoodUser } from "@/lib/auth/types";
 import { personalPortfolioCapabilities } from "@/lib/terminal/portfolio-auth";
-import type { TerminalPortfolioSummary } from "@/lib/terminal/types";
+import type {
+  TerminalAccountSwitcherContext,
+  TerminalBusinessAccountSummary,
+  TerminalPortfolioSummary,
+} from "@/lib/terminal/types";
 import { serializeMoney } from "@/lib/terminal/terminal-decimal";
 
 export type TerminalPortfolioRecord = {
   id: string;
   name: string;
-  ownerType: "personal";
+  ownerType: "personal" | "business";
   ownerUserId: string | null;
+  businessAccountId: string | null;
   ownerLabel: string;
   createdByUserId: string;
   status: "active" | "archived";
@@ -46,7 +51,8 @@ function mapDbError(error: unknown): never {
     error !== null &&
     "code" in error &&
     ((error as { code?: string }).code === "P2021" ||
-      (error as { code?: string }).code === "P2010")
+      (error as { code?: string }).code === "P2010" ||
+      (error as { code?: string }).code === "P2022")
   ) {
     throw new TerminalPersistenceUnavailableError("Terminal tables are not migrated yet");
   }
@@ -96,21 +102,31 @@ function userCanAccessRecord(user: RobinhoodUser, record: TerminalPortfolioRecor
 function rowToRecord(row: {
   id: string;
   name: string;
-  ownerType: "PERSONAL";
+  ownerType: "PERSONAL" | "BUSINESS";
   ownerUserId: string | null;
+  businessAccountId: string | null;
+  businessAccount: { id: string; legalName: string; ownerUserId: string } | null;
   createdByUserId: string;
   status: "ACTIVE" | "ARCHIVED";
   isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
 }): TerminalPortfolioRecord {
-  if (row.ownerType !== "PERSONAL") throw new TerminalPortfolioAccessError();
+  if (
+    row.ownerType === "BUSINESS" &&
+    (!row.businessAccount ||
+      row.businessAccount.id !== row.businessAccountId ||
+      row.businessAccount.ownerUserId !== row.ownerUserId)
+  ) {
+    throw new TerminalPortfolioAccessError();
+  }
   return {
     id: row.id,
     name: row.name,
-    ownerType: "personal",
+    ownerType: row.ownerType === "BUSINESS" ? "business" : "personal",
     ownerUserId: row.ownerUserId,
-    ownerLabel: "Personal",
+    businessAccountId: row.businessAccountId,
+    ownerLabel: row.ownerType === "BUSINESS" ? row.businessAccount!.legalName : "Personal",
     createdByUserId: row.createdByUserId,
     status: row.status === "ACTIVE" ? "active" : "archived",
     isDefault: row.isDefault,
@@ -122,12 +138,198 @@ function rowToRecord(row: {
 async function listFromDb(user: RobinhoodUser): Promise<TerminalPortfolioRecord[]> {
   const prisma = await requirePrisma();
   try {
+    const businessAccountId = await getActiveTerminalBusinessAccountId(user);
     const rows = await prisma.terminalPortfolio.findMany({
-      where: { status: "ACTIVE", ownerType: "PERSONAL", ownerUserId: user.id },
+      where: businessAccountId
+        ? {
+            status: "ACTIVE",
+            ownerType: "BUSINESS",
+            ownerUserId: user.id,
+            businessAccountId,
+          }
+        : { status: "ACTIVE", ownerType: "PERSONAL", ownerUserId: user.id },
+      include: {
+        businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
+      },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     });
 
     return rows.map((row) => rowToRecord(row));
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+async function getActiveTerminalBusinessAccountId(user: RobinhoodUser): Promise<string | null> {
+  const prisma = await requirePrisma();
+  try {
+    const settings = await prisma.userTerminalSettings.findUnique({
+      where: { userId: user.id },
+      select: { activeBusinessAccountId: true },
+    });
+    if (!settings?.activeBusinessAccountId) return null;
+
+    const ownedAccount = await prisma.terminalBusinessAccount.findFirst({
+      where: { id: settings.activeBusinessAccountId, ownerUserId: user.id },
+      select: { id: true },
+    });
+    return ownedAccount?.id ?? null;
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function getTerminalPortfolioOwnerScope(user: RobinhoodUser): Promise<{
+  ownerType: "PERSONAL" | "BUSINESS";
+  businessAccountId: string | null;
+}> {
+  const businessAccountId = await getActiveTerminalBusinessAccountId(user);
+  return businessAccountId
+    ? { ownerType: "BUSINESS", businessAccountId }
+    : { ownerType: "PERSONAL", businessAccountId: null };
+}
+
+function mapBusinessAccount(row: {
+  id: string;
+  legalName: string;
+  description: string;
+  createdAt: Date;
+}): TerminalBusinessAccountSummary {
+  return {
+    id: row.id,
+    legalName: row.legalName,
+    description: row.description,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function getTerminalAccountSwitcherContext(
+  user: RobinhoodUser,
+): Promise<TerminalAccountSwitcherContext> {
+  const prisma = await requirePrisma();
+  try {
+    const [accounts, activeBusinessAccountId] = await Promise.all([
+      prisma.terminalBusinessAccount.findMany({
+        where: { ownerUserId: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, legalName: true, description: true, createdAt: true },
+      }),
+      getActiveTerminalBusinessAccountId(user),
+    ]);
+    return {
+      activeBusinessAccountId,
+      businessAccounts: accounts.map(mapBusinessAccount),
+    };
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function setActiveTerminalBusinessAccount(
+  user: RobinhoodUser,
+  businessAccountId: string | null,
+): Promise<TerminalAccountSwitcherContext> {
+  const prisma = await requirePrisma();
+  if (businessAccountId !== null) {
+    const account = await prisma.terminalBusinessAccount.findFirst({
+      where: { id: businessAccountId, ownerUserId: user.id },
+      select: { id: true },
+    });
+    if (!account) throw new TerminalPortfolioAccessError("Business account not found or access denied");
+  }
+
+  try {
+    await prisma.userTerminalSettings.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, activeBusinessAccountId: businessAccountId },
+      update: { activeBusinessAccountId: businessAccountId },
+    });
+    return getTerminalAccountSwitcherContext(user);
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function createTerminalBusinessAccount(
+  user: RobinhoodUser,
+  input: { legalName: string; description: string },
+): Promise<TerminalBusinessAccountSummary> {
+  const legalName = input.legalName.trim();
+  const description = input.description.trim();
+  if (!legalName) throw new Error("Legal business name is required.");
+  if (legalName.length > 160) throw new Error("Legal business name must be 160 characters or fewer.");
+  if (!description) throw new Error("Business description is required.");
+  if (description.length > 1_000) throw new Error("Business description must be 1,000 characters or fewer.");
+
+  const prisma = await requirePrisma();
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const account = await tx.terminalBusinessAccount.create({
+        data: { ownerUserId: user.id, legalName, description },
+      });
+      const portfolio = await tx.terminalPortfolio.create({
+        data: {
+          name: `${user.discordUsername}'s Portfolio`,
+          ownerType: "BUSINESS",
+          ownerUserId: user.id,
+          businessAccountId: account.id,
+          createdByUserId: user.id,
+          isDefault: true,
+          status: "ACTIVE",
+          cashAccount: { create: { availableCash: 0, reservedCash: 0 } },
+        },
+      });
+      await tx.userTerminalSettings.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, activeBusinessAccountId: account.id },
+        update: { activeBusinessAccountId: account.id },
+      });
+      const auditInput = {
+        actorUserId: user.id,
+        actorDiscordId: user.discordId,
+        targetUserId: user.id,
+        action: "TERMINAL_BUSINESS_ACCOUNT_CREATED",
+        entityType: "USER" as const,
+        entityId: account.id,
+        description: `Opened business account ${account.legalName}`,
+        metadata: {
+          source: "CUSTOMER_APP",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          businessAccountId: account.id,
+          legalBusinessName: account.legalName,
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const metadata = await writeAuditLogInTransaction(tx, auditInput);
+      const portfolioAuditInput = {
+        actorUserId: user.id,
+        actorDiscordId: user.discordId,
+        targetUserId: user.id,
+        action: "TERMINAL_PORTFOLIO_CREATED",
+        entityType: "USER" as const,
+        entityId: portfolio.id,
+        description: `Created portfolio ${portfolio.name} for ${account.legalName}`,
+        metadata: {
+          source: "CUSTOMER_APP",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          portfolioId: portfolio.id,
+          portfolioName: portfolio.name,
+          ownerType: "BUSINESS",
+          businessAccountId: account.id,
+        },
+      };
+      const portfolioMetadata = await writeAuditLogInTransaction(tx, portfolioAuditInput);
+      return { account, auditInput, metadata, portfolioAuditInput, portfolioMetadata };
+    });
+
+    const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+    await Promise.all([
+      notifyAuditLogAfterCommit(result.auditInput, result.metadata),
+      notifyAuditLogAfterCommit(result.portfolioAuditInput, result.portfolioMetadata),
+    ]);
+    return mapBusinessAccount(result.account);
   } catch (error) {
     mapDbError(error);
   }
@@ -219,6 +421,53 @@ export async function listAccessibleTerminalPortfolios(
     );
 }
 
+/** All active portfolios owned by the signed-in user, for explicit cross-account transfers. */
+export async function listOwnedTerminalPortfolios(
+  user: RobinhoodUser,
+): Promise<TerminalPortfolioSummary[]> {
+  const prisma = await requirePrisma();
+  try {
+    const accounts = await prisma.terminalBusinessAccount.findMany({
+      where: { ownerUserId: user.id },
+      select: { id: true },
+    });
+    const rows = await prisma.terminalPortfolio.findMany({
+      where: {
+        status: "ACTIVE",
+        ownerUserId: user.id,
+        OR: [
+          { ownerType: "PERSONAL", businessAccountId: null },
+          { ownerType: "BUSINESS", businessAccountId: { in: accounts.map((account) => account.id) } },
+        ],
+      },
+      include: {
+        businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
+        cashAccount: { select: { availableCash: true } },
+      },
+      orderBy: [{ ownerType: "asc" }, { businessAccountId: "asc" }, { isDefault: "desc" }, { createdAt: "asc" }],
+    });
+
+    return rows.flatMap((row) => {
+      const record = rowToRecord(row);
+      if (!userCanAccessRecord(user, record)) return [];
+      const cashBalance = row.cashAccount ? serializeMoney(row.cashAccount.availableCash) : 0;
+      return [toSummary(record, user, { cashBalance, totalValue: null, valuationAvailable: false })];
+    });
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function getOwnedTerminalPortfolioForUser(
+  user: RobinhoodUser,
+  portfolioId: string,
+): Promise<TerminalPortfolioSummary> {
+  const portfolios = await listOwnedTerminalPortfolios(user);
+  const portfolio = portfolios.find((candidate) => candidate.id === portfolioId);
+  if (!portfolio) throw new TerminalPortfolioAccessError();
+  return portfolio;
+}
+
 export async function resolveTerminalPortfolioId(
   user: RobinhoodUser,
   requestedId?: string | null,
@@ -283,11 +532,15 @@ export async function getTerminalPortfolioRecordIncludingArchived(
 ): Promise<TerminalPortfolioRecord | null> {
   const prisma = await requirePrisma();
   try {
-    const row = await prisma.terminalPortfolio.findUnique({ where: { id: portfolioId } });
+    const row = await prisma.terminalPortfolio.findUnique({
+      where: { id: portfolioId },
+      include: {
+        businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
+      },
+    });
     if (!row) return null;
-    if (row.ownerType !== "PERSONAL") return null;
     const record = rowToRecord(row);
-    if (record.ownerType !== "personal" || record.ownerUserId !== user.id) return null;
+    if (record.ownerUserId !== user.id) return null;
     return record;
   } catch (error) {
     mapDbError(error);
@@ -306,19 +559,26 @@ export async function createTerminalPortfolio(
   if (!name) throw new Error("Portfolio name is required");
 
   const prisma = await requirePrisma();
+  const scope = await getTerminalPortfolioOwnerScope(user);
+  const ownerWhere = {
+    ownerType: scope.ownerType,
+    ownerUserId: user.id,
+    businessAccountId: scope.businessAccountId,
+  } as const;
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const personalCount = await tx.terminalPortfolio.count({
-        where: { ownerType: "PERSONAL", ownerUserId: user.id, status: "ACTIVE" },
+      const currentCount = await tx.terminalPortfolio.count({
+        where: { ...ownerWhere, status: "ACTIVE" },
       });
 
       const created = await tx.terminalPortfolio.create({
         data: {
           name,
-          ownerType: "PERSONAL",
+          ownerType: scope.ownerType,
           ownerUserId: user.id,
+          businessAccountId: scope.businessAccountId,
           createdByUserId: user.id,
-          isDefault: personalCount === 0,
+          isDefault: currentCount === 0,
           status: "ACTIVE",
           cashAccount: {
             create: {
@@ -327,15 +587,17 @@ export async function createTerminalPortfolio(
             },
           },
         },
-        include: { cashAccount: true },
+        include: {
+          cashAccount: true,
+          businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
+        },
       });
 
-      // Ensure at most one personal default remains if a race created another.
+      // Ensure only one default portfolio remains within the selected account.
       if (created.isDefault) {
         await tx.terminalPortfolio.updateMany({
           where: {
-            ownerType: "PERSONAL",
-            ownerUserId: user.id,
+            ...ownerWhere,
             status: "ACTIVE",
             isDefault: true,
             NOT: { id: created.id },
@@ -351,13 +613,17 @@ export async function createTerminalPortfolio(
         action: "TERMINAL_PORTFOLIO_CREATED",
         entityType: "USER" as const,
         entityId: created.id,
-        description: `Created portfolio ${created.name}`,
+        description: scope.businessAccountId
+          ? `Created portfolio ${created.name} for ${created.businessAccount?.legalName ?? "business account"}`
+          : `Created portfolio ${created.name}`,
         metadata: {
           source: "CUSTOMER_APP",
           severity: "action",
           outcome: "SUCCEEDED",
           portfolioId: created.id,
           portfolioName: created.name,
+          ownerType: scope.ownerType,
+          ...(scope.businessAccountId ? { businessAccountId: scope.businessAccountId } : {}),
         },
       };
       const { writeAuditLogInTransaction } = await import("@/server/audit.service");
@@ -369,20 +635,7 @@ export async function createTerminalPortfolio(
     await notifyAuditLogAfterCommit(result.auditInput, result.metadata);
     const row = result.row;
 
-    return toSummary(
-      {
-        id: row.id,
-        name: row.name,
-        ownerType: "personal",
-        ownerUserId: row.ownerUserId,
-        ownerLabel: "Personal",
-        createdByUserId: row.createdByUserId,
-        status: "active",
-        isDefault: row.isDefault,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      },
-      user,
+    return toSummary(rowToRecord(row), user,
       {
         cashBalance: 0,
         valuationAvailable: false,
@@ -412,6 +665,7 @@ export async function renameTerminalPortfolio(
       data: { name: trimmed },
       include: {
         cashAccount: { select: { availableCash: true } },
+        businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
       },
     });
     return toSummary(rowToRecord(row), user, {
@@ -437,6 +691,7 @@ export async function archiveTerminalPortfolio(
         data: { status: "ARCHIVED", isDefault: false },
         include: {
           cashAccount: { select: { availableCash: true } },
+          businessAccount: { select: { id: true, legalName: true, ownerUserId: true } },
         },
       });
 
@@ -446,12 +701,13 @@ export async function archiveTerminalPortfolio(
         data: { lastSelectedPortfolioId: null },
       });
 
-      // If this was the personal default, promote the oldest remaining active personal portfolio.
-      if (archived.ownerType === "PERSONAL" && archived.ownerUserId) {
+      // Promote the oldest active portfolio in the same account when needed.
+      if (archived.ownerUserId) {
         const nextDefault = await tx.terminalPortfolio.findFirst({
           where: {
-            ownerType: "PERSONAL",
+            ownerType: archived.ownerType,
             ownerUserId: archived.ownerUserId,
+            businessAccountId: archived.businessAccountId,
             status: "ACTIVE",
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -491,7 +747,7 @@ export function assertCanTradePortfolio(user: RobinhoodUser, portfolio: Terminal
   if (!portfolio.capabilities.canTrade) {
     throw new Error("Not authorized to trade this portfolio");
   }
-  if (portfolio.ownerType !== "personal" || portfolio.ownerUserId !== user.id) {
+  if (portfolio.ownerUserId !== user.id) {
     throw new Error("Portfolio not found or access denied");
   }
 }

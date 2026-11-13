@@ -97,7 +97,7 @@ export function PortfolioSwitcher({
     };
   }, [variant, selectedId, isRoutePending, displayName]);
 
-  const personal = portfolios.filter((p) => p.ownerType === "personal");
+  const accountPortfolios = portfolios;
 
   function selectPortfolio(id: string, label?: string) {
     if (menu.isNavigating()) return;
@@ -222,12 +222,12 @@ export function PortfolioSwitcher({
             }
           }}
         >
-          {personal.length > 0 ? (
+          {accountPortfolios.length > 0 ? (
             <>
               <DropdownMenuLabel className="px-2 py-1.5 font-mono text-[10px] font-normal uppercase tracking-[0.16em] text-[var(--terminal-muted)]">
-                Personal
+                {accountPortfolios[0]?.ownerType === "business" ? "Business account" : "Personal account"}
               </DropdownMenuLabel>
-              {personal.map((p) => (
+              {accountPortfolios.map((p) => (
                 <PortfolioMenuItem
                   key={p.id}
                   portfolio={p}
@@ -377,7 +377,7 @@ export function CreatePortfolioDialog({
         <DialogHeader>
           <DialogTitle>Create portfolio</DialogTitle>
           <DialogDescription className="text-[var(--terminal-muted)]">
-            Create a personal portfolio for your cash, holdings, and orders.
+            Create a portfolio for this account&apos;s cash, holdings, and orders.
           </DialogDescription>
         </DialogHeader>
 
@@ -440,7 +440,7 @@ export function PortfolioOwnerBadge({
         "border-[var(--terminal-border)] text-[var(--terminal-muted)]",
       )}
     >
-      Personal
+      {portfolio.ownerType === "business" ? "Business" : "Personal"}
     </span>
   );
 }

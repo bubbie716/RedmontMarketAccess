@@ -6,7 +6,7 @@ async function requireCashManagementUser() {
 }
 
 export const getTerminalCashManagementStateFn = createServerFn({ method: "GET" })
-  .validator((input?: { portfolioId?: string | null }) => input ?? {})
+  .validator((input?: { portfolioId?: string | null; allowAnyOwnedPortfolio?: boolean }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
@@ -17,7 +17,7 @@ export const getTerminalCashManagementStateFn = createServerFn({ method: "GET" }
     const { getTerminalCashManagementState } = await import(
       "@/server/terminal-cash-management.service"
     );
-    return getTerminalCashManagementState(user, data.portfolioId);
+    return getTerminalCashManagementState(user, data.portfolioId, data.allowAnyOwnedPortfolio);
   });
 
 export const fetchTerminalCashFlowFn = createServerFn({ method: "GET" })

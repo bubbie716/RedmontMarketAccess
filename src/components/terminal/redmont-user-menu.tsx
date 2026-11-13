@@ -1,8 +1,8 @@
 "use client";
 
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { LogOut } from "lucide-react";
+import { Check, LogOut, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -18,15 +18,44 @@ import { logoutUser } from "@/lib/auth/auth.functions";
 import { invalidateRootSessionCache } from "@/lib/auth/root-session-cache";
 import { getMinecraftVerificationStateFn } from "@/lib/terminal/cash-management.functions";
 import { MinecraftVerificationDialog } from "@/components/terminal/cash-management-dialogs";
+import {
+  fetchTerminalAccountSwitcherContextFn,
+  setActiveTerminalBusinessAccountFn,
+} from "@/lib/terminal/business-account.functions";
+import type { TerminalAccountSwitcherContext } from "@/lib/terminal/types";
 
-export function RedmontUserMenu() {
+export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingEnabled?: boolean }) {
   const user = useCurrentUser();
   const router = useRouter();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const logout = useServerFn(logoutUser);
   const getVerificationState = useServerFn(getMinecraftVerificationStateFn);
+  const getAccountContext = useServerFn(fetchTerminalAccountSwitcherContextFn);
+  const setActiveBusinessAccount = useServerFn(setActiveTerminalBusinessAccountFn);
   const [verificationOpen, setVerificationOpen] = useState(false);
+  const [accountContext, setAccountContext] = useState<TerminalAccountSwitcherContext | null>(null);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const userId = user?.id;
   const minecraftVerifiedAt = user?.minecraftVerifiedAt;
+
+  useEffect(() => {
+    if (!userId) {
+      setAccountContext(null);
+      return;
+    }
+    if (!pathname.startsWith("/terminal")) return;
+    let active = true;
+    void getAccountContext()
+      .then((context) => {
+        if (active) setAccountContext(context);
+      })
+      .catch(() => {
+        if (active) setAccountContext({ activeBusinessAccountId: null, businessAccounts: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [getAccountContext, pathname, userId]);
 
   useEffect(() => {
     if (!userId || minecraftVerifiedAt) return;
@@ -58,6 +87,21 @@ export function RedmontUserMenu() {
     await router.navigate({ to: "/" });
   }
 
+  async function handleAccountSwitch(businessAccountId: string | null) {
+    if (switchingAccount || accountContext?.activeBusinessAccountId === businessAccountId) return;
+    setSwitchingAccount(true);
+    try {
+      const nextContext = await setActiveBusinessAccount({ data: { businessAccountId } });
+      setAccountContext(nextContext);
+      await router.invalidate();
+      await router.navigate({ to: "/terminal" });
+    } catch {
+      // Keep the current account visible if the selection cannot be saved.
+    } finally {
+      setSwitchingAccount(false);
+    }
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -76,6 +120,58 @@ export function RedmontUserMenu() {
           <span className="block truncate text-sm font-medium">{displayName}</span>
           <span className="mt-0.5 block text-[11px] text-[var(--terminal-muted)]">Discord account</span>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="px-2 py-1.5 font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+          Accounts
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          className="cursor-pointer gap-2"
+          disabled={switchingAccount || paperTradingEnabled}
+          onSelect={() => void handleAccountSwitch(null)}
+        >
+          <span className="flex size-4 items-center justify-center">
+            {paperTradingEnabled || accountContext?.activeBusinessAccountId === null ? (
+              <Check className="size-3.5 text-[var(--terminal-green)]" aria-hidden />
+            ) : null}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px]">Personal</span>
+            <span className="block text-[11px] text-[var(--terminal-muted)]">{displayName}</span>
+          </span>
+        </DropdownMenuItem>
+        {accountContext?.businessAccounts.map((account) => (
+          <DropdownMenuItem
+            key={account.id}
+            className="cursor-pointer gap-2"
+            disabled={switchingAccount || paperTradingEnabled}
+            onSelect={() => void handleAccountSwitch(account.id)}
+          >
+            <span className="flex size-4 items-center justify-center">
+              {!paperTradingEnabled && accountContext.activeBusinessAccountId === account.id ? (
+                <Check className="size-3.5 text-[var(--terminal-green)]" aria-hidden />
+              ) : null}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[13px]">{account.legalName}</span>
+          </DropdownMenuItem>
+        ))}
+        {paperTradingEnabled ? (
+          <>
+            <DropdownMenuItem disabled className="gap-2">
+              <Plus className="size-3.5" aria-hidden />
+              Open a business account
+            </DropdownMenuItem>
+            <p className="px-2 py-2 text-[11px] leading-relaxed text-[var(--terminal-muted)]">
+              Account switching is paused while Paper Trading Mode is enabled.
+            </p>
+          </>
+        ) : (
+          <DropdownMenuItem asChild className="cursor-pointer gap-2">
+            <Link to="/terminal/accounts/new">
+              <Plus className="size-3.5" aria-hidden />
+              Open a business account
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {!user.minecraftVerifiedAt ? (
           <DropdownMenuItem

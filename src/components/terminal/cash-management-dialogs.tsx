@@ -14,6 +14,7 @@ import {
   startMinecraftVerificationFn,
   transferTerminalCashFn,
 } from "@/lib/terminal/cash-management.functions";
+import { fetchTerminalTransferPortfoliosFn } from "@/lib/terminal/business-account.functions";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { invalidateRootSessionCache } from "@/lib/auth/root-session-cache";
 import {
@@ -305,7 +306,17 @@ function CommandBox({
   );
 }
 
-type CashPortfolioOption = { id: string; name: string };
+type CashPortfolioOption = {
+  id: string;
+  name: string;
+  ownerType?: "personal" | "business";
+  ownerLabel?: string;
+};
+
+function cashPortfolioLabel(portfolio: CashPortfolioOption): string {
+  const owner = portfolio.ownerType === "business" ? portfolio.ownerLabel ?? "Business" : "Personal";
+  return `${portfolio.name} · ${owner}`;
+}
 
 function CashPortfolioSwitcher({
   portfolios,
@@ -335,7 +346,7 @@ function CashPortfolioSwitcher({
         >
           {portfolios.map((portfolio) => (
             <option key={portfolio.id} value={portfolio.id}>
-              {portfolio.name}
+              {cashPortfolioLabel(portfolio)}
             </option>
           ))}
         </select>
@@ -352,12 +363,32 @@ export function CashManagementActions({
   paperTradingEnabled?: boolean;
 }) {
   const user = useCurrentUser();
+  const getTransferPortfolios = useServerFn(fetchTerminalTransferPortfoliosFn);
+  const [transferPortfolios, setTransferPortfolios] = useState<CashPortfolioOption[]>(portfolios);
   const [selectedPortfolioId, setSelectedPortfolioId] = useState(portfolios[0]?.id ?? "");
   const [depositOpen, setDepositOpen] = useState(false);
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [verificationOpen, setVerificationOpen] = useState(false);
   const verificationTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (paperTradingEnabled) {
+      setTransferPortfolios(portfolios);
+      return;
+    }
+    let active = true;
+    void getTransferPortfolios()
+      .then((allPortfolios) => {
+        if (active) setTransferPortfolios(allPortfolios);
+      })
+      .catch(() => {
+        if (active) setTransferPortfolios(portfolios);
+      });
+    return () => {
+      active = false;
+    };
+  }, [getTransferPortfolios, paperTradingEnabled, portfolios]);
 
   const selectedPortfolio =
     portfolios.find((portfolio) => portfolio.id === selectedPortfolioId) ?? portfolios[0];
@@ -401,7 +432,7 @@ export function CashManagementActions({
         >
           Withdraw
         </button>
-        {portfolios.length > 1 ? (
+        {transferPortfolios.length > 1 ? (
           <button
             type="button"
             onClick={() => setTransferOpen(true)}
@@ -436,7 +467,7 @@ export function CashManagementActions({
       <CashTransferDialog
         open={transferOpen}
         onOpenChange={setTransferOpen}
-        portfolios={portfolios}
+        portfolios={transferPortfolios}
         initialFromPortfolioId={selectedPortfolio.id}
       />
       {!paperTradingEnabled ? <MinecraftVerificationDialog
@@ -495,7 +526,7 @@ function CashTransferDialog({
   useEffect(() => {
     if (!open || !fromPortfolioId) return;
     let cancelled = false;
-    void stateFn({ data: { portfolioId: fromPortfolioId } })
+    void stateFn({ data: { portfolioId: fromPortfolioId, allowAnyOwnedPortfolio: true } })
       .then((result) => {
         if (!cancelled) setAvailableCashCents(result.availableCashCents);
       })
@@ -588,7 +619,7 @@ function CashTransferDialog({
                 className="min-h-11 w-full rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
               >
                 {portfolios.map((portfolio) => (
-                  <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>
+                  <option key={portfolio.id} value={portfolio.id}>{cashPortfolioLabel(portfolio)}</option>
                 ))}
               </select>
             </label>
@@ -607,7 +638,7 @@ function CashTransferDialog({
                 className="min-h-11 w-full rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
               >
                 {portfolios.filter((portfolio) => portfolio.id !== fromPortfolioId).map((portfolio) => (
-                  <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>
+                  <option key={portfolio.id} value={portfolio.id}>{cashPortfolioLabel(portfolio)}</option>
                 ))}
               </select>
             </label>
@@ -870,12 +901,12 @@ function DepositDialog({
             </div>
             <CommandBox command={instruction.command} copied={copied} copy={copy} />
             <div className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to your oldest portfolio.
+              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to your oldest personal portfolio.
             </div>
             {cancelConfirmationOpen ? (
               <div className="space-y-3 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3">
                 <p className="text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-                  Cancel this deposit command? If you already sent the payment, it may still be credited to your oldest portfolio.
+                  Cancel this deposit command? If you already sent the payment, it may still be credited to your oldest personal portfolio.
                 </p>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
@@ -920,7 +951,7 @@ function DepositDialog({
               <code className="rounded bg-[var(--terminal-bg)] px-1.5 py-0.5 text-[11px] text-[var(--terminal-text)]">
                 /db pay into RMA {"{amount}"}
               </code>
-              . Payments without a matching open command go to your oldest portfolio.
+              . Payments without a matching open command go to your oldest personal portfolio.
             </p>
             <label className="block space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
               <span>Amount in Dollars</span>
