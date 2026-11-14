@@ -22,6 +22,7 @@ import {
 } from "@/lib/terminal/terminal-portfolio.service";
 import {
   fetchTreasuryTransactionFeed,
+  isTreasuryBusinessApiConfigured,
   lookupTreasuryPlayer,
   resolveRmaTreasuryAccountId,
   TreasuryApiError,
@@ -256,6 +257,7 @@ export async function getTerminalCashManagementState(
       where: {
         userId: user.id,
         status: { in: ["PENDING", "ROUTING"] },
+        routingMode: "TSE_ROUTED",
         ...(portfolioId ? { portfolioId } : {}),
       },
       orderBy: { createdAt: "desc" },
@@ -727,6 +729,7 @@ export async function createTerminalDepositInstruction(
   if (existing) {
     if (
       (existing.status === "PENDING" || existing.status === "ROUTING") &&
+      existing.routingMode === "TSE_ROUTED" &&
       existing.amountCents === amountCents &&
       existing.portfolioId === portfolioId
     ) {
@@ -750,6 +753,7 @@ export async function createTerminalDepositInstruction(
       portfolioId,
       amount: centsDecimal(amountCents),
       amountCents,
+      routingMode: "TSE_ROUTED",
     },
   });
   return {
@@ -758,6 +762,233 @@ export async function createTerminalDepositInstruction(
     command: `/db pay into RMA ${formatDollarCents(amountCents)}`,
     status: instruction.status,
   };
+}
+
+export async function createAdminDepositInstructionFromDiscord(input: {
+  actorDiscordId: string;
+  guildId: string | undefined;
+  interactionId: string;
+  targetUserId: string;
+  portfolioId?: string | null;
+  amount: string | number;
+  reason: string;
+}): Promise<{
+  id: string;
+  targetUserId: string;
+  targetDiscordId: string;
+  targetDiscordUsername: string;
+  minecraftUsername: string;
+  portfolioId: string | null;
+  portfolioName: string | null;
+  amountCents: number;
+  command: string;
+  routingMode: "RMA_PORTFOLIO" | "RMA_FIRM_ONLY";
+  idempotentReplay: boolean;
+}> {
+  requireDatabase();
+  const actorDiscordId = input.actorDiscordId.trim();
+  const targetUserId = input.targetUserId.trim();
+  const requestedPortfolioId = input.portfolioId?.trim() || null;
+  const reason = input.reason.trim();
+  if (!(await getRmaDiscordBotPermission(actorDiscordId, input.guildId))) throw new Error("FORBIDDEN");
+  if (!/^\d{16,22}$/.test(input.interactionId)) {
+    throw new CashManagementError("The Discord request could not be verified.", "INVALID_INTERACTION");
+  }
+  if (!targetUserId) {
+    throw new CashManagementError("Choose an RMA account with a verified Minecraft username.", "INVALID_TARGET");
+  }
+  if (!reason || reason.length > 300) {
+    throw new CashManagementError("Enter a reason up to 300 characters.", "INVALID_REASON");
+  }
+  const amountCents = parseDollarCents(input.amount);
+  if (!amountCents) {
+    throw new CashManagementError("Enter an amount from $0.01 to $99,999,999.99.", "INVALID_AMOUNT");
+  }
+
+  const routingMode = requestedPortfolioId ? "RMA_PORTFOLIO" : "RMA_FIRM_ONLY";
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const [target, actor, existing] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: targetUserId },
+          select: {
+            id: true,
+            discordId: true,
+            discordUsername: true,
+            minecraftUsername: true,
+            minecraftUuid: true,
+            minecraftVerifiedAt: true,
+          },
+        }),
+        tx.user.findUnique({ where: { discordId: actorDiscordId }, select: { id: true } }),
+        tx.terminalDepositInstruction.findUnique({ where: { activeUserId: targetUserId } }),
+      ]);
+      if (!target) throw new CashManagementError("I couldn’t find that RMA account.", "USER_NOT_FOUND");
+      if (!target.minecraftVerifiedAt || !target.minecraftUuid || !target.minecraftUsername) {
+        throw new CashManagementError(
+          "The selected RMA account must have a verified Minecraft account before it can receive an admin deposit command.",
+          "VERIFY_FIRST",
+        );
+      }
+
+      let portfolio: { id: string; name: string } | null = null;
+      if (requestedPortfolioId) {
+        portfolio = await tx.terminalPortfolio.findFirst({
+          where: {
+            id: requestedPortfolioId,
+            status: "ACTIVE",
+            OR: [
+              { ownerType: "PERSONAL", ownerUserId: target.id, businessAccountId: null },
+              { ownerType: "BUSINESS", businessAccount: { is: { ownerUserId: target.id } } },
+            ],
+          },
+          select: { id: true, name: true },
+        });
+        if (!portfolio) {
+          throw new CashManagementError(
+            "That active portfolio does not belong to the selected RMA account.",
+            "PORTFOLIO_NOT_FOUND",
+          );
+        }
+      }
+
+      if (existing) {
+        if (
+          existing.status === "PENDING" &&
+          existing.routingMode === routingMode &&
+          existing.amountCents === amountCents &&
+          existing.portfolioId === portfolio?.id &&
+          existing.createdByDiscordId === actorDiscordId &&
+          existing.reason === reason
+        ) {
+          return {
+            instruction: existing,
+            target,
+            portfolioName: portfolio?.name ?? null,
+            idempotentReplay: true,
+            auditInput: null,
+            auditMetadata: null,
+          };
+        }
+        throw new CashManagementError(
+          "That account already has a pending deposit command. Wait for it to be paid or canceled before creating another.",
+          "DEPOSIT_COMMAND_PENDING",
+        );
+      }
+
+      const instruction = await tx.terminalDepositInstruction.create({
+        data: {
+          userId: target.id,
+          activeUserId: target.id,
+          portfolioId: portfolio?.id ?? null,
+          amount: centsDecimal(amountCents),
+          amountCents,
+          routingMode,
+          createdByDiscordId: actorDiscordId,
+          reason,
+        },
+      });
+      const auditInput: WriteAuditLogInput = {
+        actorUserId: actor?.id,
+        actorDiscordId,
+        targetUserId: target.id,
+        action: "DISCORD_BOT_ADMIN_DEPOSIT_CREATED",
+        entityType: "USER",
+        entityId: instruction.id,
+        description: portfolio
+          ? `Created an RMA-only deposit command for ${formatDollarCents(amountCents)} to ${portfolio.name}`
+          : `Created an unallocated RMA firm deposit command for ${formatDollarCents(amountCents)}`,
+        metadata: {
+          source: "DISCORD_BOT",
+          severity: "action",
+          outcome: "SUCCEEDED",
+          interactionId: input.interactionId,
+          depositInstructionId: instruction.id,
+          createdByDiscordId: actorDiscordId,
+          routingMode,
+          reason,
+          minecraftUsername: target.minecraftUsername,
+          portfolioId: portfolio?.id ?? null,
+          portfolioName: portfolio?.name ?? null,
+          amount: formatDollarCents(amountCents),
+          amountCents,
+          currency: "FLORIN",
+        },
+      };
+      const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+      const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+      return {
+        instruction,
+        target,
+        portfolioName: portfolio?.name ?? null,
+        idempotentReplay: false,
+        auditInput,
+        auditMetadata,
+      };
+    });
+
+    if (result.auditInput && result.auditMetadata) {
+      const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+      await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
+    }
+    return {
+      id: result.instruction.id,
+      targetUserId: result.target.id,
+      targetDiscordId: result.target.discordId,
+      targetDiscordUsername: result.target.discordUsername,
+      minecraftUsername: result.target.minecraftUsername!,
+      portfolioId: result.instruction.portfolioId,
+      portfolioName: result.portfolioName,
+      amountCents,
+      command: `/db pay into RMA ${formatDollarCents(amountCents)}`,
+      routingMode,
+      idempotentReplay: result.idempotentReplay,
+    };
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      const existing = await prisma.terminalDepositInstruction.findUnique({
+        where: { activeUserId: targetUserId },
+      });
+      if (
+        existing?.status === "PENDING" &&
+        existing.routingMode === routingMode &&
+        existing.amountCents === amountCents &&
+        existing.portfolioId === requestedPortfolioId &&
+        existing.createdByDiscordId === actorDiscordId &&
+        existing.reason === reason
+      ) {
+        const target = await prisma.user.findUniqueOrThrow({
+          where: { id: targetUserId },
+          select: { id: true, discordId: true, discordUsername: true, minecraftUsername: true },
+        });
+        const portfolio = existing.portfolioId
+          ? await prisma.terminalPortfolio.findUnique({
+              where: { id: existing.portfolioId },
+              select: { name: true },
+            })
+          : null;
+        return {
+          id: existing.id,
+          targetUserId: target.id,
+          targetDiscordId: target.discordId,
+          targetDiscordUsername: target.discordUsername,
+          minecraftUsername: target.minecraftUsername!,
+          portfolioId: existing.portfolioId,
+          portfolioName: portfolio?.name ?? null,
+          amountCents,
+          command: `/db pay into RMA ${formatDollarCents(amountCents)}`,
+          routingMode,
+          idempotentReplay: true,
+        };
+      }
+    }
+    throw error;
+  }
 }
 
 export async function cancelTerminalDepositInstruction(
@@ -773,7 +1004,7 @@ export async function cancelTerminalDepositInstruction(
 
   const result = await prisma.$transaction(async (tx) => {
     const instruction = await tx.terminalDepositInstruction.findFirst({
-      where: { id: instructionId, userId: user.id },
+      where: { id: instructionId, userId: user.id, routingMode: "TSE_ROUTED" },
       select: {
         id: true,
         portfolioId: true,
@@ -787,7 +1018,7 @@ export async function cancelTerminalDepositInstruction(
     }
 
     const cancelled = await tx.terminalDepositInstruction.updateMany({
-      where: { id: instruction.id, userId: user.id, status: "PENDING" },
+      where: { id: instruction.id, userId: user.id, status: "PENDING", routingMode: "TSE_ROUTED" },
       data: { status: "CANCELLED", activeUserId: null },
     });
     if (cancelled.count !== 1) {
@@ -808,7 +1039,7 @@ export async function cancelTerminalDepositInstruction(
         outcome: "SUCCEEDED",
         instructionId: instruction.id,
         portfolioId: instruction.portfolioId,
-        portfolioName: instruction.portfolio.name,
+        portfolioName: instruction.portfolio?.name ?? null,
         amount: formatDollarCents(instruction.amountCents),
         amountCents: instruction.amountCents,
         currency: "FLORIN",
@@ -1500,7 +1731,7 @@ async function createDepositTransferFlow(
 async function processTreasuryTransaction(
   accountId: bigint,
   posting: TreasuryTransaction,
-): Promise<"queued" | "verification" | "ignored" | "duplicate"> {
+): Promise<"credited" | "queued" | "verification" | "ignored" | "duplicate"> {
   const amountCents = transactionCents(posting.amount);
   const initiatorUuid = posting.initiatorUuid;
   const settledAt = new Date(posting.settledAt);
@@ -1557,6 +1788,7 @@ async function processTreasuryTransaction(
           orderBy: { createdAt: "asc" },
         });
         if (instruction) {
+          const directToRma = instruction.routingMode !== "TSE_ROUTED";
           const routing = await tx.terminalDepositInstruction.updateMany({
             where: {
               id: instruction.id,
@@ -1564,9 +1796,81 @@ async function processTreasuryTransaction(
               status: "PENDING",
               activeUserId: linkedUser.id,
             },
-            data: { status: "ROUTING" },
+            data: directToRma
+              ? { status: "CREDITED", activeUserId: null, creditedAt: settledAt }
+              : { status: "ROUTING" },
           });
-          if (routing.count !== 1) instruction = null;
+          if (routing.count !== 1) return null;
+
+          if (directToRma) {
+            const portfolio = instruction.portfolioId
+              ? await tx.terminalPortfolio.findFirst({
+                  where: { id: instruction.portfolioId, status: "ACTIVE" },
+                  select: { id: true, name: true },
+                })
+              : null;
+            if (portfolio) {
+              await creditCashAccount(tx, {
+                userId: linkedUser.id,
+                portfolioId: portfolio.id,
+                amountCents,
+                posting,
+                treasuryAccountId: accountId,
+                sourceType: "DEPOSIT",
+                sourceId: instruction.id,
+                minecraftUsername: linkedUser.minecraftUsername!,
+              });
+            } else {
+              await tx.terminalTreasuryPosting.create({
+                data: {
+                  treasuryAccountId: accountId,
+                  postingId: BigInt(posting.postingId),
+                  transactionId: BigInt(posting.txnId),
+                  userId: linkedUser.id,
+                  portfolioId: null,
+                  amount: centsDecimal(amountCents),
+                  initiatorUuid,
+                  sourceType: "DEPOSIT",
+                  sourceId: instruction.id,
+                  settledAt,
+                },
+              });
+            }
+
+            const portfolioWasSelected = instruction.routingMode === "RMA_PORTFOLIO";
+            const auditInput: WriteAuditLogInput = {
+              targetUserId: linkedUser.id,
+              action: "TERMINAL_ADMIN_DEPOSIT_RECEIVED",
+              entityType: "USER",
+              entityId: instruction.id,
+              description: portfolio
+                ? `Credited ${formatDollarCents(amountCents)} to ${portfolio.name} from ${linkedUser.minecraftUsername} without routing it to TSE`
+                : `Recorded ${formatDollarCents(amountCents)} in the RMA firm without crediting a portfolio`,
+              metadata: {
+                source: "CRON",
+                severity: "action",
+                outcome: "SUCCEEDED",
+                depositInstructionId: instruction.id,
+                routingMode: instruction.routingMode,
+                createdByDiscordId: instruction.createdByDiscordId,
+                reason: instruction.reason,
+                treasuryAccountId: accountId.toString(),
+                postingId: posting.postingId,
+                transactionId: posting.txnId,
+                portfolioId: portfolio?.id ?? null,
+                portfolioName: portfolio?.name ?? null,
+                amount: formatDollarCents(amountCents),
+                amountCents,
+                currency: "FLORIN",
+                ...(portfolioWasSelected && !portfolio
+                  ? { allocationNote: "The selected portfolio was unavailable; the receipt was recorded without portfolio credit." }
+                  : {}),
+              },
+            };
+            const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+            const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+            return { auditInput, auditMetadata, directlyCredited: true };
+          }
         }
 
         let portfolioId = instruction?.portfolioId;
@@ -1622,12 +1926,12 @@ async function processTreasuryTransaction(
         };
         const { writeAuditLogInTransaction } = await import("@/server/audit.service");
         const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
-        return { auditInput, auditMetadata };
+        return { auditInput, auditMetadata, directlyCredited: false };
       });
       if (!result) return "duplicate";
       const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
       await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
-      return "queued";
+      return result.directlyCredited ? "credited" : "queued";
     } catch (error) {
       if (isUniqueConstraintError(error)) return "duplicate";
       throw error;
@@ -2139,21 +2443,60 @@ async function processOnePendingDepositTransferWithLock(
 export async function pollTreasuryDeposits() {
   if (isPaperTradingEnabled()) return { ok: true, status: "paper_trading_enabled" as const };
   requireDatabase();
-  if (
-    !isTreasuryDepositRoutingConfigured() ||
-    !isTseCustodyApiConfigured() ||
-    !process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim()
-  ) {
+  if (!isTreasuryBusinessApiConfigured()) {
+    return { ok: false, status: "not_configured" as const };
+  }
+  const pendingRmaOnlyInstruction = await prisma.terminalDepositInstruction.count({
+    where: {
+      status: "PENDING",
+      routingMode: { in: ["RMA_PORTFOLIO", "RMA_FIRM_ONLY"] },
+    },
+  });
+  const pendingTransferCount = await prisma.terminalDepositTransfer.count({
+    where: {
+      status: {
+        in: [
+          "PENDING_BUSINESS_TRANSFER",
+          "PENDING_PERSONAL_TRANSFER",
+          "PENDING_TSE_CONFIRMATION",
+        ],
+      },
+    },
+  });
+  const hasPendingRmaOnlyInstruction = pendingRmaOnlyInstruction > 0;
+  const tseRoutingConfigured =
+    isTreasuryDepositRoutingConfigured() &&
+    isTseCustodyApiConfigured() &&
+    Boolean(process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim());
+  const shouldCheckTseReadiness =
+    tseRoutingConfigured && (!hasPendingRmaOnlyInstruction || pendingTransferCount > 0);
+
+  let routingReady: DepositRoutingReady | null = null;
+  let treasuryAccountId: bigint;
+  if (shouldCheckTseReadiness) {
+    try {
+      routingReady = await assertDepositRoutingReady();
+      treasuryAccountId = routingReady.businessAccountId;
+    } catch {
+      if (!hasPendingRmaOnlyInstruction) {
+        return { ok: false, status: "routing_unavailable" as const };
+      }
+      try {
+        treasuryAccountId = await resolveRmaTreasuryAccountId();
+      } catch {
+        return { ok: false, status: "treasury_unavailable" as const };
+      }
+    }
+  } else if (hasPendingRmaOnlyInstruction) {
+    try {
+      treasuryAccountId = await resolveRmaTreasuryAccountId();
+    } catch {
+      return { ok: false, status: "treasury_unavailable" as const };
+    }
+  } else {
     return { ok: false, status: "not_configured" as const };
   }
 
-  let routingReady: DepositRoutingReady;
-  try {
-    routingReady = await assertDepositRoutingReady();
-  } catch {
-    return { ok: false, status: "routing_unavailable" as const };
-  }
-  const treasuryAccountId = routingReady.businessAccountId;
   const cursorRow = await prisma.terminalTreasuryPollingCursor.upsert({
     where: { treasuryAccountId },
     create: { treasuryAccountId, cursor: 0n },
@@ -2163,6 +2506,7 @@ export async function pollTreasuryDeposits() {
   let pages = 0;
   let scanned = 0;
   let queued = 0;
+  let directCredited = 0;
   let verified = 0;
   let ignored = 0;
   let duplicates = 0;
@@ -2173,6 +2517,7 @@ export async function pollTreasuryDeposits() {
       const result = await processTreasuryTransaction(treasuryAccountId, posting);
       scanned += 1;
       if (result === "queued") queued += 1;
+      else if (result === "credited") directCredited += 1;
       else if (result === "verification") {
         queued += 1;
         verified += 1;
@@ -2192,14 +2537,17 @@ export async function pollTreasuryDeposits() {
     cursor = nextCursor;
   }
 
-  const transferResult = await processOnePendingDepositTransferWithLock(treasuryAccountId);
+  const transferResult = routingReady
+    ? await processOnePendingDepositTransferWithLock(treasuryAccountId)
+    : "pending";
   return {
     ok: true,
     accountId: treasuryAccountId.toString(),
     pages,
     scanned,
     queued,
-    credited: transferResult === "credited" ? 1 : 0,
+    credited: directCredited + (transferResult === "credited" ? 1 : 0),
+    directCredited,
     verified,
     ignored,
     duplicates,

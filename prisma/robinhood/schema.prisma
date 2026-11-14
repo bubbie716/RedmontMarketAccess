@@ -245,6 +245,12 @@ enum TerminalDepositInstructionStatus {
   CANCELLED
 }
 
+enum TerminalDepositInstructionRoutingMode {
+  TSE_ROUTED
+  RMA_PORTFOLIO
+  RMA_FIRM_ONLY
+}
+
 enum TerminalDepositTransferStatus {
   PENDING_BUSINESS_TRANSFER
   BUSINESS_TRANSFER_IN_FLIGHT
@@ -690,22 +696,26 @@ model MinecraftVerificationChallenge {
 }
 
 model TerminalDepositInstruction {
-  id          String                           @id @default(cuid())
-  userId      String
-  activeUserId String?                          @unique
-  portfolioId String
-  amount      Decimal                          @db.Decimal(18, 2)
-  amountCents Int
-  status      TerminalDepositInstructionStatus @default(PENDING)
-  createdAt   DateTime                         @default(now())
-  creditedAt  DateTime?
-  updatedAt   DateTime                         @updatedAt
+  id                 String                                 @id @default(cuid())
+  userId             String
+  activeUserId       String?                                @unique
+  portfolioId        String?
+  amount             Decimal                                @db.Decimal(18, 2)
+  amountCents        Int
+  status             TerminalDepositInstructionStatus      @default(PENDING)
+  routingMode        TerminalDepositInstructionRoutingMode @default(TSE_ROUTED)
+  createdByDiscordId String?                                @db.VarChar(22)
+  reason             String?                                @db.VarChar(300)
+  createdAt          DateTime                               @default(now())
+  creditedAt         DateTime?
+  updatedAt          DateTime                               @updatedAt
 
-  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio? @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
 
   @@index([userId, status, createdAt])
   @@index([portfolioId, status])
+  @@index([routingMode, status, createdAt])
 }
 
 model TerminalWithdrawalRequest {
@@ -732,7 +742,7 @@ model TerminalTreasuryPosting {
   postingId         BigInt
   transactionId     BigInt
   userId            String
-  portfolioId       String
+  portfolioId       String?
   amount            Decimal                       @db.Decimal(18, 2)
   initiatorUuid     String
   sourceType        TerminalTreasuryPostingSource
@@ -741,7 +751,7 @@ model TerminalTreasuryPosting {
   createdAt         DateTime                      @default(now())
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  portfolio TerminalPortfolio? @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
 
   @@unique([treasuryAccountId, postingId])
   @@unique([sourceType, sourceId])
