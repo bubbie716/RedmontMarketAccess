@@ -2,7 +2,7 @@
 
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, LogOut, Plus } from "lucide-react";
+import { Check, ChevronDown, LogOut, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -79,6 +79,24 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
 
   const displayName = user.minecraftUsername || user.discordUsername || "Account";
   const initials = displayName.slice(0, 2).toUpperCase();
+  const activeBusinessAccountId = paperTradingEnabled
+    ? null
+    : (accountContext?.activeBusinessAccountId ?? null);
+  const isBusinessAccountActive = activeBusinessAccountId !== null;
+  const activeBusinessAccount = accountContext?.businessAccounts.find(
+    (account) => account.id === activeBusinessAccountId,
+  );
+  const accountButtonName = !accountContext
+    ? "Account"
+    : activeBusinessAccount?.legalName ?? (isBusinessAccountActive ? "Business account" : displayName);
+  const accountButtonType = accountContext
+    ? isBusinessAccountActive
+      ? "Business"
+      : "Personal"
+    : null;
+  const accountButtonTitle = accountButtonType
+    ? `${accountButtonName} · ${accountButtonType}`
+    : "Account";
 
   async function handleLogout() {
     await logout();
@@ -105,15 +123,25 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Open account menu for ${displayName}`}
-        title="Account"
-        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] py-0.5 pl-2 pr-0.5 text-[12px] font-medium text-[var(--terminal-text)] outline-none hover:bg-[var(--terminal-surface-2)] focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)]"
+        aria-label={`Open account menu for ${accountButtonTitle}`}
+        title={accountButtonTitle}
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] py-1 pl-2 pr-1 text-[12px] font-medium text-[var(--terminal-text)] outline-none hover:bg-[var(--terminal-surface-2)] focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)] sm:min-h-12 sm:gap-2 sm:pr-1.5"
       >
-        Account
-        <Avatar className="size-5 border border-[var(--terminal-border)]">
+        <span className="min-w-0 text-left leading-tight">
+          <span className="block max-w-[5.75rem] truncate text-[12px] sm:max-w-[9rem] sm:text-[14px] lg:max-w-[12rem]">
+            {accountButtonName}
+          </span>
+          {accountButtonType ? (
+            <span className="mt-0.5 hidden text-[10px] leading-tight text-[var(--terminal-muted)] sm:block">
+              {accountButtonType}
+            </span>
+          ) : null}
+        </span>
+        <Avatar className="size-5 shrink-0 border border-[var(--terminal-border)] sm:size-7">
           {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={displayName} /> : null}
           <AvatarFallback className="bg-[var(--terminal-surface-2)] text-[10px]">{initials}</AvatarFallback>
         </Avatar>
+        <ChevronDown className="size-3 shrink-0 text-[var(--terminal-muted)]" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 bg-[var(--menu-surface)] text-[var(--terminal-text)]">
         <DropdownMenuLabel className="font-normal">
@@ -135,8 +163,8 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
             ) : null}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px]">Personal</span>
-            <span className="block text-[11px] text-[var(--terminal-muted)]">{displayName}</span>
+            <span className="block truncate text-[13px]">{displayName}</span>
+            <span className="block text-[11px] text-[var(--terminal-muted)]">Personal</span>
           </span>
         </DropdownMenuItem>
         {accountContext?.businessAccounts.map((account) => (
@@ -151,7 +179,10 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
                 <Check className="size-3.5 text-[var(--terminal-green)]" aria-hidden />
               ) : null}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[13px]">{account.legalName}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px]">{account.legalName}</span>
+              <span className="block text-[11px] text-[var(--terminal-muted)]">Business</span>
+            </span>
           </DropdownMenuItem>
         ))}
         {paperTradingEnabled ? (

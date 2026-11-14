@@ -316,7 +316,7 @@ export async function createTerminalBusinessAccount(
       });
       const portfolio = await tx.terminalPortfolio.create({
         data: {
-          name: `${user.discordUsername}'s Portfolio`,
+          name: `${legalName}'s Portfolio`,
           ownerType: "BUSINESS",
           ownerUserId: user.id,
           businessAccountId: account.id,

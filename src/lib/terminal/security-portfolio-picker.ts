@@ -7,12 +7,12 @@ export type SecurityPortfolioOption = TerminalPortfolioSummary & {
   holdingQuantity: number;
 };
 
-export function formatPortfolioOwnerLine(portfolio: Pick<TerminalPortfolioSummary, "ownerType" | "ownerLabel">): string {
-  return portfolio.ownerType === "business" ? portfolio.ownerLabel : "Personal";
+export function formatPortfolioOwnerLine(portfolio: Pick<TerminalPortfolioSummary, "ownerType">): string {
+  return portfolio.ownerType === "business" ? "Business" : "Personal";
 }
 
 export function formatPortfolioTicketLabel(
-  portfolio: Pick<TerminalPortfolioSummary, "name" | "ownerType" | "ownerLabel"> | null | undefined,
+  portfolio: Pick<TerminalPortfolioSummary, "name" | "ownerType"> | null | undefined,
   opts?: { compact?: boolean },
 ): string | null {
   if (!portfolio) return null;

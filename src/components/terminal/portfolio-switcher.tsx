@@ -69,7 +69,11 @@ export function PortfolioSwitcher({
 
   const selected = portfolios.find((p) => p.id === selectedId) ?? null;
   const displayName = pendingLabel ?? selected?.name ?? "Select portfolio";
-  const ownerLine = selected ? "Personal" : "—";
+  const ownerLine = selected
+    ? selected.ownerType === "business"
+      ? "Business"
+      : "Personal"
+    : "—";
   const displayOwner = pendingLabel ? "Switching…" : ownerLine;
 
   useEffect(() => {
@@ -292,7 +296,9 @@ function PortfolioMenuItem({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-[var(--terminal-text)]">{portfolio.name}</span>
         <span className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[var(--terminal-muted)]">
-          <span className="truncate">{portfolio.ownerLabel}</span>
+          <span className="truncate">
+            {portfolio.ownerType === "business" ? "Business" : "Personal"}
+          </span>
           <MoneyValue value={portfolio.totalValue} size="sm" className="shrink-0" />
         </span>
       </span>

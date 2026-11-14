@@ -314,7 +314,7 @@ type CashPortfolioOption = {
 };
 
 function cashPortfolioLabel(portfolio: CashPortfolioOption): string {
-  const owner = portfolio.ownerType === "business" ? portfolio.ownerLabel ?? "Business" : "Personal";
+  const owner = portfolio.ownerType === "business" ? "Business" : "Personal";
   return `${portfolio.name} · ${owner}`;
 }
 
