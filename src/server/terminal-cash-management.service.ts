@@ -1732,6 +1732,7 @@ async function processTreasuryTransaction(
   accountId: bigint,
   posting: TreasuryTransaction,
 ): Promise<"credited" | "queued" | "verification" | "ignored" | "duplicate"> {
+  const paperTrading = isPaperTradingEnabled();
   const amountCents = transactionCents(posting.amount);
   const initiatorUuid = posting.initiatorUuid;
   const settledAt = new Date(posting.settledAt);
@@ -1784,9 +1785,13 @@ async function processTreasuryTransaction(
             status: "PENDING",
             amountCents,
             createdAt: { lte: settledAt },
+            ...(paperTrading ? { routingMode: "RMA_FIRM_ONLY" } : {}),
           },
           orderBy: { createdAt: "asc" },
         });
+        if (paperTrading && (!instruction || instruction.portfolioId !== null)) {
+          return { ignored: true as const };
+        }
         if (instruction) {
           const directToRma = instruction.routingMode !== "TSE_ROUTED";
           const routing = await tx.terminalDepositInstruction.updateMany({
@@ -1929,6 +1934,7 @@ async function processTreasuryTransaction(
         return { auditInput, auditMetadata, directlyCredited: false };
       });
       if (!result) return "duplicate";
+      if ("ignored" in result) return "ignored";
       const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
       await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
       return result.directlyCredited ? "credited" : "queued";
@@ -1938,6 +1944,7 @@ async function processTreasuryTransaction(
     }
   }
 
+  if (paperTrading) return "ignored";
   if (linkedUser?.minecraftUuid) return "ignored";
 
   const challenge = await prisma.minecraftVerificationChallenge.findFirst({
@@ -2441,35 +2448,49 @@ async function processOnePendingDepositTransferWithLock(
 }
 
 export async function pollTreasuryDeposits() {
-  if (isPaperTradingEnabled()) return { ok: true, status: "paper_trading_enabled" as const };
-  requireDatabase();
-  if (!isTreasuryBusinessApiConfigured()) {
-    return { ok: false, status: "not_configured" as const };
+  const paperTrading = isPaperTradingEnabled();
+  if (paperTrading && !isDatabaseConfigured()) {
+    return { ok: true, status: "paper_trading_enabled" as const };
   }
+  requireDatabase();
   const pendingRmaOnlyInstruction = await prisma.terminalDepositInstruction.count({
     where: {
       status: "PENDING",
-      routingMode: { in: ["RMA_PORTFOLIO", "RMA_FIRM_ONLY"] },
-    },
-  });
-  const pendingTransferCount = await prisma.terminalDepositTransfer.count({
-    where: {
-      status: {
-        in: [
-          "PENDING_BUSINESS_TRANSFER",
-          "PENDING_PERSONAL_TRANSFER",
-          "PENDING_TSE_CONFIRMATION",
-        ],
+      routingMode: {
+        in: paperTrading
+          ? ["RMA_FIRM_ONLY"]
+          : ["RMA_PORTFOLIO", "RMA_FIRM_ONLY"],
       },
     },
   });
+  if (paperTrading && pendingRmaOnlyInstruction === 0) {
+    return { ok: true, status: "paper_trading_enabled" as const };
+  }
+  if (!isTreasuryBusinessApiConfigured()) {
+    return { ok: false, status: "not_configured" as const };
+  }
+  const pendingTransferCount = paperTrading
+    ? 0
+    : await prisma.terminalDepositTransfer.count({
+        where: {
+          status: {
+            in: [
+              "PENDING_BUSINESS_TRANSFER",
+              "PENDING_PERSONAL_TRANSFER",
+              "PENDING_TSE_CONFIRMATION",
+            ],
+          },
+        },
+      });
   const hasPendingRmaOnlyInstruction = pendingRmaOnlyInstruction > 0;
   const tseRoutingConfigured =
     isTreasuryDepositRoutingConfigured() &&
     isTseCustodyApiConfigured() &&
     Boolean(process.env.ROBINHOOD_TREASURY_TSE_FIRM_NAME?.trim());
   const shouldCheckTseReadiness =
-    tseRoutingConfigured && (!hasPendingRmaOnlyInstruction || pendingTransferCount > 0);
+    !paperTrading &&
+    tseRoutingConfigured &&
+    (!hasPendingRmaOnlyInstruction || pendingTransferCount > 0);
 
   let routingReady: DepositRoutingReady | null = null;
   let treasuryAccountId: bigint;

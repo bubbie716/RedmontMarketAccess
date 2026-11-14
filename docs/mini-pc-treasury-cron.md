@@ -96,6 +96,8 @@ Paste the same 64-character hexadecimal secret used for Vercel's Production `CRO
 
 Only do this after step 3 confirms the database target and migration history and the required deposit-routing migration has been applied. Starting this service calls the live poller. It may move in-game dollars from the RMA business Treasury to `prv8`, then from `prv8` to the configured TSE firm, and credit the matching RMA portfolio after the TSE balance confirms receipt. If TSE processes the transfer later, the 5-second poll keeps checking; it does not repeat the transfers. Verify the configured API keys and firm name before starting it.
 
+When Paper Trading Mode is enabled, the poller skips customer deposit routing, portfolio credits, TSE transfers, and bond cashflows. It may read the RMA Treasury feed only when an explicit `/admin-deposit` instruction has no portfolio selected; a matching receipt is recorded as firm-held funds and audited without changing any portfolio balance.
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl start rma-treasury-cron.service
