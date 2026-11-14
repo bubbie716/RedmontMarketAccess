@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useId, useState, type FormEvent } from "react";
-import { ArrowLeft, Building2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { createTerminalBusinessAccountFn } from "@/lib/terminal/business-account.functions";
 import type { TerminalBusinessTypeCode } from "@/lib/terminal/types";
 
@@ -53,14 +53,6 @@ function OpenBusinessAccountPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-7 py-8 sm:py-12">
-      <Link
-        to="/terminal"
-        className="inline-flex min-h-9 items-center gap-2 rounded-md text-[13px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Back to Terminal
-      </Link>
-
       <header className="space-y-3">
         <span className="inline-flex size-11 items-center justify-center rounded-full bg-[var(--terminal-green)]/10 text-[var(--terminal-green)]">
           <Building2 className="size-5" aria-hidden />
@@ -83,7 +75,7 @@ function OpenBusinessAccountPage() {
         onSubmit={(event) => void handleSubmit(event)}
         className="space-y-5 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-5 sm:p-7"
       >
-        <label htmlFor={legalNameId} className="block space-y-1.5">
+        <label htmlFor={legalNameId} className="block space-y-2.5">
           <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
             Legal business name
           </span>
@@ -102,7 +94,7 @@ function OpenBusinessAccountPage() {
           />
         </label>
 
-        <label htmlFor={businessTypeId} className="block space-y-1.5">
+        <label htmlFor={businessTypeId} className="block space-y-2.5">
           <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
             Business type
           </span>
@@ -126,7 +118,7 @@ function OpenBusinessAccountPage() {
         </label>
 
         {requiresCompanyDocket ? (
-          <label htmlFor={companyDocketUrlId} className="block space-y-1.5">
+          <label htmlFor={companyDocketUrlId} className="block space-y-2.5">
             <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
               Company docket link
             </span>
@@ -151,7 +143,7 @@ function OpenBusinessAccountPage() {
           </label>
         ) : null}
 
-        <label htmlFor={descriptionId} className="block space-y-1.5">
+        <label htmlFor={descriptionId} className="block space-y-2.5">
           <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
             Business description
           </span>
