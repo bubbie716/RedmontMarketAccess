@@ -353,7 +353,7 @@ export function TerminalTopNav({
           <button
             type="button"
             onClick={toggle}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] text-[var(--terminal-muted)] transition-colors hover:text-[var(--terminal-text)]"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] text-[var(--terminal-muted)] transition-colors hover:text-[var(--terminal-text)]"
             aria-label={`Switch Redmont Market Access to ${theme === "dark" ? "light" : "dark"} mode`}
             title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
           >

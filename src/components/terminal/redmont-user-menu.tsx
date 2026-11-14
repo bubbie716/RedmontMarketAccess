@@ -2,7 +2,7 @@
 
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, ChevronDown, LogOut, Plus } from "lucide-react";
+import { Building2, Check, ChevronDown, LogOut, Plus, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -125,15 +125,20 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
       <DropdownMenuTrigger
         aria-label={`Open account menu for ${accountButtonTitle}`}
         title={accountButtonTitle}
-        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] py-1 pl-2 pr-1 text-[12px] font-medium text-[var(--terminal-text)] outline-none hover:bg-[var(--terminal-surface-2)] focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)] sm:min-h-12 sm:gap-2 sm:pr-1.5"
+        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md bg-transparent py-1 pl-2 pr-1 text-[12px] font-medium text-[var(--terminal-text)] outline-none transition-colors hover:bg-[var(--menu-item-hover)]/50 focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)] sm:min-h-12 sm:gap-2 sm:pr-1.5"
       >
         <span className="min-w-0 text-left leading-tight">
           <span className="block max-w-[5.75rem] truncate text-[12px] sm:max-w-[9rem] sm:text-[14px] lg:max-w-[12rem]">
             {accountButtonName}
           </span>
           {accountButtonType ? (
-            <span className="mt-0.5 hidden text-[10px] leading-tight text-[var(--terminal-muted)] sm:block">
-              {accountButtonType}
+            <span className="mt-0.5 hidden items-center gap-1 text-[10px] leading-tight text-[var(--terminal-muted)] sm:flex">
+              {isBusinessAccountActive ? (
+                <Building2 className="size-3" aria-hidden />
+              ) : (
+                <UserRound className="size-3" aria-hidden />
+              )}
+              <span>{accountButtonType}</span>
             </span>
           ) : null}
         </span>
