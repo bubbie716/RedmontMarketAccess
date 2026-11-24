@@ -161,7 +161,7 @@ function StatusHero({
         <div className="mt-8 w-full max-w-sm">
           <DiscordSignInButton
             redirectTo="/terminal"
-            label="Continue with Discord"
+            label="Staff sign in"
             className="terminal-entrance-cta min-h-11"
           />
         </div>
@@ -177,7 +177,7 @@ function StatusHero({
         >
           {copy.action}
         </Link>
-      ) : (
+      ) : variant === "error" ? (
         <button
           type="button"
           onClick={onRetry ?? (() => window.location.reload())}
@@ -188,7 +188,7 @@ function StatusHero({
         >
           {copy.action}
         </button>
-      )}
+      ) : null}
     </>
   );
 }
