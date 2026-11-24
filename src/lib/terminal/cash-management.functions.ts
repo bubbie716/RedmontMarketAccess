@@ -38,7 +38,7 @@ export const fetchTerminalCashFlowFn = createServerFn({ method: "GET" })
   });
 
 export const startMinecraftVerificationFn = createServerFn({ method: "POST" })
-  .validator((input: { minecraftUsername: string; portfolioId?: string | null }) => input)
+  .validator((input: { minecraftUsername: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { assertLiveCashOperationsEnabled } = await import("@/server/paper-trading-mode.service");

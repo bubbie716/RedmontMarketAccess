@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { isDatabaseConfigured, prisma } from "@/server/db";
 import { getMaintenanceScopeFlagsOrThrow } from "@/server/robinhood-platform-settings.service";
+import { isMaintenanceStaffDiscordId } from "@/server/maintenance-staff.service";
 
 export type RmaMutationKind = "trade" | "transfer" | "withdrawal";
 
@@ -45,11 +46,11 @@ export async function assertRmaUserMutationAllowed(
     );
   }
 
-  let user: { accountStatus: string } | null;
+  let user: { accountStatus: string; discordId: string } | null;
   try {
     user = await client.user.findUnique({
       where: { id: userId },
-      select: { accountStatus: true },
+      select: { accountStatus: true, discordId: true },
     });
   } catch {
     throw new RmaMutationGuardError(
@@ -78,7 +79,7 @@ export async function assertRmaUserMutationAllowed(
     );
   }
 
-  if (scopes.sitewide || scopes.terminal) {
+  if ((scopes.sitewide || scopes.terminal) && !isMaintenanceStaffDiscordId(user.discordId)) {
     throw new RmaMutationGuardError("MAINTENANCE_MODE", MAINTENANCE_MESSAGES[mutation]);
   }
 }

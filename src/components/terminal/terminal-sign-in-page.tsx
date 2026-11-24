@@ -91,7 +91,12 @@ export function TerminalSignInPage({
         <main className="flex flex-1 flex-col justify-center py-6 sm:py-10 lg:py-14">
           <div className="terminal-entrance-hero">
             {variant !== "landing" ? (
-              <StatusHero variant={variant} message={message} onRetry={onRetry} />
+              <StatusHero
+                variant={variant}
+                message={message}
+                onRetry={onRetry}
+                isSignedIn={Boolean(user)}
+              />
             ) : user && displayName ? (
               <SignedInContinue displayName={displayName} destination={destination} />
             ) : (
@@ -112,10 +117,12 @@ function StatusHero({
   variant,
   message,
   onRetry,
+  isSignedIn,
 }: {
   variant: "maintenance" | "not-found" | "error";
   message?: string;
   onRetry?: () => void;
+  isSignedIn: boolean;
 }) {
   const copy = {
     maintenance: {
@@ -149,6 +156,16 @@ function StatusHero({
       <p className="mt-4 max-w-md text-[15px] leading-relaxed text-[var(--terminal-muted)] sm:text-[16px]">
         {copy.description}
       </p>
+
+      {variant === "maintenance" && !isSignedIn ? (
+        <div className="mt-8 w-full max-w-sm">
+          <DiscordSignInButton
+            redirectTo="/terminal"
+            label="Continue with Discord"
+            className="terminal-entrance-cta min-h-11"
+          />
+        </div>
+      ) : null}
 
       {variant === "not-found" ? (
         <Link

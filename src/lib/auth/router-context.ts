@@ -4,6 +4,7 @@ import type { MaintenanceScopeFlags } from "@/lib/platform/maintenance-types";
 
 export interface RobinhoodRouterContext {
   user: RobinhoodUser | null;
+  maintenanceStaff: boolean;
   site: SiteConfig;
   maintenanceScopes: MaintenanceScopeFlags;
 }

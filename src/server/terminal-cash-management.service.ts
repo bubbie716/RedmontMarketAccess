@@ -132,6 +132,25 @@ async function resolveUserPortfolio(user: RobinhoodUser, requestedId?: string | 
   return portfolioId;
 }
 
+async function resolveUserPersonalPortfolio(user: RobinhoodUser) {
+  const portfolio = await prisma.terminalPortfolio.findFirst({
+    where: {
+      ownerUserId: user.id,
+      ownerType: "PERSONAL",
+      status: "ACTIVE",
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  if (!portfolio) {
+    throw new CashManagementError(
+      "Create a personal portfolio before linking your Minecraft account.",
+      "PORTFOLIO_REQUIRED",
+    );
+  }
+  return portfolio.id;
+}
+
 function toSafeTreasuryMessage(error: unknown): string {
   if (error instanceof TreasuryRoutingApiError || error instanceof TseCustodyApiError) {
     return "Deposits are temporarily paused while RMA checks its Treasury and TSE connections.";
@@ -508,10 +527,36 @@ export async function getMinecraftVerificationState(user: RobinhoodUser, challen
     select: { minecraftUsername: true, minecraftUuid: true, minecraftVerifiedAt: true },
   });
   if (currentUser?.minecraftVerifiedAt) {
+    const latestChallenge = await prisma.minecraftVerificationChallenge.findFirst({
+      where: { userId: user.id, status: "VERIFIED" },
+      orderBy: [{ verifiedAt: "desc" }, { createdAt: "desc" }],
+      select: { id: true, amountCents: true },
+    });
+    const verificationTransfer = latestChallenge
+      ? await prisma.terminalDepositTransfer.findFirst({
+          where: {
+            sourceType: "MINECRAFT_VERIFICATION",
+            sourceId: latestChallenge.id,
+          },
+          select: {
+            status: true,
+            failureCode: true,
+            portfolio: { select: { name: true } },
+          },
+        })
+      : null;
     return {
       verified: true,
       minecraftUsername: currentUser.minecraftUsername,
       challenge: null,
+      verificationPayment: latestChallenge
+        ? {
+            amountCents: latestChallenge.amountCents,
+            status: verificationTransfer?.status ?? "UNKNOWN",
+            failureCode: verificationTransfer?.failureCode ?? null,
+            portfolioName: verificationTransfer?.portfolio.name ?? null,
+          }
+        : null,
     };
   }
 
@@ -522,7 +567,14 @@ export async function getMinecraftVerificationState(user: RobinhoodUser, challen
     },
     orderBy: { createdAt: "desc" },
   });
-  if (!challenge) return { verified: false, minecraftUsername: null, challenge: null };
+  if (!challenge) {
+    return {
+      verified: false,
+      minecraftUsername: null,
+      challenge: null,
+      verificationPayment: null,
+    };
+  }
 
   const expired = challenge.expiresAt.getTime() <= Date.now();
   return {
@@ -535,6 +587,7 @@ export async function getMinecraftVerificationState(user: RobinhoodUser, challen
       amountCents: challenge.amountCents,
       expiresAt: challenge.expiresAt.toISOString(),
     },
+    verificationPayment: null,
   };
 }
 
@@ -595,15 +648,20 @@ export async function checkMinecraftVerificationNow(user: RobinhoodUser, challen
 
 export async function startMinecraftVerification(
   user: RobinhoodUser,
-  input: { minecraftUsername: string; portfolioId?: string | null },
+  input: { minecraftUsername: string },
 ) {
   assertLiveCashOperationsEnabled();
   requireDatabase();
   if (user.minecraftVerifiedAt) {
-    return { verified: true, minecraftUsername: user.minecraftUsername, challenge: null };
+    return {
+      verified: true,
+      minecraftUsername: user.minecraftUsername,
+      challenge: null,
+      verificationPayment: null,
+    };
   }
   const minecraftUsername = normalizeMinecraftUsername(input.minecraftUsername);
-  const portfolioId = await resolveUserPortfolio(user, input.portfolioId);
+  const portfolioId = await resolveUserPersonalPortfolio(user);
   await assertDepositRoutingReady();
   await assertUserRateLimit(user.id, "minecraft-verification-start", 6, 60 * 60_000);
 
@@ -1880,12 +1938,32 @@ async function processTreasuryTransaction(
 
         let portfolioId = instruction?.portfolioId;
         if (!portfolioId) {
+          const terminalSettings = await tx.userTerminalSettings.findUnique({
+            where: { userId: linkedUser.id },
+            select: { activeBusinessAccountId: true },
+          });
+          const activeBusinessAccount = terminalSettings?.activeBusinessAccountId
+            ? await tx.terminalBusinessAccount.findFirst({
+                where: {
+                  id: terminalSettings.activeBusinessAccountId,
+                  ownerUserId: linkedUser.id,
+                },
+                select: { id: true },
+              })
+            : null;
           const oldestPortfolio = await tx.terminalPortfolio.findFirst({
-            where: {
-              ownerUserId: linkedUser.id,
-              ownerType: "PERSONAL",
-              status: "ACTIVE",
-            },
+            where: activeBusinessAccount
+              ? {
+                  ownerUserId: linkedUser.id,
+                  ownerType: "BUSINESS",
+                  businessAccountId: activeBusinessAccount.id,
+                  status: "ACTIVE",
+                }
+              : {
+                  ownerUserId: linkedUser.id,
+                  ownerType: "PERSONAL",
+                  status: "ACTIVE",
+                },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: { id: true },
           });
@@ -2107,12 +2185,34 @@ async function finalizeDepositTransfer(
       return null;
     }
 
+    let creditPortfolioId = flow.portfolioId;
+    if (flow.sourceType === "MINECRAFT_VERIFICATION") {
+      const personalPortfolio = await tx.terminalPortfolio.findFirst({
+        where: {
+          ownerUserId: flow.userId,
+          ownerType: "PERSONAL",
+          status: "ACTIVE",
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      if (!personalPortfolio) {
+        await tx.terminalDepositTransfer.updateMany({
+          where: { id: flow.id, status: flow.status },
+          data: { status: "RECONCILIATION", failureCode: "personal_portfolio_not_found" },
+        });
+        return null;
+      }
+      creditPortfolioId = personalPortfolio.id;
+    }
+
     const creditedAt = new Date();
     const finalBalance = centsDecimal(tseBalance.cashCents);
     const claimed = await tx.terminalDepositTransfer.updateMany({
       where: { id: flow.id, status: flow.status },
       data: {
         status: "CREDITED",
+        portfolioId: creditPortfolioId,
         tseAccountId: flow.tseAccountId ?? tseBalance.accountId,
         tseBalanceAfter: finalBalance,
         lastTseCheckedAt: creditedAt,
@@ -2140,7 +2240,7 @@ async function finalizeDepositTransfer(
     };
     await creditCashAccount(tx, {
       userId: flow.userId,
-      portfolioId: flow.portfolioId,
+      portfolioId: creditPortfolioId,
       amountCents: flow.amountCents,
       posting,
       treasuryAccountId: flow.treasuryAccountId,
@@ -2155,7 +2255,7 @@ async function finalizeDepositTransfer(
         select: { discordId: true, discordUsername: true },
       }),
       tx.terminalPortfolio.findUniqueOrThrow({
-        where: { id: flow.portfolioId },
+        where: { id: creditPortfolioId },
         select: { name: true },
       }),
     ]);
@@ -2180,7 +2280,7 @@ async function finalizeDepositTransfer(
         tseCashBalanceBefore: flow.tseBalanceBefore?.toFixed(2) ?? null,
         tseCashBalanceAfter: finalBalance.toFixed(2),
         tseBalanceIncreaseObserved: true,
-        portfolioId: flow.portfolioId,
+        portfolioId: creditPortfolioId,
         portfolioName: portfolio.name,
         amount: formatDollarCents(flow.amountCents),
         amountCents: flow.amountCents,

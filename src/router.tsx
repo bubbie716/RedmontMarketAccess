@@ -11,6 +11,7 @@ export const getRouter = () => {
     routeTree,
     context: {
       user: null,
+      maintenanceStaff: false,
       site: getDefaultSiteConfig(),
       maintenanceScopes: emptyMaintenanceScopeFlags(),
       } satisfies RobinhoodRouterContext,

@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
-import type { RobinhoodUser } from "@/lib/auth/types";
 import { formatRobinhoodUserHandle } from "@/lib/auth/user-display";
-import { canBypassMaintenanceMode, isRobinhoodAdmin } from "@/lib/auth/permissions";
+import { isRobinhoodAdmin } from "@/lib/auth/permissions";
 import type { SiteKey } from "@/config/sites";
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
@@ -117,10 +116,6 @@ export async function getMaintenanceActiveForSite(siteKey: SiteKey): Promise<boo
 
 export async function getMaintenanceModeGate(): Promise<boolean> {
   return isAnyMaintenanceScopeActive(await getMaintenanceScopeFlags());
-}
-
-export function isMaintenanceBypassUser(user: RobinhoodUser | null | undefined): boolean {
-  return canBypassMaintenanceMode(user);
 }
 
 export async function getMaintenanceModeOrThrow(): Promise<MaintenanceModeState> {

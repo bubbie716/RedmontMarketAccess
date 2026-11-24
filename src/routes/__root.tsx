@@ -17,7 +17,6 @@ import { TransientOverlayRouteGuard } from "@/components/ui/transient-overlay-ro
 import { loadRootSession } from "@/lib/auth/root-session-loader";
 import type { RobinhoodUser } from "@/lib/auth/types";
 import { getSiteConfig, type SiteConfig } from "@/config/sites";
-import { canBypassMaintenanceMode } from "@/lib/auth/permissions";
 import { TerminalErrorPage, TerminalNotFoundPage } from "@/components/terminal/terminal-status-pages";
 import { TermsAcceptanceDialog } from "@/components/site/terms-acceptance-dialog";
 import { DiscordInvitePrompt } from "@/components/site/discord-invite-prompt";
@@ -46,6 +45,7 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 
 export const Route = createRootRouteWithContext<{
   user: RobinhoodUser | null;
+  maintenanceStaff: boolean;
   site: SiteConfig;
   maintenanceScopes: MaintenanceScopeFlags;
   termsAcceptance: TermsAcceptanceStatus;
@@ -53,6 +53,7 @@ export const Route = createRootRouteWithContext<{
   beforeLoad: async ({ location }) => {
     const pathname = location.pathname;
     let user: RobinhoodUser | null = null;
+    let maintenanceStaff = false;
     let maintenanceScopes = emptyMaintenanceScopeFlags();
     let termsAcceptance: TermsAcceptanceStatus = {
       required: false,
@@ -62,6 +63,7 @@ export const Route = createRootRouteWithContext<{
     try {
       const session = await loadRootSession();
       user = session.user;
+      maintenanceStaff = session.maintenanceStaff;
       maintenanceScopes = session.maintenanceScopes;
       termsAcceptance = session.termsAcceptance;
     } catch (error) {
@@ -75,8 +77,8 @@ export const Route = createRootRouteWithContext<{
     const isMaintenancePage = pathname === "/maintenance";
     const maintenanceActive = isAnyMaintenanceScopeActive(maintenanceScopes);
 
-    // Keep sign-in and scheduled deposit processing online while the customer pages are offline.
-    if (isRobinhoodApi) return { user, site: robinhoodSite, maintenanceScopes, termsAcceptance };
+    // Keep Discord sign-in and scheduled deposit processing available during maintenance.
+    if (isRobinhoodApi) return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
 
     const isTerminalWorkspace = pathname === "/terminal" || pathname.startsWith("/terminal/");
     if (
@@ -91,10 +93,13 @@ export const Route = createRootRouteWithContext<{
       if (!maintenanceActive) {
         throw redirect({ to: user ? "/terminal" : "/", replace: true });
       }
-      return { user, site: robinhoodSite, maintenanceScopes, termsAcceptance };
+      if (maintenanceStaff) {
+        throw redirect({ to: "/terminal", replace: true });
+      }
+      return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
     }
 
-    if (maintenanceActive && !canBypassMaintenanceMode(user)) {
+    if (maintenanceActive && !maintenanceStaff) {
       throw redirect({ to: "/maintenance", replace: true });
     }
 
@@ -111,6 +116,7 @@ export const Route = createRootRouteWithContext<{
 
     return {
       user,
+      maintenanceStaff,
       site: robinhoodSite,
       maintenanceScopes,
       termsAcceptance,

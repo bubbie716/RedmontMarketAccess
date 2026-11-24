@@ -6,13 +6,13 @@ Different users can create deposit instructions at the same time. The poller adv
 
 For each eligible incoming player payment, the server:
 
-1. Records the Treasury posting and resolves the verified Minecraft account and destination portfolio. Matching open deposit instructions still select their portfolio; otherwise the payment goes to the user's oldest active portfolio.
+1. Records the Treasury posting and resolves the verified Minecraft account and destination portfolio. Matching open deposit instructions still select their portfolio; otherwise the payment goes to the oldest active portfolio in the user's selected account (personal or business) when the payment is processed. Minecraft account-verification payments are an exception and always credit the user's oldest active personal portfolio.
 2. Uses the RMA business Treasury key to transfer the amount from RMA to the configured custodian player (default `prv8`).
 3. Uses a personal Treasury key owned by that same player to transfer the amount to the configured TSE firm.
 4. Reads the TSE account's `CASH` balance before and after the personal Treasury transfer. The TSE API is only queried; it does not receive or initiate deposits.
 5. Credits the RMA portfolio cash ledger only after the TSE account reports the expected increase.
 
-Minecraft verification payments use the same route. An incoming payment without a verified RMA account or active verification challenge remains unmatched, as before.
+Minecraft verification payments use the same route and are credited to the oldest active personal portfolio, regardless of the currently selected account. An incoming payment without a verified RMA account or active verification challenge remains unmatched, as before.
 
 ## Environment
 

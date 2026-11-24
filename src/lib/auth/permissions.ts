@@ -16,7 +16,3 @@ export function canAccessAnyInternal(user: RobinhoodUser): boolean {
 export function canAccessInternalForSite(user: RobinhoodUser, siteKey: "terminal"): boolean {
   return siteKey === "terminal" && isRobinhoodAdmin(user);
 }
-
-export function canBypassMaintenanceMode(user: RobinhoodUser | null | undefined): boolean {
-  return Boolean(user && isRobinhoodAdmin(user));
-}

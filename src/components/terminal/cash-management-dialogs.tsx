@@ -35,6 +35,13 @@ type VerificationChallenge = {
   expiresAt: string;
 };
 
+type VerificationPayment = {
+  amountCents: number;
+  status: string;
+  failureCode: string | null;
+  portfolioName: string | null;
+};
+
 type DepositInstruction = {
   id: string;
   amountCents: number;
@@ -75,11 +82,9 @@ function useCopyCommand() {
 export function MinecraftVerificationDialog({
   open,
   onOpenChange,
-  portfolioId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  portfolioId?: string | null;
 }) {
   const user = useCurrentUser();
   const router = useRouter();
@@ -91,6 +96,7 @@ export function MinecraftVerificationDialog({
   usernameRef.current = username;
   const [challenge, setChallenge] = useState<VerificationChallenge | null>(null);
   const [verifiedUsername, setVerifiedUsername] = useState<string | null>(null);
+  const [verificationPayment, setVerificationPayment] = useState<VerificationPayment | null>(null);
   const [busy, setBusy] = useState(false);
   const [checkingNow, setCheckingNow] = useState(false);
   const [checkedChallengeId, setCheckedChallengeId] = useState<string | null>(null);
@@ -112,9 +118,11 @@ export function MinecraftVerificationDialog({
     try {
       const result = await stateFn({ data: challengeId ? { challengeId } : {} });
       if (result.verified) {
+        setVerificationPayment(result.verificationPayment as VerificationPayment | null);
         handleVerified(result.minecraftUsername);
         return;
       }
+      setVerificationPayment(null);
       setVerifiedUsername(null);
       setChallenge(result.challenge as VerificationChallenge | null);
     } catch (refreshError) {
@@ -125,10 +133,7 @@ export function MinecraftVerificationDialog({
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (user?.minecraftVerifiedAt) {
-      handleVerified(user.minecraftUsername);
-      return;
-    }
+    setVerificationPayment(null);
     void refreshStatus();
   }, [handleVerified, open, refreshStatus, user?.minecraftUsername, user?.minecraftVerifiedAt]);
 
@@ -152,9 +157,9 @@ export function MinecraftVerificationDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await startFn({ data: { minecraftUsername: username, portfolioId } });
+      const result = await startFn({ data: { minecraftUsername: username } });
       if (result.verified) {
-        handleVerified(result.minecraftUsername);
+        await refreshStatus();
       } else {
         setChallenge(result.challenge as VerificationChallenge | null);
       }
@@ -198,7 +203,15 @@ export function MinecraftVerificationDialog({
           <div role="status" className="rounded-xl border border-[var(--terminal-green)]/25 bg-[var(--terminal-green)]/10 p-4 text-[13px]">
             Minecraft account <strong>{verifiedUsername}</strong> is verified and linked to your RMA account.
             <p className="mt-2 text-[12px] text-[var(--terminal-muted)]">
-              The verification payment has been added to your portfolio cash balance.
+              {verificationPayment?.status === "CREDITED" ? (
+                `Your ${dollars(verificationPayment.amountCents)} verification payment was added to ${verificationPayment.portfolioName ?? "your personal portfolio"}.`
+              ) : verificationPayment?.status === "FAILED" ? (
+                `Your ${dollars(verificationPayment.amountCents)} verification payment was not credited. Contact RMA support before sending another payment.`
+              ) : verificationPayment ? (
+                `Your ${dollars(verificationPayment.amountCents)} verification payment is still processing. It will be credited to your oldest active personal portfolio after TSE confirms receipt; you do not need to send it again.`
+              ) : (
+                "RMA credits the verification payment to your oldest active personal portfolio after TSE confirms receipt."
+              )}
             </p>
           </div>
         ) : (
@@ -473,7 +486,6 @@ export function CashManagementActions({
       {!paperTradingEnabled ? <MinecraftVerificationDialog
         open={verificationOpen}
         onOpenChange={setVerificationOpen}
-        portfolioId={selectedPortfolio.id}
       /> : null}
     </>
   );
@@ -901,12 +913,12 @@ function DepositDialog({
             </div>
             <CommandBox command={instruction.command} copied={copied} copy={copy} />
             <div className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to your oldest personal portfolio.
+              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to the oldest active portfolio in the account selected when the payment is processed.
             </div>
             {cancelConfirmationOpen ? (
               <div className="space-y-3 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3">
                 <p className="text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-                  Cancel this deposit command? If you already sent the payment, it may still be credited to your oldest personal portfolio.
+                  Cancel this deposit command? If you already sent the payment, it may still be credited to the oldest active portfolio in the account selected when the payment is processed.
                 </p>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
@@ -951,7 +963,7 @@ function DepositDialog({
               <code className="rounded bg-[var(--terminal-bg)] px-1.5 py-0.5 text-[11px] text-[var(--terminal-text)]">
                 /db pay into RMA {"{amount}"}
               </code>
-              . Payments without a matching open command go to your oldest personal portfolio.
+              . Payments without a matching open command go to the oldest active portfolio in the account selected when the payment is processed.
             </p>
             <label className="block space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
               <span>Amount in Dollars</span>

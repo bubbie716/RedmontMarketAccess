@@ -126,8 +126,6 @@ function OpenBusinessAccountPage() {
               id={companyDocketUrlId}
               type="url"
               required
-              pattern="https://www\\.democracycraft\\.net/threads/.+"
-              title="Use a link starting with https://www.democracycraft.net/threads/"
               maxLength={2_048}
               autoComplete="url"
               placeholder="https://www.democracycraft.net/threads/your-company.12345/"
@@ -137,7 +135,7 @@ function OpenBusinessAccountPage() {
               className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)] disabled:opacity-60"
             />
             <span className="block text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-              Required for LLCs and corporations. The link must start with
+              Required for LLCs and corporations. Paste the URL itself, starting with
               {" "}https://www.democracycraft.net/threads/.
             </span>
           </label>
