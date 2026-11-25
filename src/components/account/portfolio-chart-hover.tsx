@@ -58,12 +58,16 @@ function resolveTooltipPosition({
 
   const spaceRight = containerWidth - TOOLTIP_EDGE_PADDING - (pixelX + CROSSHAIR_OFFSET);
   const spaceLeft = pixelX - CROSSHAIR_OFFSET - TOOLTIP_EDGE_PADDING;
-  const placeOnRight =
-    spaceRight >= TOOLTIP_WIDTH_ESTIMATE || spaceRight >= spaceLeft;
+  const rightCanFit = spaceRight >= TOOLTIP_WIDTH_ESTIMATE;
+  const leftCanFit = spaceLeft >= TOOLTIP_WIDTH_ESTIMATE;
+  const centerHorizontally = !rightCanFit && !leftCanFit;
+  const placeOnRight = rightCanFit || (!leftCanFit && spaceRight >= spaceLeft);
 
-  const anchorX = placeOnRight
-    ? pixelX + CROSSHAIR_OFFSET
-    : pixelX - CROSSHAIR_OFFSET;
+  const anchorX = centerHorizontally
+    ? containerWidth / 2
+    : placeOnRight
+      ? pixelX + CROSSHAIR_OFFSET
+      : pixelX - CROSSHAIR_OFFSET;
 
   const spaceAbove = pixelY - plotTop - VERTICAL_GAP;
   const spaceBelow = plotBottom - pixelY - VERTICAL_GAP;
@@ -74,7 +78,7 @@ function resolveTooltipPosition({
     ? pixelY - VERTICAL_GAP - DOT_SIZE / 2
     : pixelY + VERTICAL_GAP + DOT_SIZE / 2;
 
-  const transform = `translate(${placeOnRight ? "0" : "-100%"}, ${preferAbove ? "-100%" : "0"})`;
+  const transform = `translate(${centerHorizontally ? "-50%" : placeOnRight ? "0" : "-100%"}, ${preferAbove ? "-100%" : "0"})`;
 
   return { left: anchorX, top: anchorY, transform };
 }

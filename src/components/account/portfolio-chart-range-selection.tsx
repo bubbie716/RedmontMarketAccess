@@ -127,6 +127,8 @@ export function PortfolioChartSelectionOverlay({
 
 const SELECTION_TOOLTIP_GAP = 20;
 const SELECTION_TOOLTIP_EDGE = 8;
+// Includes the tooltip's estimated width plus the gap from a selection edge.
+const SELECTION_TOOLTIP_WIDTH_ESTIMATE = 260;
 
 export function resolveSelectionTooltipPosition({
   geometry,
@@ -147,7 +149,20 @@ export function resolveSelectionTooltipPosition({
   const selectionRight = geometry.left + geometry.width;
   const spaceLeft = geometry.left - SELECTION_TOOLTIP_EDGE;
   const spaceRight = containerWidth - SELECTION_TOOLTIP_EDGE - selectionRight;
-  const placeOnLeft = spaceLeft >= spaceRight;
+  const leftCanFit = spaceLeft >= SELECTION_TOOLTIP_WIDTH_ESTIMATE;
+  const rightCanFit = spaceRight >= SELECTION_TOOLTIP_WIDTH_ESTIMATE;
+
+  // A wide selected range can leave too little room at either endpoint. Center
+  // its summary in the chart instead of letting the card get clipped.
+  if (!leftCanFit && !rightCanFit) {
+    return {
+      left: containerWidth / 2,
+      top: shadedMidY,
+      transform: "translate(-50%, -50%)",
+    };
+  }
+
+  const placeOnLeft = leftCanFit && (!rightCanFit || spaceLeft >= spaceRight);
 
   return {
     left: placeOnLeft

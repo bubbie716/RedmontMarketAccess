@@ -326,6 +326,28 @@ type CashPortfolioOption = {
   ownerLabel?: string;
 };
 
+function groupedTransferPortfolioOptions(portfolios: CashPortfolioOption[]) {
+  const groups = new Map<string, { label: string; portfolios: CashPortfolioOption[] }>();
+
+  for (const portfolio of portfolios) {
+    const label = portfolio.ownerType === "business"
+      ? portfolio.ownerLabel || "Business"
+      : "Personal";
+    const key = `${portfolio.ownerType ?? "personal"}:${label}`;
+    const group = groups.get(key) ?? { label, portfolios: [] };
+    group.portfolios.push(portfolio);
+    groups.set(key, group);
+  }
+
+  return Array.from(groups.entries()).map(([key, group]) => (
+    <optgroup key={key} label={group.label}>
+      {group.portfolios.map((portfolio) => (
+        <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>
+      ))}
+    </optgroup>
+  ));
+}
+
 function cashPortfolioLabel(portfolio: CashPortfolioOption): string {
   const owner = portfolio.ownerType === "business" ? "Business" : "Personal";
   return `${portfolio.name} · ${owner}`;
@@ -630,9 +652,7 @@ function CashTransferDialog({
                 disabled={busy}
                 className="min-h-11 w-full rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
               >
-                {portfolios.map((portfolio) => (
-                  <option key={portfolio.id} value={portfolio.id}>{cashPortfolioLabel(portfolio)}</option>
-                ))}
+                {groupedTransferPortfolioOptions(portfolios)}
               </select>
             </label>
 
@@ -649,9 +669,9 @@ function CashTransferDialog({
                 disabled={busy}
                 className="min-h-11 w-full rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
               >
-                {portfolios.filter((portfolio) => portfolio.id !== fromPortfolioId).map((portfolio) => (
-                  <option key={portfolio.id} value={portfolio.id}>{cashPortfolioLabel(portfolio)}</option>
-                ))}
+                {groupedTransferPortfolioOptions(
+                  portfolios.filter((portfolio) => portfolio.id !== fromPortfolioId),
+                )}
               </select>
             </label>
 

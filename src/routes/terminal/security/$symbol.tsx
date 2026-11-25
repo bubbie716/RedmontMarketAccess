@@ -145,6 +145,8 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
   const removeWatch = useServerFn(removeTerminalWatchlistSymbol);
   const liveQuoteFn = useServerFn(fetchTerminalSecurityLiveQuote);
   const [watchBusy, setWatchBusy] = useState(false);
+  const [isOnWatchlist, setIsOnWatchlist] = useState(data.onWatchlist);
+  const [watchError, setWatchError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -160,6 +162,11 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
     setLiveSecurity(data.security);
     setLiveQuoteUpdatedAt(null);
   }, [data.security]);
+
+  useEffect(() => {
+    setIsOnWatchlist(data.onWatchlist);
+    setWatchError(null);
+  }, [data.onWatchlist, data.security?.symbol]);
 
   useEffect(() => {
     const symbol = data.security?.symbol;
@@ -352,24 +359,38 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
                 type="button"
                 disabled={watchBusy}
                 onClick={() => {
+                  const nextWatchlistState = !isOnWatchlist;
                   setWatchBusy(true);
+                  setWatchError(null);
+                  setIsOnWatchlist(nextWatchlistState);
                   void (
-                    data.onWatchlist
-                      ? removeWatch({ data: security.symbol })
-                      : addWatch({ data: security.symbol })
+                    nextWatchlistState
+                      ? addWatch({ data: security.symbol })
+                      : removeWatch({ data: security.symbol })
                   )
-                    .then(() => refreshMutationRouteData(router, "terminal"))
+                    .then(() => {
+                      void refreshMutationRouteData(router, "terminal").catch(() => undefined);
+                    })
+                    .catch(() => {
+                      setIsOnWatchlist(!nextWatchlistState);
+                      setWatchError("Could not update your watchlist. Please try again.");
+                    })
                     .finally(() => setWatchBusy(false));
                 }}
                 className="min-h-11 rounded-md border border-[var(--terminal-border)] px-3 text-[12px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
               >
                 <span className="max-[359px]:hidden">
-                  {data.onWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
+                  {isOnWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
                 </span>
                 <span className="min-[360px]:hidden">
-                  {data.onWatchlist ? "Remove" : "Watch"}
+                  {isOnWatchlist ? "Remove" : "Watch"}
                 </span>
               </button>
+              {watchError ? (
+                <p role="alert" className="max-w-48 text-right text-[11px] text-[var(--terminal-red)]">
+                  {watchError}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>
