@@ -134,6 +134,8 @@ export type PortfolioSnapshot = {
 
 export type TerminalPortfolioSummary = {
   id: string;
+  /** Stable nine-digit reference for this persisted portfolio; absent in demos. */
+  portfolioNumber?: string;
   name: string;
   ownerType: TerminalPortfolioOwnerTypeCode;
   ownerUserId: string | null;

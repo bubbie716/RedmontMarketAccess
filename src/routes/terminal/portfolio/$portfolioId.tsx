@@ -407,6 +407,16 @@ function TerminalPortfolioDetailPage() {
               Rename or archive this Redmont Market Access portfolio.
             </DialogDescription>
           </DialogHeader>
+            {selectedPortfolio.portfolioNumber ? (
+              <div className="mt-4 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+                  Portfolio number
+                </p>
+                <p className="mt-1 font-mono text-[14px] tracking-[0.12em]">
+                  {selectedPortfolio.portfolioNumber}
+                </p>
+              </div>
+            ) : null}
             {selectedPortfolio.capabilities.canRename ? (
               <label htmlFor="terminal-portfolio-name" className="mt-4 block space-y-1.5">
                 <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">

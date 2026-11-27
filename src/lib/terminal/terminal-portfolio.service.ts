@@ -10,6 +10,7 @@ import { serializeMoney } from "@/lib/terminal/terminal-decimal";
 
 export type TerminalPortfolioRecord = {
   id: string;
+  portfolioNumber: string;
   name: string;
   ownerType: "personal" | "business";
   ownerUserId: string | null;
@@ -80,6 +81,7 @@ function toSummary(
 
   return {
     id: record.id,
+    portfolioNumber: record.portfolioNumber,
     name: record.name,
     ownerType: record.ownerType,
     ownerUserId: record.ownerUserId,
@@ -102,6 +104,7 @@ function userCanAccessRecord(user: RobinhoodUser, record: TerminalPortfolioRecor
 
 function rowToRecord(row: {
   id: string;
+  portfolioNumber: string;
   name: string;
   ownerType: "PERSONAL" | "BUSINESS";
   ownerUserId: string | null;
@@ -123,6 +126,7 @@ function rowToRecord(row: {
   }
   return {
     id: row.id,
+    portfolioNumber: row.portfolioNumber,
     name: row.name,
     ownerType: row.ownerType === "BUSINESS" ? "business" : "personal",
     ownerUserId: row.ownerUserId,

@@ -606,6 +606,7 @@ model PlatformSetting {
 
 model TerminalPortfolio {
   id                String                     @id @default(cuid())
+  portfolioNumber   String                     @unique @default(dbgenerated("lpad(nextval('\"TerminalPortfolio_portfolioNumber_seq\"'::regclass)::text, 9, '0')")) @db.VarChar(9)
   name              String
   ownerType         TerminalPortfolioOwnerType
   ownerUserId       String?
