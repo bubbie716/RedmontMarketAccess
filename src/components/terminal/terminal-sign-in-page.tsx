@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { DiscordSignInButton } from "@/components/auth/auth-gate";
+import { DiscordIcon, DiscordSignInButton } from "@/components/auth/auth-gate";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   TERMINAL_POINTER_GLOW_DEFAULT,
@@ -34,6 +34,7 @@ const MARKET_LINE_PATH =
   "M-40 268 C 80 252, 140 220, 220 228 C 310 238, 360 168, 450 176 C 540 184, 600 128, 700 138 C 820 150, 900 96, 1020 108 C 1120 118, 1200 72, 1320 84 C 1400 92, 1480 58, 1560 70";
 
 const MARKET_AREA_PATH = `${MARKET_LINE_PATH} L1560 420 L-40 420 Z`;
+const RMA_DISCORD_INVITE = "https://discord.gg/8pbcwDqbt4";
 
 /** Redmont Market Access sign-in — dedicated Discord OAuth for the Redmont brokerage. */
 export function TerminalSignInPage({
@@ -157,13 +158,27 @@ function StatusHero({
         {copy.description}
       </p>
 
-      {variant === "maintenance" && !isSignedIn ? (
-        <div className="mt-8 w-full max-w-sm">
-          <DiscordSignInButton
-            redirectTo="/terminal"
-            label="Staff sign in"
-            className="terminal-entrance-cta min-h-11"
-          />
+      {variant === "maintenance" ? (
+        <div className="mt-8 w-full max-w-sm space-y-3">
+          {!isSignedIn ? (
+            <DiscordSignInButton
+              redirectTo="/terminal"
+              label="Staff sign in"
+              className="terminal-entrance-cta min-h-11"
+            />
+          ) : null}
+          <a
+            href={RMA_DISCORD_INVITE}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="terminal-entrance-cta inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] px-5 py-2.5 text-[14px] font-medium text-[var(--terminal-text)] shadow-sm transition-colors hover:bg-[var(--terminal-surface-2)]"
+          >
+            <DiscordIcon className="size-4 shrink-0 text-[#5865F2]" />
+            Join Discord for updates
+          </a>
+          <p className="text-center text-[12px] leading-relaxed text-[var(--terminal-muted)]">
+            Maintenance updates and service announcements will be posted in the RMA Discord.
+          </p>
         </div>
       ) : null}
 
