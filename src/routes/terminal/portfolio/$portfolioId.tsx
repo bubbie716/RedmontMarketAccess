@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Settings2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Eye, EyeOff, Settings2 } from "lucide-react";
 import { PortfolioChart } from "@/components/terminal/portfolio-chart";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
 import { AllocationBars, HoldingsTable } from "@/components/terminal/holdings-table";
@@ -221,6 +221,9 @@ function TerminalPortfolioDetailPage() {
             portfolios={portfolios}
             selectedId={selectedPortfolio.id}
           />
+          {selectedPortfolio.portfolioNumber ? (
+            <PortfolioNumberDisclosure number={selectedPortfolio.portfolioNumber} />
+          ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {selectedPortfolio.capabilities.canTrade ? (
@@ -407,16 +410,6 @@ function TerminalPortfolioDetailPage() {
               Rename or archive this Redmont Market Access portfolio.
             </DialogDescription>
           </DialogHeader>
-            {selectedPortfolio.portfolioNumber ? (
-              <div className="mt-4 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5">
-                <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
-                  Portfolio number
-                </p>
-                <p className="mt-1 font-mono text-[14px] tracking-[0.12em]">
-                  {selectedPortfolio.portfolioNumber}
-                </p>
-              </div>
-            ) : null}
             {selectedPortfolio.capabilities.canRename ? (
               <label htmlFor="terminal-portfolio-name" className="mt-4 block space-y-1.5">
                 <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
@@ -487,6 +480,57 @@ function TerminalPortfolioDetailPage() {
         </DialogContent>
       </Dialog>
 
+    </div>
+  );
+}
+
+function PortfolioNumberDisclosure({ number }: { number: string }) {
+  const [isRevealed, setIsRevealed] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const visibleNumber = isRevealed ? number : `•••••${number.slice(-4)}`;
+
+  async function copyNumber() {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    window.setTimeout(() => setCopyState("idle"), 1600);
+  }
+
+  return (
+    <div className="mt-1 flex min-h-6 flex-wrap items-center gap-1.5 text-[11px]">
+      <span className="text-[var(--terminal-muted)]">Portfolio number</span>
+      <button
+        type="button"
+        onClick={() => void copyNumber()}
+        className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-mono tracking-[0.08em] text-[var(--terminal-muted)] transition-colors hover:text-[var(--terminal-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--terminal-green)]/50"
+        aria-label={`Copy portfolio number ending in ${number.slice(-4)}`}
+        title="Copy portfolio number"
+      >
+        <span>{visibleNumber}</span>
+        {copyState === "copied" ? (
+          <Check className="size-3" aria-hidden />
+        ) : (
+          <Copy className="size-3" aria-hidden />
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={() => setIsRevealed((revealed) => !revealed)}
+        className="inline-flex size-6 items-center justify-center rounded text-[var(--terminal-muted)] transition-colors hover:bg-[var(--menu-item-hover)]/50 hover:text-[var(--terminal-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--terminal-green)]/50"
+        aria-label={isRevealed ? "Hide full portfolio number" : "Show full portfolio number"}
+        aria-pressed={isRevealed}
+        title={isRevealed ? "Hide full number" : "Show full number"}
+      >
+        {isRevealed ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+      </button>
+      {copyState !== "idle" ? (
+        <span className="text-[10px] text-[var(--terminal-muted)]" role="status">
+          {copyState === "copied" ? "Copied" : "Copy unavailable"}
+        </span>
+      ) : null}
     </div>
   );
 }
