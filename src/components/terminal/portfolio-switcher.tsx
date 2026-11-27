@@ -56,7 +56,7 @@ export function PortfolioSwitcher({
   onSelect?: (portfolioId: string) => void;
   className?: string;
   compact?: boolean;
-  /** `heading` = page-title trigger (portfolio detail). `default` = bordered control. */
+  /** `heading` = page-title trigger (portfolio detail). `default` = transparent control. */
   variant?: "default" | "heading";
 }) {
   const navigate = useNavigate();
@@ -183,8 +183,8 @@ export function PortfolioSwitcher({
               ref={triggerRef}
               type="button"
               className={cn(
-                "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] px-2.5 text-left outline-none",
-                "hover:bg-[var(--menu-item-hover)] focus-visible:ring-1 focus-visible:ring-[var(--terminal-green)]/40",
+                "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md bg-transparent px-2.5 text-left outline-none transition-colors",
+                "hover:bg-[var(--menu-item-hover)]/50 focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)]/40",
                 compact ? "py-1.5" : "py-2",
                 className,
               )}
