@@ -75,6 +75,7 @@ export const Route = createRootRouteWithContext<{
       pathname === "/api/auth/discord/callback" ||
       pathname.startsWith("/api/cron/terminal-");
     const isMaintenancePage = pathname === "/maintenance";
+    const isTermsPage = pathname === "/terms";
     const maintenanceActive = isAnyMaintenanceScopeActive(maintenanceScopes);
 
     // Keep Discord sign-in and scheduled deposit processing available during maintenance.
@@ -84,6 +85,7 @@ export const Route = createRootRouteWithContext<{
     if (
       termsAcceptance.required &&
       !isTerminalWorkspace &&
+      !isTermsPage &&
       !(isMaintenancePage && maintenanceActive)
     ) {
       throw redirect({ to: "/terminal", replace: true });
@@ -99,7 +101,7 @@ export const Route = createRootRouteWithContext<{
       return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
     }
 
-    if (maintenanceActive && !maintenanceStaff) {
+    if (maintenanceActive && !maintenanceStaff && !isTermsPage) {
       throw redirect({ to: "/maintenance", replace: true });
     }
 
