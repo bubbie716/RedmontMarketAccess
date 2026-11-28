@@ -1940,7 +1940,10 @@ async function processTreasuryTransaction(
         if (!portfolioId) {
           const terminalSettings = await tx.userTerminalSettings.findUnique({
             where: { userId: linkedUser.id },
-            select: { activeBusinessAccountId: true },
+            select: {
+              activeBusinessAccountId: true,
+              defaultDepositPortfolioId: true,
+            },
           });
           const activeBusinessAccount = terminalSettings?.activeBusinessAccountId
             ? await tx.terminalBusinessAccount.findFirst({
@@ -1948,27 +1951,38 @@ async function processTreasuryTransaction(
                   id: terminalSettings.activeBusinessAccountId,
                   ownerUserId: linkedUser.id,
                 },
+                select: { id: true, defaultDepositPortfolioId: true },
+              })
+            : null;
+          const portfolioScope = activeBusinessAccount
+            ? {
+                ownerUserId: linkedUser.id,
+                ownerType: "BUSINESS" as const,
+                businessAccountId: activeBusinessAccount.id,
+                status: "ACTIVE" as const,
+              }
+            : {
+                ownerUserId: linkedUser.id,
+                ownerType: "PERSONAL" as const,
+                businessAccountId: null,
+                status: "ACTIVE" as const,
+              };
+          const configuredDefaultId = activeBusinessAccount
+            ? activeBusinessAccount.defaultDepositPortfolioId
+            : terminalSettings?.defaultDepositPortfolioId ?? null;
+          const configuredDefault = configuredDefaultId
+            ? await tx.terminalPortfolio.findFirst({
+                where: { ...portfolioScope, id: configuredDefaultId },
                 select: { id: true },
               })
             : null;
-          const oldestPortfolio = await tx.terminalPortfolio.findFirst({
-            where: activeBusinessAccount
-              ? {
-                  ownerUserId: linkedUser.id,
-                  ownerType: "BUSINESS",
-                  businessAccountId: activeBusinessAccount.id,
-                  status: "ACTIVE",
-                }
-              : {
-                  ownerUserId: linkedUser.id,
-                  ownerType: "PERSONAL",
-                  status: "ACTIVE",
-                },
+          const depositPortfolio = configuredDefault ?? await tx.terminalPortfolio.findFirst({
+            where: portfolioScope,
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: { id: true },
           });
-          if (!oldestPortfolio) return null;
-          portfolioId = oldestPortfolio.id;
+          if (!depositPortfolio) return null;
+          portfolioId = depositPortfolio.id;
         }
 
         const flowSourceId = instruction?.id ?? `treasury:${accountId}:${posting.postingId}`;

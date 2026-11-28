@@ -19,24 +19,38 @@ export const fetchTerminalAccountSwitcherContextFn = createServerFn({ method: "G
 export const fetchTerminalCurrentAccountSettingsFn = createServerFn({ method: "GET" }).handler(
   async () => {
     const user = await requireBusinessAccountUser();
-    const [{ getTerminalAccountSwitcherContext }, { isPaperTradingEnabled }] = await Promise.all([
+    const [
+      { getTerminalAccountSwitcherContext, getTerminalDepositPreferenceSettings },
+      { isPaperTradingEnabled },
+    ] = await Promise.all([
       import("@/lib/terminal/terminal-portfolio.service"),
       import("@/server/paper-trading-mode.service"),
     ]);
     const accountContext = await getTerminalAccountSwitcherContext(user);
-    const activeBusinessAccount = isPaperTradingEnabled()
+    const businessAccountId = isPaperTradingEnabled()
       ? null
-      : accountContext.businessAccounts.find(
-          (account) => account.id === accountContext.activeBusinessAccountId,
-        ) ?? null;
-
-    return {
-      accountName:
-        activeBusinessAccount?.legalName ?? user.minecraftUsername ?? user.discordUsername,
-      accountType: activeBusinessAccount ? ("Business" as const) : ("Personal" as const),
-    };
+      : accountContext.activeBusinessAccountId;
+    return getTerminalDepositPreferenceSettings(user, businessAccountId);
   },
 );
+
+export const setTerminalDefaultDepositPortfolioFn = createServerFn({ method: "POST" })
+  .validator((input: { portfolioId: string | null }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireBusinessAccountUser();
+    const [
+      { getTerminalAccountSwitcherContext, setTerminalDepositPreference },
+      { isPaperTradingEnabled },
+    ] = await Promise.all([
+      import("@/lib/terminal/terminal-portfolio.service"),
+      import("@/server/paper-trading-mode.service"),
+    ]);
+    const accountContext = await getTerminalAccountSwitcherContext(user);
+    const businessAccountId = isPaperTradingEnabled()
+      ? null
+      : accountContext.activeBusinessAccountId;
+    await setTerminalDepositPreference(user, data.portfolioId, businessAccountId);
+  });
 
 export const fetchTerminalTransferPortfoliosFn = createServerFn({ method: "GET" }).handler(
   async () => {

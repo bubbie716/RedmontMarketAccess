@@ -230,6 +230,127 @@ export async function getTerminalAccountSwitcherContext(
   }
 }
 
+export async function getTerminalDepositPreferenceSettings(
+  user: RobinhoodUser,
+  businessAccountId: string | null,
+): Promise<{
+  accountId: string;
+  accountName: string;
+  accountType: "Personal" | "Business";
+  portfolios: Array<{ id: string; name: string }>;
+  defaultDepositPortfolioId: string | null;
+}> {
+  const prisma = await requirePrisma();
+  try {
+    if (businessAccountId) {
+      const account = await prisma.terminalBusinessAccount.findFirst({
+        where: { id: businessAccountId, ownerUserId: user.id },
+        select: {
+          id: true,
+          legalName: true,
+          defaultDepositPortfolioId: true,
+          portfolios: {
+            where: { status: "ACTIVE" },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { id: true, name: true },
+          },
+        },
+      });
+      if (account) {
+        return {
+          accountId: account.id,
+          accountName: account.legalName,
+          accountType: "Business",
+          portfolios: account.portfolios,
+          defaultDepositPortfolioId: account.portfolios.some(
+            (portfolio) => portfolio.id === account.defaultDepositPortfolioId,
+          )
+            ? account.defaultDepositPortfolioId
+            : null,
+        };
+      }
+    }
+
+    const [settings, portfolios] = await Promise.all([
+      prisma.userTerminalSettings.findUnique({
+        where: { userId: user.id },
+        select: { defaultDepositPortfolioId: true },
+      }),
+      prisma.terminalPortfolio.findMany({
+        where: {
+          ownerUserId: user.id,
+          ownerType: "PERSONAL",
+          businessAccountId: null,
+          status: "ACTIVE",
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, name: true },
+      }),
+    ]);
+    return {
+      accountId: "personal",
+      accountName: user.minecraftUsername ?? user.discordUsername,
+      accountType: "Personal",
+      portfolios,
+      defaultDepositPortfolioId: portfolios.some(
+        (portfolio) => portfolio.id === settings?.defaultDepositPortfolioId,
+      )
+        ? settings?.defaultDepositPortfolioId ?? null
+        : null,
+    };
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function setTerminalDepositPreference(
+  user: RobinhoodUser,
+  portfolioId: string | null,
+  businessAccountId: string | null,
+): Promise<void> {
+  const prisma = await requirePrisma();
+  try {
+    if (portfolioId !== null) {
+      const portfolio = await prisma.terminalPortfolio.findFirst({
+        where: businessAccountId
+          ? {
+              id: portfolioId,
+              ownerUserId: user.id,
+              ownerType: "BUSINESS",
+              businessAccountId,
+              status: "ACTIVE",
+            }
+          : {
+              id: portfolioId,
+              ownerUserId: user.id,
+              ownerType: "PERSONAL",
+              businessAccountId: null,
+              status: "ACTIVE",
+            },
+        select: { id: true },
+      });
+      if (!portfolio) throw new TerminalPortfolioAccessError("Select an active portfolio in this account.");
+    }
+
+    if (businessAccountId) {
+      const updated = await prisma.terminalBusinessAccount.updateMany({
+        where: { id: businessAccountId, ownerUserId: user.id },
+        data: { defaultDepositPortfolioId: portfolioId },
+      });
+      if (updated.count !== 1) throw new TerminalPortfolioAccessError("Business account not found or access denied");
+    } else {
+      await prisma.userTerminalSettings.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, defaultDepositPortfolioId: portfolioId },
+        update: { defaultDepositPortfolioId: portfolioId },
+      });
+    }
+  } catch (error) {
+    if (error instanceof TerminalPortfolioAccessError) throw error;
+    mapDbError(error);
+  }
+}
+
 export async function setActiveTerminalBusinessAccount(
   user: RobinhoodUser,
   businessAccountId: string | null,

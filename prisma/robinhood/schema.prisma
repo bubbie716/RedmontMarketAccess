@@ -621,6 +621,8 @@ model TerminalPortfolio {
   createdByUser   User                     @relation("TerminalPortfolioCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
   businessAccount TerminalBusinessAccount? @relation(fields: [businessAccountId], references: [id], onDelete: Cascade)
   selectedBy      UserTerminalSettings[]
+  personalDefaultFor UserTerminalSettings?     @relation("PersonalDefaultDepositPortfolio")
+  businessDefaultFor TerminalBusinessAccount?  @relation("BusinessDefaultDepositPortfolio")
 
   cashAccount      TerminalPortfolioCashAccount?
   cashLedger       TerminalCashLedgerEntry[]
@@ -657,6 +659,8 @@ model TerminalBusinessAccount {
   owner      User                   @relation("TerminalBusinessAccountOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   portfolios TerminalPortfolio[]
   selectedBy UserTerminalSettings[]
+  defaultDepositPortfolioId String?                 @unique
+  defaultDepositPortfolio   TerminalPortfolio?      @relation("BusinessDefaultDepositPortfolio", fields: [defaultDepositPortfolioId], references: [id], onDelete: SetNull)
 
   @@index([ownerUserId, createdAt])
 }
@@ -812,12 +816,14 @@ model UserTerminalSettings {
   id                      String   @id @default(cuid())
   userId                  String   @unique
   lastSelectedPortfolioId String?
+  defaultDepositPortfolioId String?  @unique
   activeBusinessAccountId String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
   user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   lastSelectedPortfolio TerminalPortfolio?       @relation(fields: [lastSelectedPortfolioId], references: [id], onDelete: SetNull)
+  defaultDepositPortfolio TerminalPortfolio?      @relation("PersonalDefaultDepositPortfolio", fields: [defaultDepositPortfolioId], references: [id], onDelete: SetNull)
   activeBusinessAccount TerminalBusinessAccount? @relation(fields: [activeBusinessAccountId], references: [id], onDelete: SetNull)
 
   @@index([lastSelectedPortfolioId])

@@ -933,12 +933,12 @@ function DepositDialog({
             </div>
             <CommandBox command={instruction.command} copied={copied} copy={copy} />
             <div className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3 text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to the oldest active portfolio in the account selected when the payment is processed.
+              Send this exact amount using your linked Minecraft account to deposit into {portfolioName}. Payments without a matching open command go to the default deposit portfolio for the account selected when the payment is processed.
             </div>
             {cancelConfirmationOpen ? (
               <div className="space-y-3 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-3">
                 <p className="text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-                  Cancel this deposit command? If you already sent the payment, it may still be credited to the oldest active portfolio in the account selected when the payment is processed.
+                  Cancel this deposit command? If you already sent the payment, it may still be credited to the default deposit portfolio for the account selected when the payment is processed.
                 </p>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
@@ -983,7 +983,7 @@ function DepositDialog({
               <code className="rounded bg-[var(--terminal-bg)] px-1.5 py-0.5 text-[11px] text-[var(--terminal-text)]">
                 /db pay into RMA {"{amount}"}
               </code>
-              . Payments without a matching open command go to the oldest active portfolio in the account selected when the payment is processed.
+              . Payments without a matching open command go to the default deposit portfolio for the account selected when the payment is processed.
             </p>
             <label className="block space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
               <span>Amount in Dollars</span>
