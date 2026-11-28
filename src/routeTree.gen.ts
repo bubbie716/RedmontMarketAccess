@@ -18,6 +18,7 @@ import { Route as TerminalIndexRouteImport } from './routes/terminal/index'
 import { Route as LegalIndexRouteImport } from './routes/legal/index'
 import { Route as TerminalWatchlistRouteImport } from './routes/terminal/watchlist'
 import { Route as TerminalTradeRouteImport } from './routes/terminal/trade'
+import { Route as TerminalSettingsRouteImport } from './routes/terminal/settings'
 import { Route as TerminalResearchRouteImport } from './routes/terminal/research'
 import { Route as TerminalPortfolioRouteImport } from './routes/terminal/portfolio'
 import { Route as TerminalOrdersRouteImport } from './routes/terminal/orders'
@@ -81,6 +82,11 @@ const TerminalWatchlistRoute = TerminalWatchlistRouteImport.update({
 const TerminalTradeRoute = TerminalTradeRouteImport.update({
   id: '/trade',
   path: '/trade',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalSettingsRoute = TerminalSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => TerminalRouteRoute,
 } as any)
 const TerminalResearchRoute = TerminalResearchRouteImport.update({
@@ -199,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/terminal/orders': typeof TerminalOrdersRouteWithChildren
   '/terminal/portfolio': typeof TerminalPortfolioRouteWithChildren
   '/terminal/research': typeof TerminalResearchRoute
+  '/terminal/settings': typeof TerminalSettingsRoute
   '/terminal/trade': typeof TerminalTradeRoute
   '/terminal/watchlist': typeof TerminalWatchlistRoute
   '/legal/': typeof LegalIndexRoute
@@ -227,6 +234,7 @@ export interface FileRoutesByTo {
   '/terminal/news': typeof TerminalNewsRoute
   '/terminal/orders': typeof TerminalOrdersRouteWithChildren
   '/terminal/research': typeof TerminalResearchRoute
+  '/terminal/settings': typeof TerminalSettingsRoute
   '/terminal/trade': typeof TerminalTradeRoute
   '/terminal/watchlist': typeof TerminalWatchlistRoute
   '/legal': typeof LegalIndexRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/terminal/orders': typeof TerminalOrdersRouteWithChildren
   '/terminal/portfolio': typeof TerminalPortfolioRouteWithChildren
   '/terminal/research': typeof TerminalResearchRoute
+  '/terminal/settings': typeof TerminalSettingsRoute
   '/terminal/trade': typeof TerminalTradeRoute
   '/terminal/watchlist': typeof TerminalWatchlistRoute
   '/legal/': typeof LegalIndexRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/terminal/orders'
     | '/terminal/portfolio'
     | '/terminal/research'
+    | '/terminal/settings'
     | '/terminal/trade'
     | '/terminal/watchlist'
     | '/legal/'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/terminal/news'
     | '/terminal/orders'
     | '/terminal/research'
+    | '/terminal/settings'
     | '/terminal/trade'
     | '/terminal/watchlist'
     | '/legal'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/terminal/orders'
     | '/terminal/portfolio'
     | '/terminal/research'
+    | '/terminal/settings'
     | '/terminal/trade'
     | '/terminal/watchlist'
     | '/legal/'
@@ -443,6 +455,13 @@ declare module '@tanstack/react-router' {
       path: '/trade'
       fullPath: '/terminal/trade'
       preLoaderRoute: typeof TerminalTradeRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/terminal/settings': {
+      id: '/terminal/settings'
+      path: '/settings'
+      fullPath: '/terminal/settings'
+      preLoaderRoute: typeof TerminalSettingsRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
     '/terminal/research': {
@@ -615,6 +634,7 @@ interface TerminalRouteRouteChildren {
   TerminalOrdersRoute: typeof TerminalOrdersRouteWithChildren
   TerminalPortfolioRoute: typeof TerminalPortfolioRouteWithChildren
   TerminalResearchRoute: typeof TerminalResearchRoute
+  TerminalSettingsRoute: typeof TerminalSettingsRoute
   TerminalTradeRoute: typeof TerminalTradeRoute
   TerminalWatchlistRoute: typeof TerminalWatchlistRoute
   TerminalIndexRoute: typeof TerminalIndexRoute
@@ -630,6 +650,7 @@ const TerminalRouteRouteChildren: TerminalRouteRouteChildren = {
   TerminalOrdersRoute: TerminalOrdersRouteWithChildren,
   TerminalPortfolioRoute: TerminalPortfolioRouteWithChildren,
   TerminalResearchRoute: TerminalResearchRoute,
+  TerminalSettingsRoute: TerminalSettingsRoute,
   TerminalTradeRoute: TerminalTradeRoute,
   TerminalWatchlistRoute: TerminalWatchlistRoute,
   TerminalIndexRoute: TerminalIndexRoute,
@@ -675,6 +696,7 @@ export const routeTree = rootRouteImport
 
 import type { getRouter } from './router.tsx'
 import type { startInstance } from './start.ts'
+
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true

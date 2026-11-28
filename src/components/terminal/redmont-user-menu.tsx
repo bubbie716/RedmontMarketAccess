@@ -2,7 +2,7 @@
 
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Building2, Check, ChevronDown, LogOut, Plus, UserRound } from "lucide-react";
+import { Building2, Check, ChevronDown, LogOut, Plus, Settings2, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -218,6 +218,12 @@ export function RedmontUserMenu({ paperTradingEnabled = false }: { paperTradingE
           </DropdownMenuItem>
         ) : null}
         {!user.minecraftVerifiedAt ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem asChild className="cursor-pointer gap-2">
+          <Link to="/terminal/settings">
+            <Settings2 className="size-3.5" aria-hidden />
+            Settings
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem className="cursor-pointer" onSelect={() => void handleLogout()}>
           <LogOut className="mr-2 size-3.5" aria-hidden />
           Sign out
