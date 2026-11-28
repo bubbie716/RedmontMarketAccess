@@ -209,6 +209,14 @@ enum TerminalPortfolioStatus {
   ARCHIVED
 }
 
+enum TerminalAnnouncementStatus {
+  DRAFT
+  SENDING
+  PUBLISHED
+  CANCELLED
+  FAILED
+}
+
 enum TerminalCashCurrency {
   FLORIN
 }
@@ -399,6 +407,7 @@ model User {
   terminalCashLedgerEntries                  TerminalCashLedgerEntry[]            @relation("TerminalCashLedgerActor")
   terminalScheduledTradesCreated             TerminalScheduledTradeInstruction[]  @relation("TerminalScheduledTradeCreator")
   notificationDeliveryQueue                  NotificationDeliveryQueue[]
+  terminalAnnouncementAcknowledgements        TerminalAnnouncementAcknowledgement[]
 
   @@index([accountStatus])
 }
@@ -503,6 +512,37 @@ model UserNotification {
 
   @@index([userId, readAt])
   @@index([createdAt])
+}
+
+model TerminalAnnouncement {
+  id                    String                     @id @default(cuid())
+  text                  String                     @db.VarChar(1800)
+  createdByDiscordId    String                     @db.VarChar(22)
+  discordChannelId      String                     @db.VarChar(22)
+  discordMessageId      String?                    @db.VarChar(22)
+  previewInteractionId  String                     @unique @db.VarChar(22)
+  status                TerminalAnnouncementStatus @default(DRAFT)
+  publishedAt           DateTime?
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+
+  acknowledgements TerminalAnnouncementAcknowledgement[]
+
+  @@index([status, publishedAt, createdAt])
+  @@index([createdByDiscordId, createdAt])
+}
+
+model TerminalAnnouncementAcknowledgement {
+  id               String   @id @default(cuid())
+  announcementId   String
+  userId           String
+  acknowledgedAt   DateTime @default(now())
+
+  announcement TerminalAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, userId])
+  @@index([userId, acknowledgedAt])
 }
 
 model OpsJobRun {

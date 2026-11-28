@@ -17,9 +17,13 @@ import { TransientOverlayRouteGuard } from "@/components/ui/transient-overlay-ro
 import { loadRootSession } from "@/lib/auth/root-session-loader";
 import type { RobinhoodUser } from "@/lib/auth/types";
 import { getSiteConfig, type SiteConfig } from "@/config/sites";
-import { TerminalErrorPage, TerminalNotFoundPage } from "@/components/terminal/terminal-status-pages";
+import {
+  TerminalErrorPage,
+  TerminalNotFoundPage,
+} from "@/components/terminal/terminal-status-pages";
 import { TermsAcceptanceDialog } from "@/components/site/terms-acceptance-dialog";
 import { DiscordInvitePrompt } from "@/components/site/discord-invite-prompt";
+import { TerminalAnnouncementDialog } from "@/components/site/terminal-announcement-dialog";
 import type { TermsAcceptanceStatus } from "@/lib/legal/terms-acceptance.types";
 import { TERMS_DOCUMENT_VERSION } from "@/lib/legal/terms-document";
 import {
@@ -79,7 +83,8 @@ export const Route = createRootRouteWithContext<{
     const maintenanceActive = isAnyMaintenanceScopeActive(maintenanceScopes);
 
     // Keep Discord sign-in and scheduled deposit processing available during maintenance.
-    if (isRobinhoodApi) return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
+    if (isRobinhoodApi)
+      return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
 
     const isTerminalWorkspace = pathname === "/terminal" || pathname.startsWith("/terminal/");
     if (
@@ -106,9 +111,7 @@ export const Route = createRootRouteWithContext<{
     }
 
     const isRobinhoodWorkspace =
-      pathname === "/" ||
-      pathname === "/terminal" ||
-      pathname.startsWith("/terminal/");
+      pathname === "/" || pathname === "/terminal" || pathname.startsWith("/terminal/");
     const isPublicInfoPage = pathname === "/terms" || pathname === "/support";
     // This fork exposes the customer workspace, public information placeholders, and API endpoints.
     // Legacy product routes and the withdrawn web operator console redirect away.
@@ -127,12 +130,21 @@ export const Route = createRootRouteWithContext<{
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, interactive-widget=resizes-content" },
+      {
+        name: "viewport",
+        content: "width=device-width, initial-scale=1, interactive-widget=resizes-content",
+      },
       { title: "Redmont Market Access" },
-      { name: "description", content: "A focused brokerage workspace for markets, portfolios, and orders." },
+      {
+        name: "description",
+        content: "A focused brokerage workspace for markets, portfolios, and orders.",
+      },
       { name: "author", content: "Redmont Market Access" },
       { property: "og:title", content: "Redmont Market Access" },
-      { property: "og:description", content: "A focused brokerage workspace for markets, portfolios, and orders." },
+      {
+        property: "og:description",
+        content: "A focused brokerage workspace for markets, portfolios, and orders.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -142,7 +154,10 @@ export const Route = createRootRouteWithContext<{
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -158,7 +173,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
-      <body>{children}<Scripts /></body>
+      <body>
+        {children}
+        <Scripts />
+      </body>
     </html>
   );
 }
@@ -168,7 +186,8 @@ function RootComponent() {
   const { user, termsAcceptance } = useRouteContext({ from: "__root__" });
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
   const isFooterExcludedPage = normalizedPathname === "/terms" || normalizedPathname === "/support";
-  const isTerminalPage = normalizedPathname === "/terminal" || normalizedPathname.startsWith("/terminal/");
+  const isTerminalPage =
+    normalizedPathname === "/terminal" || normalizedPathname.startsWith("/terminal/");
 
   return (
     <ThemeProvider>
@@ -176,10 +195,13 @@ function RootComponent() {
         <NumberInputScrollGuard />
         <TransientOverlayRouteGuard />
         <div className="flex min-h-screen flex-col bg-background">
-          <div className="flex min-h-0 flex-1 flex-col"><Outlet /></div>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Outlet />
+          </div>
           {termsAcceptance.required ? (
             <TermsAcceptanceDialog updatedTerms={termsAcceptance.updatedTerms} />
           ) : null}
+          {user && !termsAcceptance.required ? <TerminalAnnouncementDialog key={user.id} /> : null}
           {user && normalizedPathname === "/terminal" && !termsAcceptance.required ? (
             <DiscordInvitePrompt userId={user.id} />
           ) : null}
