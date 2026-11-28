@@ -42,7 +42,7 @@ export function renderErrorPage(): string {
             <p class="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--terminal-muted)]">SOMETHING WENT WRONG</p>
             <h1 class="mt-3 text-[2.125rem] font-medium leading-[1.08] tracking-tight text-[var(--terminal-text)] sm:text-[2.75rem] lg:text-[3.25rem]">We hit a snag.</h1>
             <p class="mt-4 max-w-md text-[15px] leading-relaxed text-[var(--terminal-muted)] sm:text-[16px]">This page couldn’t load as expected. Please try again.</p>
-            <button type="button" onclick="window.location.reload()" class="terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md bg-[var(--terminal-green-fill)] px-5 py-2.5 text-[14px] font-medium text-black transition-opacity hover:opacity-95">Try again</button>
+            <button type="button" onclick="window.location.reload()" class="terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md bg-[var(--terminal-green-fill)] px-5 py-2.5 text-[14px] font-medium text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-95">Try again</button>
           </div>
         </main>
       </div>

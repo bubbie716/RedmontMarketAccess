@@ -65,7 +65,7 @@ function SupportPage() {
                   href={RMA_SUPPORT_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black transition-opacity hover:opacity-80"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-80"
                 >
                   Open RMA Discord
                   <ArrowUpRight aria-hidden="true" size={15} />

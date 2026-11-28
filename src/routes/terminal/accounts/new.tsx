@@ -201,7 +201,7 @@ function OpenBusinessAccountPage() {
               !description.trim() ||
               !authorizationConfirmed
             }
-            className="inline-flex min-h-10 items-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-10 items-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Opening account…" : "Open account"}
           </button>

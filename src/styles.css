@@ -140,8 +140,8 @@ input[type="file"]::file-selector-button {
  * The @theme inline block maps CSS custom properties to Tailwind utility
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
+ * The :root and .dark blocks define the actual theme color values using oklch.
+ * Success and danger status colors stay as shared brand hex values across themes.
  *
  * To add a new semantic color:
  * 1. Add the variable to :root (light value) and .dark (dark value)
@@ -209,7 +209,7 @@ input[type="file"]::file-selector-button {
   --menu-surface: var(--surface-1);
   --menu-item-hover: oklch(0.94 0.006 250);
   --menu-item-selected: oklch(0.91 0.008 250);
-  --menu-item-destructive-hover: oklch(0.95 0.025 27);
+  --menu-item-destructive-hover: color-mix(in srgb, var(--surface-1) 85%, var(--danger) 15%);
   --menu-item-focus-ring: var(--ring);
 
   /* Deep navy primary, paired with the Redmont Market Access wordmark. */
@@ -229,20 +229,20 @@ input[type="file"]::file-selector-button {
   --gold: oklch(0.72 0.1 78);
   --gold-soft: oklch(0.82 0.08 80);
 
-  --destructive: oklch(0.52 0.14 28);
-  --destructive-foreground: oklch(0.98 0 0);
-  --success: oklch(0.5 0.13 162); /* #047857 */
-  --danger: oklch(0.52 0.14 28);
+  --destructive: #DC2625;
+  --destructive-foreground: #ffffff;
+  --success: #026F4B;
+  --danger: #DC2625;
 
   --border: oklch(0.18 0.022 256 / 10%); /* #DDD6C8-ish on ivory */
   --border-strong: oklch(0.18 0.022 256 / 18%);
   --input: oklch(0.18 0.022 256 / 12%);
   --ring: oklch(0.38 0.08 264);
 
-  --chart-1: oklch(0.5 0.13 162);
+  --chart-1: #026F4B;
   --chart-2: oklch(0.72 0.1 78);
   --chart-3: oklch(0.38 0.08 264);
-  --chart-4: oklch(0.52 0.14 28);
+  --chart-4: #DC2625;
   --chart-5: oklch(0.48 0.022 250);
 
   --sidebar: var(--surface-1);
@@ -289,7 +289,7 @@ input[type="file"]::file-selector-button {
   --menu-surface: var(--surface-1);
   --menu-item-hover: oklch(0.24 0.014 252);
   --menu-item-selected: oklch(0.27 0.016 252);
-  --menu-item-destructive-hover: oklch(0.28 0.04 27);
+  --menu-item-destructive-hover: color-mix(in srgb, var(--surface-1) 80%, var(--danger) 20%);
   --menu-item-focus-ring: var(--ring);
 
   --primary: oklch(0.32 0.072 264);
@@ -307,20 +307,20 @@ input[type="file"]::file-selector-button {
   --gold: oklch(0.78 0.11 85);
   --gold-soft: oklch(0.86 0.08 85);
 
-  --destructive: oklch(0.7 0.12 28);
-  --destructive-foreground: oklch(0.14 0.012 250);
-  --success: oklch(0.72 0.105 151);
-  --danger: oklch(0.7 0.12 28);
+  --destructive: #DC2625;
+  --destructive-foreground: #ffffff;
+  --success: #026F4B;
+  --danger: #DC2625;
 
   --border: oklch(1 0 0 / 10%);
   --border-strong: oklch(1 0 0 / 18%);
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.78 0.11 85);
 
-  --chart-1: oklch(0.72 0.105 151);
+  --chart-1: #026F4B;
   --chart-2: oklch(0.78 0.11 85);
   --chart-3: oklch(0.62 0.12 264);
-  --chart-4: oklch(0.7 0.12 28);
+  --chart-4: #DC2625;
   --chart-5: oklch(0.7 0.018 250);
 
   --sidebar-foreground: var(--foreground);
@@ -1088,11 +1088,12 @@ thead .ops-table-col-sticky-end {
   --terminal-border-strong: rgba(4, 13, 20, 0.18);
   --terminal-text: oklch(0 0 0);
   --terminal-muted: oklch(0 0 0 / 58%);
-  --terminal-green: oklch(0.49 0.1 151);
-  --terminal-green-fill: oklch(0.76 0.1 151);
-  --terminal-red: oklch(0.5 0.12 28);
-  --terminal-red-fill: oklch(0.53 0.13 28);
-  --terminal-red-foreground: oklch(0.98 0 0);
+  --terminal-green: #026F4B;
+  --terminal-green-fill: #026F4B;
+  --terminal-green-foreground: #ffffff;
+  --terminal-red: #DC2625;
+  --terminal-red-fill: #DC2625;
+  --terminal-red-foreground: #ffffff;
   --background: var(--terminal-bg);
   --foreground: var(--terminal-text);
   --surface-1: var(--terminal-surface);
@@ -1139,15 +1140,16 @@ thead .ops-table-col-sticky-end {
   --terminal-border-strong: rgba(255, 255, 255, 0.16);
   --terminal-text: oklch(1 0 0);
   --terminal-muted: oklch(1 0 0 / 64%);
-  --terminal-green: oklch(0.73 0.105 151);
-  --terminal-green-fill: oklch(0.72 0.1 151);
-  --terminal-red: oklch(0.72 0.11 28);
-  --terminal-red-fill: oklch(0.64 0.12 28);
-  --terminal-red-foreground: oklch(0.13 0.01 250);
+  --terminal-green: #026F4B;
+  --terminal-green-fill: #026F4B;
+  --terminal-green-foreground: #ffffff;
+  --terminal-red: #DC2625;
+  --terminal-red-fill: #DC2625;
+  --terminal-red-foreground: #ffffff;
   --menu-surface: #111318;
   --menu-item-hover: #1a1e24;
   --menu-item-selected: #1f242b;
-  --menu-item-destructive-hover: color-mix(in srgb, #111318 80%, var(--terminal-red) 20%);
+  --menu-item-destructive-hover: color-mix(in srgb, var(--terminal-surface) 80%, var(--terminal-red) 20%);
 }
 
 .dark .terminal-shell {

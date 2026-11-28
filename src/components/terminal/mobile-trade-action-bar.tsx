@@ -30,7 +30,7 @@ export function MobileTradeActionBar({
           data-trade-side="buy"
           disabled={disabled}
           onClick={() => onTrade("buy")}
-          className="inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[15px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--terminal-green-fill)] px-4 text-[15px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Buy
         </button>

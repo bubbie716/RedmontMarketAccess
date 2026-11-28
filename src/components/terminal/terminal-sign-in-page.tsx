@@ -187,7 +187,7 @@ function StatusHero({
           to="/terminal"
           className={cn(
             "terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md px-5 py-2.5 text-[14px] font-medium",
-            "bg-[var(--terminal-green-fill)] text-black transition-opacity hover:opacity-95",
+            "bg-[var(--terminal-green-fill)] text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-95",
           )}
         >
           {copy.action}
@@ -198,7 +198,7 @@ function StatusHero({
           onClick={onRetry ?? (() => window.location.reload())}
           className={cn(
             "terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md px-5 py-2.5 text-[14px] font-medium",
-            "bg-[var(--terminal-green-fill)] text-black transition-opacity hover:opacity-95",
+            "bg-[var(--terminal-green-fill)] text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-95",
           )}
         >
           {copy.action}
@@ -270,7 +270,7 @@ function SignedInContinue({
         to={destination}
         className={cn(
           "terminal-entrance-cta mt-8 inline-flex min-h-11 w-full max-w-sm items-center justify-center rounded-md px-5 py-2.5 text-[14px] font-medium",
-          "bg-[var(--terminal-green-fill)] text-black transition-opacity hover:opacity-95",
+          "bg-[var(--terminal-green-fill)] text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-95",
         )}
       >
         Continue to Redmont Market Access

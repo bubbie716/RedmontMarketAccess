@@ -121,7 +121,7 @@ export function TermsAcceptanceDialog({ updatedTerms }: { updatedTerms: boolean 
               type="button"
               onClick={acceptTerms}
               disabled={saving || signingOut}
-              className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--terminal-green)] px-7 text-sm font-semibold text-black transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--terminal-green)] px-7 text-sm font-semibold text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? "Saving…" : "Accept"}
             </button>

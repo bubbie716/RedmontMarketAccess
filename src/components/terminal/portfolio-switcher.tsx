@@ -421,7 +421,7 @@ export function CreatePortfolioDialog({
             type="button"
             disabled={busy || succeeded || !name.trim()}
             onClick={() => void handleCreate()}
-            className="rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-black disabled:opacity-50"
+            className="rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:opacity-50"
           >
             {busy ? "Creating…" : "Create"}
           </button>

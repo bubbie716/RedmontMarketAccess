@@ -288,7 +288,7 @@ export function ScheduleTradeSheet({
           {error ? <p className="text-[var(--terminal-red)]">{error}</p> : null}
           <button
             type="button"
-            className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90 motion-reduce:transition-none"
+            className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-sm font-medium text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-90 motion-reduce:transition-none"
             onClick={() => void runPreview()}
           >
             Review schedule
@@ -400,7 +400,7 @@ export function ScheduleTradeSheet({
             </button>
             <button
               type="button"
-              className="min-h-11 flex-1 rounded-md bg-[var(--terminal-green-fill)] px-3 py-2 text-black transition-opacity hover:opacity-90 motion-reduce:transition-none"
+              className="min-h-11 flex-1 rounded-md bg-[var(--terminal-green-fill)] px-3 py-2 text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-90 motion-reduce:transition-none"
               onClick={() => void runSubmit()}
             >
               Confirm schedule

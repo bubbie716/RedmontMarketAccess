@@ -235,7 +235,7 @@ export function MinecraftVerificationDialog({
                   type="button"
                   disabled={busy || username.trim().length === 0}
                   onClick={() => void requestAmount()}
-                  className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black transition-transform duration-200 hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transform-none"
+                  className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] transition-transform duration-200 hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transform-none"
                 >
                   {busy ? "Checking account…" : expired ? "New verification amount" : "Verify now"}
                 </button>
@@ -456,7 +456,7 @@ export function CashManagementActions({
         <button
           type="button"
           onClick={() => setDepositOpen(true)}
-          className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-3.5 py-2 text-[13px] font-medium text-black transition-transform duration-200 hover:scale-[1.02] motion-reduce:transform-none"
+          className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-3.5 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)] transition-transform duration-200 hover:scale-[1.02] motion-reduce:transform-none"
         >
           Deposit
         </button>
@@ -636,7 +636,7 @@ function CashTransferDialog({
             <button
               type="button"
               onClick={() => onOpenChange(false)}
-              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black"
+              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
             >
               Done
             </button>
@@ -700,7 +700,7 @@ function CashTransferDialog({
                 type="button"
                 disabled={!canSubmit || busy}
                 onClick={() => void submitTransfer()}
-                className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "Transferring…" : "Transfer cash"}
               </button>
@@ -899,7 +899,7 @@ function DepositDialog({
             <button
               type="button"
               onClick={onVerifyNow}
-              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black"
+              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
             >
               Verify now
             </button>
@@ -1005,7 +1005,7 @@ function DepositDialog({
               type="button"
               disabled={busy || !amount.trim()}
               onClick={() => void makeCommand()}
-              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? "Preparing command…" : "Create deposit command"}
             </button>
@@ -1121,7 +1121,7 @@ function WithdrawalDialog({
             <p className="text-[13px] leading-relaxed text-[var(--terminal-muted)]">
               Link your Minecraft account before requesting a withdrawal so RMA knows where to send it.
             </p>
-            <button type="button" onClick={onVerifyNow} className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black">
+            <button type="button" onClick={onVerifyNow} className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)]">
               Verify now
             </button>
           </div>
@@ -1161,7 +1161,7 @@ function WithdrawalDialog({
                 type="button"
                 disabled={busy || !amount.trim()}
                 onClick={() => void submitRequest()}
-                className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "Submitting…" : "Submit manual request"}
               </button>

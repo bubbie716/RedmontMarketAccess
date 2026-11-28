@@ -97,7 +97,7 @@ function TerminalHomePage() {
           ref={tradeButtonRef}
           type="button"
           onClick={() => setQuickTradeOpen(true)}
-          className="min-h-11 rounded-md bg-[var(--terminal-green-fill)] px-3.5 py-2 text-[13px] font-medium text-black"
+          className="min-h-11 rounded-md bg-[var(--terminal-green-fill)] px-3.5 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Trade
         </button>

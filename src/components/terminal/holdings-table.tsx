@@ -36,7 +36,7 @@ export function HoldingsTable({
         <Link
           to="/terminal/markets"
           search={{ q: "", filter: "all" }}
-          className="mt-4 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-black"
+          className="mt-4 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Browse markets
         </Link>

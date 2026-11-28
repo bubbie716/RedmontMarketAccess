@@ -143,7 +143,7 @@ export function DiscordInvitePrompt({ userId }: { userId: string }) {
           <button
             type="button"
             onClick={joinDiscord}
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--terminal-green-fill)] px-5 text-sm font-semibold text-black transition-opacity hover:opacity-85"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--terminal-green-fill)] px-5 text-sm font-semibold text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-85"
           >
             Join Discord
           </button>

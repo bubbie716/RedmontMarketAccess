@@ -167,7 +167,7 @@ function TerminalPortfolioDetailPage() {
         </p>
         <Link
           to="/terminal/portfolio"
-          className="mt-6 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2.5 text-[13px] font-medium text-black"
+          className="mt-6 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2.5 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Return to portfolios
         </Link>
@@ -185,7 +185,7 @@ function TerminalPortfolioDetailPage() {
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2.5 text-[13px] font-medium text-black"
+          className="inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2.5 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Create portfolio
         </button>
@@ -457,7 +457,7 @@ function TerminalPortfolioDetailPage() {
                 <button
                   type="button"
                   disabled={busy !== null || !renameValue.trim()}
-                  className="rounded-md bg-[var(--terminal-green-fill)] px-3 py-2 text-[13px] font-medium text-black disabled:opacity-50"
+                  className="rounded-md bg-[var(--terminal-green-fill)] px-3 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:opacity-50"
                   onClick={() => {
                     setBusy("rename");
                     void renameFn({

@@ -294,7 +294,7 @@ export function TerminalProcessResult({
         <button
           type="button"
           onClick={onPrimary ?? onDone}
-          className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black"
+          className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           {primaryLabel}
         </button>
@@ -368,7 +368,7 @@ export function TerminalProcessError({
           <button
             type="button"
             onClick={onRetry}
-            className="min-h-11 rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-black"
+            className="min-h-11 rounded-md bg-[var(--terminal-green-fill)] px-4 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
           >
             {retryLabel}
           </button>

@@ -670,7 +670,7 @@ export function OrderTicket({
           side === "buy" ? "bg-[var(--terminal-green-fill)]" : "bg-[var(--terminal-red-fill)]"
         }
         options={[
-          { value: "buy", label: "Buy", activeTextClassName: "text-black", disabled: checkingMaxQuantity },
+          { value: "buy", label: "Buy", activeTextClassName: "text-[var(--terminal-green-foreground)]", disabled: checkingMaxQuantity },
           {
             value: "sell",
             label: "Sell",
@@ -807,7 +807,7 @@ export function OrderTicket({
         className={cn(
           "mt-4 min-h-11 w-full rounded-md text-[14px] font-medium capitalize transition-colors duration-200 motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40",
           side === "buy"
-            ? "bg-[var(--terminal-green-fill)] text-black"
+            ? "bg-[var(--terminal-green-fill)] text-[var(--terminal-green-foreground)]"
             : "bg-[var(--terminal-red-fill)] text-[var(--terminal-red-foreground)]",
         )}
       >
@@ -937,7 +937,7 @@ function OrderConfirmSummary({
           className={cn(
             "min-h-11 rounded-md px-4 text-[13px] font-medium transition-colors duration-200 motion-reduce:transition-none disabled:opacity-40 sm:min-w-[8rem]",
             side === "buy"
-              ? "bg-[var(--terminal-green-fill)] text-black"
+              ? "bg-[var(--terminal-green-fill)] text-[var(--terminal-green-foreground)]"
               : "bg-[var(--terminal-red-fill)] text-[var(--terminal-red-foreground)]",
           )}
         >

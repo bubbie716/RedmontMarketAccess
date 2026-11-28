@@ -382,7 +382,7 @@ export function CryptoOrderTicket({
               {
                 value: "BUY",
                 label: "Buy",
-                activeTextClassName: "text-black",
+                activeTextClassName: "text-[var(--terminal-green-foreground)]",
                 disabled: buyDisabled,
                 dataTradeSide: "buy",
               },
@@ -436,7 +436,7 @@ export function CryptoOrderTicket({
             type="button"
             disabled={disabled || busy}
             onClick={() => void runPreview()}
-            className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] text-[14px] font-medium text-black disabled:opacity-50"
+            className="min-h-11 w-full rounded-md bg-[var(--terminal-green-fill)] text-[14px] font-medium text-[var(--terminal-green-foreground)] disabled:opacity-50"
           >
             {busy ? "Reviewing…" : "Review order"}
           </button>
@@ -530,7 +530,7 @@ export function CryptoOrderTicket({
                   : undefined
               }
               onClick={() => void runSubmit()}
-              className="min-h-11 flex-1 rounded-md bg-[var(--terminal-green-fill)] text-[13px] font-medium text-black disabled:cursor-not-allowed disabled:opacity-40 disabled:saturate-50"
+              className="min-h-11 flex-1 rounded-md bg-[var(--terminal-green-fill)] text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-40 disabled:saturate-50"
             >
               {busy ? "Submitting…" : "Submit order"}
             </button>
