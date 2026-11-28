@@ -23,12 +23,17 @@ function TerminalAccountSettingsPage() {
       <section className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-5 shadow-sm sm:rounded-2xl sm:p-7">
         <div className="max-w-2xl">
           <div className="flex items-start gap-3.5">
-            <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg bg-[var(--terminal-surface-2)] text-[var(--terminal-muted)]">
+            <span className="mt-0.5 flex size-16 shrink-0 items-center justify-center rounded-xl bg-[var(--terminal-surface-2)] text-[var(--terminal-muted)]">
               <img
                 src="/meridian-bank-mark.png"
                 alt=""
                 aria-hidden="true"
-                className="size-10 object-contain"
+                width={64}
+                height={64}
+                loading="eager"
+                decoding="sync"
+                fetchPriority="high"
+                className="size-16 object-contain"
               />
             </span>
             <div className="min-w-0">
