@@ -22,8 +22,8 @@ function TerminalAccountSettingsPage() {
 
       <section className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-5 shadow-sm sm:rounded-2xl sm:p-7">
         <div className="max-w-2xl">
-          <div className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3.5">
-            <span className="row-span-2 flex size-16 shrink-0 items-center justify-center self-start rounded-xl bg-[var(--terminal-surface-2)] text-[var(--terminal-muted)]">
+          <div className="flex items-start gap-3.5">
+            <span className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-[var(--terminal-surface-2)] text-[var(--terminal-muted)]">
               <img
                 src="/meridian-bank-mark.png"
                 alt=""
@@ -36,12 +36,14 @@ function TerminalAccountSettingsPage() {
                 className="size-16 object-contain"
               />
             </span>
-            <h2 className="flex min-h-16 min-w-0 items-center text-[18px] font-medium tracking-tight sm:text-[20px]">
-              Meridian Bank Account Number
-            </h2>
-            <p className="col-start-2 mt-1.5 text-[13px] leading-relaxed text-[var(--terminal-muted)] sm:text-[14px]">
-              A unique account number for this {accountType.toLowerCase()} account.
-            </p>
+            <div className="min-w-0 sm:relative sm:h-16 sm:flex-1">
+              <h2 className="text-[18px] font-medium leading-6 tracking-tight sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2 sm:text-[20px]">
+                Meridian Bank Account Number
+              </h2>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--terminal-muted)] sm:absolute sm:bottom-0 sm:left-0 sm:mt-0 sm:text-[14px] sm:leading-[18px]">
+                A unique account number for this {accountType.toLowerCase()} account.
+              </p>
+            </div>
           </div>
 
           <div className="mt-6 flex min-h-[58px] items-center gap-3 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-4 py-3 text-[15px] font-medium text-[var(--terminal-muted)] sm:mt-7">
