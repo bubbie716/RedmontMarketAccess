@@ -71,6 +71,19 @@ export type SecuritySummary = {
   bond?: BondTerms;
 };
 
+/** Read-only contract metadata returned by TSE's futures directory. */
+export type FuturesContractSummary = {
+  futuresId: string;
+  symbol: string;
+  name: string;
+  status: SecurityTradingStatus;
+  contractSize: number | null;
+  tickSize: number | null;
+  initialMarginPercent: number | null;
+  maintenanceMarginPercent: number | null;
+  settlementPrice: number | null;
+};
+
 export type SecurityDetail = SecuritySummary & {
   open: number;
   high: number;
@@ -357,6 +370,7 @@ export interface TseMarketClient {
   readonly tradingAvailable?: boolean;
   getMarketStatus(): Promise<MarketStatusSnapshot>;
   listSecurities(query?: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecuritySummary[]>;
+  listFutures?(query?: string): Promise<FuturesContractSummary[]>;
   getSecurity(symbol: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecurityDetail | null>;
   getQuote(symbol: string, instrumentKind?: "STOCK" | "BOND"): Promise<SecuritySummary | null>;
   getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind?: "STOCK" | "BOND"): Promise<PricePoint[]>;

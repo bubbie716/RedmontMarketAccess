@@ -250,35 +250,53 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
 });
 
 export const fetchTerminalMarkets = createServerFn({ method: "GET" })
-  .validator((input?: string | { query?: string; instrumentKind?: "STOCK" | "BOND" }) => input)
+  .validator((input?: string | {
+    query?: string;
+    asset?: "all" | "stocks" | "bonds" | "cfuts";
+    instrumentKind?: "STOCK" | "BOND";
+  }) => input)
   .handler(async ({ data }) => {
     const query = typeof data === "string" ? data : data?.query;
-    const instrumentKind = typeof data === "object" && data?.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const legacyKind = typeof data === "object" && data?.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const asset = typeof data === "object" && data?.asset
+      ? data.asset
+      : legacyKind === "BOND" ? "bonds" : "stocks";
+    const wantsStocks = asset === "all" || asset === "stocks";
+    const wantsBonds = asset === "all" || asset === "bonds";
+    const wantsFutures = asset === "all" || asset === "cfuts";
     const user = await requireTerminalUser();
     if (await isUiLab()) {
       const { getUiLabDemonstrationClient } = await import(
         "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
       );
       const client = getUiLabDemonstrationClient(user.id);
-      const [securities, marketStatus] = await Promise.all([
-        client.listSecurities(query, instrumentKind),
+      const [stocks, bonds, cfuts, marketStatus] = await Promise.all([
+        wantsStocks ? client.listSecurities(query, "STOCK") : Promise.resolve([]),
+        wantsBonds ? client.listSecurities(query, "BOND") : Promise.resolve([]),
+        wantsFutures && client.listFutures ? client.listFutures(query) : Promise.resolve([]),
         client.getMarketStatus(),
       ]);
       return {
         mode: client.mode,
-        securities: securities.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+        stocks: stocks.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+        bonds: bonds.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+        cfuts,
         marketStatus,
       };
     }
     const { getTseClient } = await import("@/lib/terminal/tse-client");
     const client = getTseClient({ userId: user.id });
-    const [securities, marketStatus] = await Promise.all([
-      client.listSecurities(query, instrumentKind),
+    const [stocks, bonds, cfuts, marketStatus] = await Promise.all([
+      wantsStocks ? client.listSecurities(query, "STOCK") : Promise.resolve([]),
+      wantsBonds ? client.listSecurities(query, "BOND") : Promise.resolve([]),
+      wantsFutures && client.listFutures ? client.listFutures(query) : Promise.resolve([]),
       client.getMarketStatus(),
     ]);
     return {
       mode: client.mode,
-      securities: securities.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+      stocks: stocks.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+      bonds: bonds.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
+      cfuts,
       marketStatus,
     };
   });

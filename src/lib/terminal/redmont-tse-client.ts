@@ -1,6 +1,7 @@
 import type {
   CancelOrderResult,
   ExternalTseOrderSnapshot,
+  FuturesContractSummary,
   MarketStatusSnapshot,
   OrderPreviewInput,
   OrderPreviewResult,
@@ -292,6 +293,25 @@ function mapBondSummary(bond: JsonObject, quote: JsonObject | null = null): Secu
   };
 }
 
+function mapFuturesContract(value: unknown): FuturesContractSummary | null {
+  const row = record(value);
+  if (!row) return null;
+  const futuresId = text(field(row, "futures_id", "futuresId", "id"));
+  const symbol = getSymbol(row);
+  if (!futuresId || !symbol) return null;
+  return {
+    futuresId,
+    symbol,
+    name: text(field(row, "name", "contract_name", "contractName")) ?? symbol,
+    status: marketStatusFor(row),
+    contractSize: numeric(field(row, "contract_size", "contractSize")),
+    tickSize: numeric(field(row, "tick_size", "tickSize")),
+    initialMarginPercent: percentage(field(row, "initial_margin_rate", "initialMarginRate")),
+    maintenanceMarginPercent: percentage(field(row, "maint_margin_rate", "maintenance_margin_rate", "maintenanceMarginRate")),
+    settlementPrice: numeric(field(row, "settlement_price", "settlementPrice")),
+  };
+}
+
 function parseMarketSymbols(value: unknown): Map<string, JsonObject> {
   const symbols = parseArray(value, "symbols", "items");
   const result = new Map<string, JsonObject>();
@@ -431,6 +451,24 @@ export class RedmontTseClient implements TseClient {
         .sort((a, b) => a.symbol.localeCompare(b.symbol));
       return bonds;
     });
+  }
+
+  async listFutures(query?: string): Promise<FuturesContractSummary[]> {
+    try {
+      const rows = await cacheValue(`futures-directory:${apiBaseUrl()}`, MARKET_LIST_TTL_MS, async () => {
+        const raw = await fetchJson("/api/v1/futures?limit=100");
+        return parseArray(raw, "futures", "contracts", "items")
+          .map(mapFuturesContract)
+          .filter((item): item is FuturesContractSummary => item !== null)
+          .sort((a, b) => a.symbol.localeCompare(b.symbol));
+      });
+      const normalized = query?.trim().toLowerCase();
+      return normalized
+        ? rows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(normalized))
+        : rows;
+    } catch {
+      return [];
+    }
   }
 
   private async bondData(symbol: string): Promise<{ bond: JsonObject; quote: JsonObject | null } | null> {
