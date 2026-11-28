@@ -347,7 +347,7 @@ export function TerminalTopNav({
             <MarketStatusBadge
               status={marketStatus.status}
               label={marketStatus.label}
-              className="hidden sm:inline-flex"
+              className="hidden border-0 px-0 sm:inline-flex"
             />
           ) : null}
           <button
