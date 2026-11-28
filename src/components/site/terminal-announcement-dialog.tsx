@@ -63,7 +63,7 @@ export function TerminalAnnouncementDialog() {
       <DialogContent
         hideCloseButton
         aria-describedby="terminal-announcement-description"
-        className="z-[130] grid h-[min(82dvh,48rem)] max-h-[calc(100dvh-1rem)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-0 text-[var(--terminal-text)] sm:rounded-2xl"
+        className="z-[130] grid h-fit max-h-[min(82dvh,48rem)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-0 text-[var(--terminal-text)] sm:rounded-2xl"
         onEscapeKeyDown={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
       >
