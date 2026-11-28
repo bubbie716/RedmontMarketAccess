@@ -1,12 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Clock3 } from "lucide-react";
+import { ArrowDownToLine, Clock3 } from "lucide-react";
 import {
   fetchTerminalCurrentAccountSettingsFn,
   setTerminalDefaultDepositPortfolioFn,
 } from "@/lib/terminal/business-account.functions";
 
 const OLDEST_ACTIVE_PORTFOLIO = "__oldest_active_portfolio__";
+const SETTINGS_SECTIONS = [{ id: "deposits", label: "Deposits" }] as const;
+
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 type CurrentAccountSettings = {
   accountId: string;
@@ -28,6 +31,7 @@ function TerminalAccountSettingsPage() {
 }
 
 function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccountSettings }) {
+  const [activeSection, setActiveSection] = useState<SettingsSection>("deposits");
   const [selectedPortfolioId, setSelectedPortfolioId] = useState(
     settings.defaultDepositPortfolioId ?? OLDEST_ACTIVE_PORTFOLIO,
   );
@@ -55,7 +59,7 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
   };
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 py-8 sm:py-10">
+    <div className="mx-auto w-full max-w-6xl space-y-6 py-8 sm:py-10">
       <header className="space-y-2">
         <h1 className="text-[28px] font-medium tracking-tight sm:text-[32px]">Settings</h1>
         <p className="text-[14px] text-[var(--terminal-muted)] sm:text-[15px]">
@@ -63,91 +67,132 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
         </p>
       </header>
 
-      <section className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-4 shadow-sm sm:rounded-2xl sm:p-5">
-        <div className="max-w-lg">
-          <div className="flex items-center gap-3">
-            <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-[var(--terminal-surface-2)] text-[var(--terminal-muted)]">
-              <img
-                src="/meridian-bank-mark.png"
-                alt=""
-                aria-hidden="true"
-                width={56}
-                height={56}
-                loading="eager"
-                decoding="sync"
-                fetchPriority="high"
-                className="size-14 object-contain"
-              />
-            </span>
-            <div className="min-w-0 sm:relative sm:h-14 sm:flex-1">
-              <h2 className="text-[17px] font-medium leading-5 tracking-tight sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2 sm:text-[18px]">
-                Meridian Bank Account Number
-              </h2>
-              <p className="mt-1 text-[12px] leading-4 text-[var(--terminal-muted)] sm:absolute sm:bottom-0 sm:left-0 sm:mt-0 sm:text-[13px] sm:leading-4">
-                A unique account number for this {settings.accountType.toLowerCase()} account.
-              </p>
+      <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <nav
+          aria-label="Settings sections"
+          className="h-fit rounded-2xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-3 shadow-sm"
+        >
+          <ul className="space-y-1">
+            {SETTINGS_SECTIONS.map((section) => {
+              const selected = activeSection === section.id;
+              return (
+                <li key={section.id}>
+                  <button
+                    type="button"
+                    aria-current={selected ? "page" : undefined}
+                    onClick={() => setActiveSection(section.id)}
+                    className={`flex min-h-11 w-full items-center gap-3 border-r-[3px] px-4 py-2.5 text-left text-[14px] transition-colors sm:text-[15px] ${
+                      selected
+                        ? "border-[var(--terminal-green)] bg-[var(--terminal-green)]/10 text-[var(--terminal-green)]"
+                        : "border-transparent text-[var(--terminal-muted)] hover:bg-[var(--terminal-surface-2)] hover:text-[var(--terminal-text)]"
+                    }`}
+                  >
+                    <ArrowDownToLine className="size-[18px] shrink-0" aria-hidden />
+                    <span>{section.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <section className="min-w-0 rounded-2xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-5 shadow-sm sm:p-7">
+          {activeSection === "deposits" ? (
+            <div>
+              <header className="mb-6 space-y-1.5">
+                <h2 className="text-[20px] font-medium tracking-tight sm:text-[22px]">Deposits</h2>
+                <p className="text-[13px] text-[var(--terminal-muted)] sm:text-[14px]">
+                  Manage deposit settings for this {settings.accountType.toLowerCase()} account.
+                </p>
+              </header>
+
+              <div className="max-w-3xl">
+                <section className="pb-6">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[var(--terminal-surface-2)]">
+                      <img
+                        src="/meridian-bank-mark.png"
+                        alt=""
+                        aria-hidden="true"
+                        width={48}
+                        height={48}
+                        loading="eager"
+                        decoding="sync"
+                        fetchPriority="high"
+                        className="size-12 object-contain"
+                      />
+                    </span>
+                    <div className="min-w-0 sm:relative sm:h-12 sm:flex-1">
+                      <h3 className="text-[16px] font-medium leading-5 tracking-tight sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2 sm:text-[17px]">
+                        Meridian Bank Account Number
+                      </h3>
+                      <p className="mt-1 text-[12px] leading-4 text-[var(--terminal-muted)] sm:absolute sm:bottom-0 sm:left-0 sm:mt-0 sm:text-[13px] sm:leading-4">
+                        A unique account number for this {settings.accountType.toLowerCase()} account.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex min-h-11 items-center gap-2.5 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3.5 py-2 text-[14px] font-medium text-[var(--terminal-muted)] sm:mt-5">
+                    <Clock3 className="size-[18px] shrink-0" aria-hidden />
+                    <span>Coming soon</span>
+                  </div>
+                </section>
+
+                <section className="border-t border-[var(--terminal-border)] pt-6">
+                  <header className="mb-4 space-y-1">
+                    <h3 className="text-[16px] font-medium tracking-tight sm:text-[17px]">
+                      Default deposit portfolio
+                    </h3>
+                    <p className="text-[12px] leading-4 text-[var(--terminal-muted)] sm:text-[13px] sm:leading-5">
+                      Deposits received without a matching deposit command will go to this portfolio.
+                    </p>
+                  </header>
+
+                  <label htmlFor="default-deposit-portfolio" className="block space-y-1.5">
+                    <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+                      Portfolio
+                    </span>
+                    <select
+                      id="default-deposit-portfolio"
+                      aria-label="Default deposit portfolio"
+                      value={selectedPortfolioId}
+                      onChange={(event) => void updateDefaultPortfolio(event.target.value)}
+                      disabled={saving || settings.portfolios.length === 0}
+                      className="min-h-10 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-1.5 text-[13px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <option value={OLDEST_ACTIVE_PORTFOLIO}>Oldest active portfolio</option>
+                      {settings.portfolios.map((portfolio) => (
+                        <option key={portfolio.id} value={portfolio.id}>
+                          {portfolio.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {settings.portfolios.length === 0 ? (
+                    <p className="mt-3 text-[12px] text-[var(--terminal-muted)]">
+                      Create a portfolio in this account before choosing a deposit destination.
+                    </p>
+                  ) : null}
+                  {saving || saveState !== "idle" ? (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className={`mt-3 text-[11px] ${saveState === "error" ? "text-[var(--terminal-red)]" : "text-[var(--terminal-muted)]"}`}
+                    >
+                      {saving
+                        ? "Saving…"
+                        : saveState === "saved"
+                          ? "Saved for this account."
+                          : "Could not save this setting. Please try again."}
+                    </p>
+                  ) : null}
+                </section>
+              </div>
             </div>
-          </div>
-
-          <div className="mt-4 flex min-h-11 items-center gap-2.5 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3.5 py-2 text-[14px] font-medium text-[var(--terminal-muted)] sm:mt-5">
-            <Clock3 className="size-[18px] shrink-0" aria-hidden />
-            <span>Coming soon</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-4 shadow-sm sm:rounded-2xl sm:p-5">
-        <div className="max-w-lg space-y-4">
-          <header className="space-y-1">
-            <h2 className="text-[17px] font-medium tracking-tight sm:text-[18px]">
-              Default deposit portfolio
-            </h2>
-            <p className="text-[12px] leading-4 text-[var(--terminal-muted)] sm:text-[13px] sm:leading-5">
-              Deposits received without a matching deposit command will go to this portfolio.
-            </p>
-          </header>
-
-          <label htmlFor="default-deposit-portfolio" className="block space-y-1.5">
-            <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
-              Portfolio
-            </span>
-            <select
-              id="default-deposit-portfolio"
-              aria-label="Default deposit portfolio"
-              value={selectedPortfolioId}
-              onChange={(event) => void updateDefaultPortfolio(event.target.value)}
-              disabled={saving || settings.portfolios.length === 0}
-              className="min-h-10 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-1.5 text-[13px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <option value={OLDEST_ACTIVE_PORTFOLIO}>Oldest active portfolio</option>
-              {settings.portfolios.map((portfolio) => (
-                <option key={portfolio.id} value={portfolio.id}>
-                  {portfolio.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {settings.portfolios.length === 0 ? (
-            <p className="text-[12px] text-[var(--terminal-muted)]">
-              Create a portfolio in this account before choosing a deposit destination.
-            </p>
           ) : null}
-          {saving || saveState !== "idle" ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className={`text-[11px] ${saveState === "error" ? "text-[var(--terminal-red)]" : "text-[var(--terminal-muted)]"}`}
-            >
-              {saving
-                ? "Saving…"
-                : saveState === "saved"
-                  ? "Saved for this account."
-                  : "Could not save this setting. Please try again."}
-            </p>
-          ) : null}
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }
