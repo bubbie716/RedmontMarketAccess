@@ -1296,13 +1296,32 @@ async function blockStaleWithdrawalSideEffects(): Promise<number> {
 async function matchWaitingWithdrawal(input: {
   stage: "WAITING_PERSONAL_MERIDIAN_TRANSACTION" | "WAITING_BUSINESS_MERIDIAN_TRANSACTION";
   transactions: MeridianTransaction[];
-  firmName: string;
-}): Promise<{ requestId: string; transactionId: string; outgoingStage: "PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT" | "BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT" } | null> {
+  expectedCounterpartyName: string;
+}): Promise<{
+  requestId: string;
+  transactionId: string;
+  expectedStage: "WAITING_PERSONAL_MERIDIAN_TRANSACTION" | "WAITING_BUSINESS_MERIDIAN_TRANSACTION" | "RECONCILIATION";
+  outgoingStage: "PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT" | "BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT";
+} | null> {
+  const requestsWhere = input.stage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION"
+    ? {
+        status: "PENDING" as const,
+        OR: [
+          { payoutStage: input.stage },
+          {
+            payoutStage: "RECONCILIATION" as const,
+            payoutFailureCode: "expected_meridian_transaction_not_seen",
+            personalTreasuryTransactionId: { not: null },
+            personalMeridianTransactionId: null,
+          },
+        ],
+      }
+    : { status: "PENDING" as const, payoutStage: input.stage };
   const requests = await prisma.terminalWithdrawalRequest.findMany({
-    where: { status: "PENDING", payoutStage: input.stage },
+    where: requestsWhere,
     orderBy: [{ payoutInitiatedAt: "asc" }, { createdAt: "asc" }],
     take: 25,
-    select: { id: true, amount: true, payoutInitiatedAt: true },
+    select: { id: true, amount: true, payoutInitiatedAt: true, payoutStage: true },
   });
   const transactionField = input.stage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION"
     ? "personalMeridianTransactionId" as const
@@ -1315,27 +1334,49 @@ async function matchWaitingWithdrawal(input: {
       })
     : [];
   const usedIds = new Set(previouslyUsed.map((row) => row[transactionField] as string | null).filter(Boolean));
-  const matches: Array<{ requestId: string; transactionId: string }> = [];
+  const matches: Array<{
+    requestId: string;
+    transactionId: string;
+    expectedStage: "WAITING_PERSONAL_MERIDIAN_TRANSACTION" | "WAITING_BUSINESS_MERIDIAN_TRANSACTION" | "RECONCILIATION";
+  }> = [];
   for (const request of requests) {
     const cents = amountCents(request.amount);
     const pendingTxns = input.transactions.filter((transaction) => {
-      const text = normalizedName(`${transaction.description ?? ""} ${transaction.counterpartyName ?? ""}`);
-      const hasRequestRef = text.includes(normalizedName(request.id));
-      const hasFirm = text.includes(normalizedName(input.firmName));
+      const transactionText = normalizedName(`${transaction.description ?? ""} ${transaction.counterpartyName ?? ""}`);
+      const hasRequestRef = transactionText.includes(normalizedName(request.id));
+      const hasExpectedCounterparty = transactionText.includes(normalizedName(input.expectedCounterpartyName));
       const recentEnough = !request.payoutInitiatedAt || new Date(transaction.createdAt).getTime() >= request.payoutInitiatedAt.getTime() - 60_000;
-      return !usedIds.has(transaction.id) && isIncomingTransfer(transaction) && isSettledTransaction(transaction) && transaction.amountCents === cents && recentEnough && (hasRequestRef || hasFirm);
+      return !usedIds.has(transaction.id) && isIncomingTransfer(transaction) && isSettledTransaction(transaction) && transaction.amountCents === cents && recentEnough && (hasRequestRef || hasExpectedCounterparty);
     });
-    if (pendingTxns.length === 1) matches.push({ requestId: request.id, transactionId: pendingTxns[0]!.id });
+    if (pendingTxns.length === 1) {
+      matches.push({
+        requestId: request.id,
+        transactionId: pendingTxns[0]!.id,
+        expectedStage: request.payoutStage === "RECONCILIATION" ? "RECONCILIATION" : input.stage,
+      });
+    }
   }
   const uniqueTransactions = new Set(matches.map((match) => match.transactionId));
   if (matches.length !== 1 || uniqueTransactions.size !== 1) return null;
   const match = matches[0]!;
+  const outgoingStage = input.stage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION"
+    ? "PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT"
+    : "BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT";
   const changed = await prisma.terminalWithdrawalRequest.updateMany({
-    where: { id: match.requestId, status: "PENDING", payoutStage: input.stage, [transactionField]: null },
+    where: {
+      id: match.requestId,
+      status: "PENDING",
+      payoutStage: match.expectedStage,
+      [transactionField]: null,
+      ...(match.expectedStage === "RECONCILIATION"
+        ? {
+            payoutFailureCode: "expected_meridian_transaction_not_seen",
+            personalTreasuryTransactionId: { not: null },
+          }
+        : {}),
+    },
     data: {
-      payoutStage: input.stage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION"
-        ? "PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT"
-        : "BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT",
+      payoutStage: outgoingStage,
       [transactionField]: match.transactionId,
       payoutInitiatedAt: new Date(),
       payoutFailureCode: null,
@@ -1344,9 +1385,7 @@ async function matchWaitingWithdrawal(input: {
   if (changed.count !== 1) return null;
   return {
     ...match,
-    outgoingStage: input.stage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION"
-      ? "PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT"
-      : "BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT",
+    outgoingStage,
   };
 }
 
@@ -1497,15 +1536,19 @@ export async function pollTerminalMeridianFlows(): Promise<{
     const newDeposits = await ingestBusinessMeridianTransactions(businessTransactions);
     const newlyMatched = await matchUnallocatedMeridianDeposits();
     const staleWithdrawals = await blockStaleWithdrawalSideEffects();
-    const bankFirmName = process.env.ROBINHOOD_MERIDIAN_BANK_FIRM_NAME?.trim() || "MeridianBank";
+    const custodianPlayerName = process.env.ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME?.trim() || "prv8";
 
     const personalMatch = isMeridianPersonalApiConfigured()
-      ? await matchWaitingWithdrawal({ stage: "WAITING_PERSONAL_MERIDIAN_TRANSACTION", transactions: personalTransactions, firmName: bankFirmName })
+      ? await matchWaitingWithdrawal({
+          stage: "WAITING_PERSONAL_MERIDIAN_TRANSACTION",
+          transactions: personalTransactions,
+          expectedCounterpartyName: custodianPlayerName,
+        })
       : null;
     const businessMatch = await matchWaitingWithdrawal({
       stage: "WAITING_BUSINESS_MERIDIAN_TRANSACTION",
       transactions: businessTransactions,
-      firmName: process.env.ROBINHOOD_TREASURY_CUSTODIAN_PLAYER_NAME?.trim() || "prv8",
+      expectedCounterpartyName: custodianPlayerName,
     });
 
     const withdrawalAdvance = personalMatch

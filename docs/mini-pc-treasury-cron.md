@@ -104,7 +104,7 @@ sudo systemctl start rma-treasury-cron.service
 sudo journalctl -u rma-treasury-cron.service -n 20 --no-pager
 ```
 
-The log should say `RMA Treasury poll succeeded (checks=1, ...)`. If it reports an error or does not report success, do not enable the timer yet; check the Vercel production logs and correct the configuration first.
+The log should say `RMA Treasury poll succeeded (checks=1, ...)` and include `meridianStatus`, `withdrawalAdvance`, and `staleWithdrawals`. If it reports an error or does not report success, do not enable the timer yet; check the Vercel production logs and correct the configuration first.
 
 ## 7. Enable the 5-second timer
 
@@ -127,6 +127,7 @@ To update an already-installed timer after pulling the latest website repository
 ```bash
 cd ~/rma-web-cron
 git pull --ff-only
+sudo install -o root -g root -m 0755 deploy/systemd/rma-treasury-cron /usr/local/libexec/rma-treasury-cron
 sudo install -o root -g root -m 0644 deploy/systemd/rma-treasury-cron.timer /etc/systemd/system/rma-treasury-cron.timer
 sudo systemctl daemon-reload
 sudo systemctl restart rma-treasury-cron.timer

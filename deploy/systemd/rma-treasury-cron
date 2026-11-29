@@ -56,6 +56,16 @@ except (URLError, TimeoutError, json.JSONDecodeError, OSError):
 if not isinstance(result, dict) or result.get("ok") is not True:
     fail("RMA Treasury poll completed without reporting success; check website logs.")
 
+meridian = result.get("meridianFlows")
+if isinstance(meridian, dict):
+    meridian_status = meridian.get("status") or ("ok" if meridian.get("ok") is True else "unknown")
+    withdrawal_advance = meridian.get("withdrawalAdvance", "not_reported")
+    stale_withdrawals = meridian.get("staleWithdrawals", "not_reported")
+else:
+    meridian_status = "not_reported"
+    withdrawal_advance = "not_reported"
+    stale_withdrawals = "not_reported"
+
 polls = result.get("treasuryDeposits", {}).get("polls", [])
 credited = sum(int(poll.get("credited", 0)) for poll in polls if isinstance(poll, dict))
 verified = sum(int(poll.get("verified", 0)) for poll in polls if isinstance(poll, dict))
@@ -74,5 +84,7 @@ print(
     f"(checks={len(polls)}, scanned={total('scanned')}, queued={total('queued')}, "
     f"credited={credited}, verified={verified}, ignored={total('ignored')}, "
     f"duplicates={total('duplicates')}, failed={total('failed')}, "
-    f"reconciliation={total('reconciliation')}, transferStatus={transfer_status})."
+    f"reconciliation={total('reconciliation')}, transferStatus={transfer_status}, "
+    f"meridianStatus={meridian_status}, withdrawalAdvance={withdrawal_advance}, "
+    f"staleWithdrawals={stale_withdrawals})."
 )
