@@ -80,13 +80,14 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function transactionFrom(value: unknown): MeridianTransaction | null {
   const row = record(value);
-  if (!row || row.id == null || row.accountId == null) return null;
+  const accountId = row?.accountId ?? row?.bankAccountId;
+  if (!row || row.id == null || accountId == null) return null;
   const amountCents = Number(row.amountCents);
   const createdAt = typeof row.createdAt === "string" ? row.createdAt : "";
   if (!Number.isSafeInteger(amountCents) || !Number.isFinite(new Date(createdAt).getTime())) return null;
   return {
     id: String(row.id),
-    accountId: String(row.accountId),
+    accountId: String(accountId),
     type: typeof row.type === "string" ? row.type : "",
     amountCents,
     description: typeof row.description === "string" ? row.description : null,
