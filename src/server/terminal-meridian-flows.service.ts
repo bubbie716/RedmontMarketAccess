@@ -23,12 +23,12 @@ import {
   formatDollarCents,
 } from "@/server/terminal-cash-management.service";
 import {
-  resolveRmaTreasuryAccountId,
   transferBusinessFundsToPlayer,
   transferPersonalFundsToFirm,
   isTreasuryDepositRoutingConfigured,
   TreasuryRoutingApiError,
 } from "@/server/treasury-deposit-routing-api";
+import { resolveRmaTreasuryAccountId } from "@/server/democracycraft-treasury-api";
 import { fetchTseCustodyCashBalance, isTseCustodyApiConfigured } from "@/server/tse-custody-api";
 
 type WithdrawalAction = "reject" | "send" | "send-meridian";
