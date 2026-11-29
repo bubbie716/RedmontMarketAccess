@@ -239,6 +239,8 @@ export async function getTerminalDepositPreferenceSettings(
   accountType: "Personal" | "Business";
   portfolios: Array<{ id: string; name: string }>;
   defaultDepositPortfolioId: string | null;
+  meridianAccountNumberLast4: string | null;
+  meridianRecipientName: string | null;
 }> {
   const prisma = await requirePrisma();
   try {
@@ -249,6 +251,8 @@ export async function getTerminalDepositPreferenceSettings(
           id: true,
           legalName: true,
           defaultDepositPortfolioId: true,
+          meridianAccountNumberLast4: true,
+          meridianRecipientName: true,
           portfolios: {
             where: { status: "ACTIVE" },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -267,6 +271,8 @@ export async function getTerminalDepositPreferenceSettings(
           )
             ? account.defaultDepositPortfolioId
             : null,
+          meridianAccountNumberLast4: account.meridianAccountNumberLast4,
+          meridianRecipientName: account.meridianRecipientName,
         };
       }
     }
@@ -274,7 +280,11 @@ export async function getTerminalDepositPreferenceSettings(
     const [settings, portfolios] = await Promise.all([
       prisma.userTerminalSettings.findUnique({
         where: { userId: user.id },
-        select: { defaultDepositPortfolioId: true },
+        select: {
+          defaultDepositPortfolioId: true,
+          meridianAccountNumberLast4: true,
+          meridianRecipientName: true,
+        },
       }),
       prisma.terminalPortfolio.findMany({
         where: {
@@ -297,6 +307,8 @@ export async function getTerminalDepositPreferenceSettings(
       )
         ? settings?.defaultDepositPortfolioId ?? null
         : null,
+      meridianAccountNumberLast4: settings?.meridianAccountNumberLast4 ?? null,
+      meridianRecipientName: settings?.meridianRecipientName ?? null,
     };
   } catch (error) {
     mapDbError(error);

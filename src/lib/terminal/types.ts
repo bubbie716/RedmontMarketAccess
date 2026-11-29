@@ -307,7 +307,7 @@ export type HomeCashActivityRecord = {
   kind: "deposit" | "withdrawal_request" | "transfer";
   occurredAt: string;
   amountCents: number;
-  status: "PENDING" | "PAID" | "REJECTED" | null;
+  status: "PENDING" | "PAID" | "REJECTED" | "CANCELLED" | null;
   transferDirection?: "in" | "out";
   description?: string;
 };
@@ -317,7 +317,8 @@ export type TerminalCashFlowRecord = {
   kind: "deposit" | "withdrawal_request" | "transfer";
   occurredAt: string;
   amountCents: number;
-  status: "PENDING" | "PAID" | "REJECTED" | null;
+  status: "PENDING" | "PAID" | "REJECTED" | "CANCELLED" | null;
+  canCancel?: boolean;
   transferDirection?: "in" | "out";
   description?: string;
 };
@@ -328,6 +329,7 @@ export type HomePendingWithdrawalRequest = {
   portfolioName: string;
   amountCents: number;
   createdAt: string;
+  canCancel: boolean;
 };
 
 export type HomeDashboard = {

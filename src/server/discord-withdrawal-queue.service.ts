@@ -14,14 +14,16 @@ export async function postWithdrawalQueueMessage(input: {
   discordId: string;
   discordUsername: string;
   minecraftUsername: string;
+  destination: "PLAYER" | "MERIDIAN";
+  meridianAccountNumberLast4: string | null;
   portfolioName: string;
   amount: string;
   createdAt: string;
-}): Promise<boolean> {
+}): Promise<{ channelId: string; messageId: string } | null> {
   const config = getRmaDiscordBotConfig();
   if (!config.botToken || !config.withdrawalsChannelId) {
     console.warn("[discord withdrawal queue] Queue message skipped because channel or bot configuration is missing.");
-    return false;
+    return null;
   }
 
   const content = [
@@ -30,6 +32,9 @@ export async function postWithdrawalQueueMessage(input: {
     "Account: " + escapeDiscordText(input.discordUsername) + " · Discord ID `" + input.discordId + "`",
     "Minecraft: `" + escapeDiscordText(input.minecraftUsername) + "`",
     "Portfolio: " + escapeDiscordText(input.portfolioName),
+    input.destination === "MERIDIAN"
+      ? "Destination: Meridian account · ending in " + (input.meridianAccountNumberLast4 ?? "????")
+      : "Destination: Minecraft account",
     "Amount: $" + input.amount + " FLORIN",
     "Received: " + input.createdAt,
   ].join("\n");
@@ -54,8 +59,14 @@ export async function postWithdrawalQueueMessage(input: {
                 {
                   type: 2,
                   style: 3,
-                  label: "Mark paid",
-                  custom_id: "rma-wd:" + input.requestId + ":paid",
+                  label: "Send",
+                  custom_id: "rma-wd:" + input.requestId + ":send",
+                },
+                {
+                  type: 2,
+                  style: 1,
+                  label: "Send with Meridian",
+                  custom_id: "rma-wd:" + input.requestId + ":send-meridian",
                 },
                 {
                   type: 2,
@@ -76,15 +87,18 @@ export async function postWithdrawalQueueMessage(input: {
         status: response.status,
         requestId: input.requestId,
       });
-      return false;
+      return null;
     }
-    return true;
+    const message = await response.json() as { id?: unknown };
+    return typeof message.id === "string"
+      ? { channelId: config.withdrawalsChannelId, messageId: message.id }
+      : null;
   } catch (error) {
     console.warn("[discord withdrawal queue] Queue message could not be sent.", {
       requestId: input.requestId,
       error,
     });
-    return false;
+    return null;
   }
 }
 
@@ -92,7 +106,7 @@ export async function markWithdrawalQueueMessageResolved(input: {
   channelId: string;
   messageId: string;
   requestId: string;
-  action: "paid" | "reject";
+  action: "paid" | "sent-meridian" | "pending" | "reject" | "cancelled";
   discordUsername: string;
   amount: string;
 }): Promise<boolean> {
@@ -112,7 +126,15 @@ export async function markWithdrawalQueueMessageResolved(input: {
         },
         body: JSON.stringify({
           content: [
-            input.action === "paid" ? "**RMA withdrawal · PAID**" : "**RMA withdrawal · REJECTED**",
+            input.action === "pending"
+              ? "**RMA withdrawal · PROCESSING**"
+              : input.action === "reject"
+                ? "**RMA withdrawal · REJECTED**"
+                : input.action === "cancelled"
+                  ? "**RMA withdrawal · CANCELLED BY USER**"
+                  : input.action === "sent-meridian"
+                    ? "**RMA withdrawal · SENT WITH MERIDIAN**"
+                    : "**RMA withdrawal · PAID**",
             "Request: `" + input.requestId + "` · " + escapeDiscordText(input.discordUsername),
             "Amount: $" + input.amount + " FLORIN",
           ].join("\n"),
@@ -122,6 +144,13 @@ export async function markWithdrawalQueueMessageResolved(input: {
         signal: AbortSignal.timeout(5_000),
       },
     );
+    if (!response.ok) {
+      console.warn("[discord withdrawal queue] Resolved queue message was not updated.", {
+        status: response.status,
+        requestId: input.requestId,
+        action: input.action,
+      });
+    }
     return response.ok;
   } catch (error) {
     console.warn("[discord withdrawal queue] Resolved queue message could not be updated.", {

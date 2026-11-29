@@ -8,6 +8,7 @@ import { MoneyValue } from "@/components/terminal/money-value";
 import { OrderStatusBadge } from "@/components/terminal/orders-list";
 import { formatActivityDateTime } from "@/lib/format-datetime";
 import { cn } from "@/lib/utils";
+import { CancelWithdrawalButton } from "@/components/terminal/cancel-withdrawal-button";
 
 type RecentEntry =
   | { id: string; occurredAt: string; type: "order"; order: OrderRecord }
@@ -15,6 +16,7 @@ type RecentEntry =
 
 function withdrawalStatusLabel(status: HomeCashActivityRecord["status"]): string {
   if (status === "PAID") return "Paid";
+  if (status === "CANCELLED") return "Cancelled";
   if (status === "REJECTED") return "Declined";
   return "Pending";
 }
@@ -88,7 +90,7 @@ export function HomeRecentActivityList({
 function CashActivityRow({ activity }: { activity: HomeCashActivityRecord }) {
   const isDeposit = activity.kind === "deposit";
   const isTransfer = activity.kind === "transfer";
-  const isRejected = activity.status === "REJECTED";
+  const isRejected = activity.status === "REJECTED" || activity.status === "CANCELLED";
   const amount = activity.amountCents / 100;
   const displayAmount = isTransfer
     ? amount
@@ -176,15 +178,22 @@ export function PendingWithdrawalsSection({
                   {request.portfolioName}
                 </Link>
                 <p className="mt-0.5 text-[11px] text-[var(--terminal-muted)]">
-                  Requested {formatActivityDateTime(request.createdAt)} · Pending manual processing
+                  Requested {formatActivityDateTime(request.createdAt)} · {request.canCancel ? "Pending staff review" : "Processing"}
                 </p>
               </div>
-              <MoneyValue
-                value={-(request.amountCents / 100)}
-                signed
-                size="sm"
-                className="shrink-0 text-[var(--terminal-red)]"
-              />
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+                <MoneyValue
+                  value={-(request.amountCents / 100)}
+                  signed
+                  size="sm"
+                  className="shrink-0 text-[var(--terminal-red)]"
+                />
+                {request.canCancel ? (
+                  <CancelWithdrawalButton requestId={request.id} amountCents={request.amountCents} />
+                ) : (
+                  <span className="text-[11px] text-[var(--terminal-muted)]">Processing</span>
+                )}
+              </div>
             </li>
           ))}
         </ul>

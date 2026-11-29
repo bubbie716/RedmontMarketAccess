@@ -274,6 +274,49 @@ enum TerminalWithdrawalRequestStatus {
   PENDING
   PAID
   REJECTED
+  CANCELLED
+}
+
+enum TerminalWithdrawalDestination {
+  PLAYER
+  MERIDIAN
+}
+
+enum TerminalWithdrawalPayoutRoute {
+  TREASURY
+  MERIDIAN
+}
+
+enum TerminalWithdrawalPayoutStage {
+  READY
+  TREASURY_PLAYER_IN_FLIGHT
+  MERIDIAN_PLAYER_IN_FLIGHT
+  MERIDIAN_BANK_IN_FLIGHT
+  TREASURY_CUSTODIAN_IN_FLIGHT
+  PERSONAL_TREASURY_FIRM_IN_FLIGHT
+  WAITING_PERSONAL_MERIDIAN_TRANSACTION
+  PERSONAL_MERIDIAN_TRANSFER_IN_FLIGHT
+  WAITING_BUSINESS_MERIDIAN_TRANSACTION
+  BUSINESS_MERIDIAN_TRANSFER_IN_FLIGHT
+  RECONCILIATION
+  COMPLETED
+}
+
+enum TerminalMeridianDepositStatus {
+  UNMATCHED
+  PENDING_MERIDIAN_WITHDRAWAL
+  MERIDIAN_WITHDRAWAL_IN_FLIGHT
+  PENDING_TREASURY_TRANSFER
+  TREASURY_TRANSFER_IN_FLIGHT
+  PENDING_TSE_CONFIRMATION
+  RECONCILIATION
+  FAILED
+  CREDITED
+}
+
+enum TerminalMeridianDepositAccountType {
+  PERSONAL
+  BUSINESS
 }
 
 enum TerminalTreasuryPostingSource {
@@ -403,6 +446,7 @@ model User {
   terminalWithdrawalRequests                  TerminalWithdrawalRequest[]
   terminalTreasuryPostings                     TerminalTreasuryPosting[]
   terminalDepositTransfers                     TerminalDepositTransfer[]
+  terminalMeridianDeposits                     TerminalMeridianDeposit[]
   terminalWatchlists                         TerminalWatchlist[]
   terminalCashLedgerEntries                  TerminalCashLedgerEntry[]            @relation("TerminalCashLedgerActor")
   terminalScheduledTradesCreated             TerminalScheduledTradeInstruction[]  @relation("TerminalScheduledTradeCreator")
@@ -675,6 +719,7 @@ model TerminalPortfolio {
   withdrawalRequests     TerminalWithdrawalRequest[]
   treasuryPostings       TerminalTreasuryPosting[]
   depositTransfers       TerminalDepositTransfer[]
+  meridianDeposits       TerminalMeridianDeposit[]
   /// Custodial fictional-crypto ledger wallet (lazy; one per portfolio). Not a blockchain wallet.
   cryptoWallet     TerminalCryptoWallet?
 
@@ -701,6 +746,9 @@ model TerminalBusinessAccount {
   selectedBy UserTerminalSettings[]
   defaultDepositPortfolioId String?                 @unique
   defaultDepositPortfolio   TerminalPortfolio?      @relation("BusinessDefaultDepositPortfolio", fields: [defaultDepositPortfolioId], references: [id], onDelete: SetNull)
+  meridianAccountNumberEncrypted String?
+  meridianAccountNumberLast4     String? @db.VarChar(4)
+  meridianRecipientName          String?
 
   @@index([ownerUserId, createdAt])
 }
@@ -764,21 +812,85 @@ model TerminalDepositInstruction {
 }
 
 model TerminalWithdrawalRequest {
-  id                  String                         @id @default(cuid())
-  userId              String
-  portfolioId         String
-  amount              Decimal                        @db.Decimal(18, 2)
-  minecraftUsername   String
-  status              TerminalWithdrawalRequestStatus @default(PENDING)
-  createdAt           DateTime                       @default(now())
-  completedAt         DateTime?
-  updatedAt           DateTime                       @updatedAt
+  id                                   String                           @id @default(cuid())
+  userId                               String
+  portfolioId                          String
+  amount                               Decimal                          @db.Decimal(18, 2)
+  minecraftUsername                    String
+  destination                          TerminalWithdrawalDestination    @default(PLAYER)
+  meridianAccountNumberEncrypted       String?
+  meridianAccountNumberLast4           String?                          @db.VarChar(4)
+  meridianRecipientName                String?
+  payoutRoute                          TerminalWithdrawalPayoutRoute?
+  payoutStage                          TerminalWithdrawalPayoutStage    @default(READY)
+  payoutInitiatedByDiscordId           String?
+  payoutGuildId                        String?
+  payoutChannelId                      String?
+  payoutMessageId                      String?
+  payoutInteractionId                  String?
+  payoutReason                         String?
+  payoutFailureCode                    String?
+  payoutInitiatedAt                    DateTime?
+  rmaTreasuryTransactionId             BigInt?
+  personalTreasuryTransactionId        BigInt?
+  personalMeridianTransactionId         String?                          @unique
+  personalMeridianTransferTransactionId String?
+  businessMeridianIncomingTransactionId String?                         @unique
+  businessMeridianTransferTransactionId String?
+  status                               TerminalWithdrawalRequestStatus @default(PENDING)
+  createdAt                            DateTime                         @default(now())
+  completedAt                          DateTime?
+  updatedAt                            DateTime                         @updatedAt
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   portfolio TerminalPortfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 
   @@index([userId, status, createdAt])
   @@index([portfolioId, status])
+  @@index([status, payoutStage, updatedAt])
+}
+
+model TerminalMeridianDeposit {
+  id                            String                              @id @default(cuid())
+  transactionId                 String                              @unique
+  bankAccountId                 Int
+  amount                        Decimal                             @db.Decimal(18, 2)
+  amountCents                   Int
+  senderAccountLast4            String?                             @db.VarChar(4)
+  senderName                    String?
+  userId                        String?
+  portfolioId                   String?
+  accountType                   TerminalMeridianDepositAccountType?
+  minecraftUsername             String?
+  meridianWithdrawalId          String?
+  meridianIdempotencyKey        String?
+  treasuryTransferTransactionId BigInt?
+  treasuryTransferSettledAt     DateTime?
+  tseAccountId                  String?
+  tseBalanceBefore              Decimal?                            @db.Decimal(18, 2)
+  tseBalanceAfter               Decimal?                            @db.Decimal(18, 2)
+  lastTseCheckedAt              DateTime?
+  status                        TerminalMeridianDepositStatus       @default(UNMATCHED)
+  failureCode                   String?
+  createdAt                     DateTime                            @default(now())
+  updatedAt                     DateTime                            @updatedAt
+  creditedAt                    DateTime?
+
+  user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  portfolio TerminalPortfolio? @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+
+  @@index([status, updatedAt])
+  @@index([userId, createdAt])
+  @@index([portfolioId, createdAt])
+  @@index([bankAccountId, createdAt])
+}
+
+model TerminalMeridianPollState {
+  id           String   @id
+  lockToken    String?
+  lockedUntil  DateTime?
+  lastPolledAt DateTime?
+  updatedAt    DateTime @updatedAt
 }
 
 model TerminalTreasuryPosting {
@@ -858,6 +970,9 @@ model UserTerminalSettings {
   lastSelectedPortfolioId String?
   defaultDepositPortfolioId String?  @unique
   activeBusinessAccountId String?
+  meridianAccountNumberEncrypted String?
+  meridianAccountNumberLast4     String? @db.VarChar(4)
+  meridianRecipientName          String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 

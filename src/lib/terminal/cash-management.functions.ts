@@ -106,13 +106,38 @@ export const cancelTerminalDepositInstructionFn = createServerFn({ method: "POST
   });
 
 export const requestTerminalWithdrawalFn = createServerFn({ method: "POST" })
-  .validator((input: { portfolioId: string; amount: string }) => input)
+  .validator((input: { portfolioId: string; amount: string; destination?: "PLAYER" | "MERIDIAN" }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
     const { createManualWithdrawalRequest } = await import(
       "@/server/terminal-cash-management.service"
     );
     return createManualWithdrawalRequest(user, data);
+  });
+
+export const cancelTerminalWithdrawalFn = createServerFn({ method: "POST" })
+  .validator((input: { requestId: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { cancelManualWithdrawalRequest } = await import(
+      "@/server/terminal-cash-management.service"
+    );
+    return cancelManualWithdrawalRequest(user, data);
+  });
+
+export const fetchTerminalWithdrawalOptionsFn = createServerFn({ method: "GET" })
+  .validator((input: { portfolioId: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireCashManagementUser();
+    const { getMeridianLinkForPortfolio } = await import(
+      "@/server/meridian-account-link.service"
+    );
+    const linked = await getMeridianLinkForPortfolio(user.id, data.portfolioId);
+    return {
+      meridianAvailable: linked.destination === "MERIDIAN",
+      meridianLast4: linked.last4,
+      meridianRecipientName: linked.recipientName,
+    };
   });
 
 export const transferTerminalCashFn = createServerFn({ method: "POST" })

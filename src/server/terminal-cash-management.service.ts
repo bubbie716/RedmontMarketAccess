@@ -41,6 +41,7 @@ import {
   isTseCustodyApiConfigured,
   TseCustodyApiError,
 } from "@/server/tse-custody-api";
+import { getMeridianLinkForPortfolio } from "@/server/meridian-account-link.service";
 
 const VERIFICATION_LIFETIME_MS = 15 * 60_000;
 const EXPIRED_CODE_GRACE_MS = 5 * 60_000;
@@ -408,6 +409,7 @@ export async function getHomeCashManagementOverview(
         portfolioId: true,
         createdAt: true,
         amount: true,
+        payoutStage: true,
         portfolio: { select: { name: true } },
       },
     }),
@@ -455,6 +457,7 @@ export async function getHomeCashManagementOverview(
       portfolioName: request.portfolio.name,
       amountCents: Number(request.amount.mul(100).toFixed(0)),
       createdAt: request.createdAt.toISOString(),
+      canCancel: request.payoutStage === "READY",
     })),
   };
 }
@@ -478,7 +481,7 @@ export async function getTerminalCashFlowActivity(
       where: { userId: user.id, portfolioId },
       orderBy: { createdAt: "desc" },
       take: 200,
-      select: { id: true, amount: true, createdAt: true, completedAt: true, status: true },
+      select: { id: true, amount: true, createdAt: true, completedAt: true, status: true, payoutStage: true },
     }),
     prisma.terminalCashLedgerEntry.findMany({
       where: {
@@ -507,6 +510,7 @@ export async function getTerminalCashFlowActivity(
       occurredAt: (request.completedAt ?? request.createdAt).toISOString(),
       amountCents: Number(request.amount.mul(100).toFixed(0)),
       status: request.status,
+      ...(request.status === "PENDING" ? { canCancel: request.payoutStage === "READY" } : {}),
     })),
     ...transfers.map((transfer) => ({
       id: transfer.id,
@@ -1115,7 +1119,7 @@ export async function cancelTerminalDepositInstruction(
 
 export async function createManualWithdrawalRequest(
   user: RobinhoodUser,
-  input: { portfolioId: string; amount: string },
+  input: { portfolioId: string; amount: string; destination?: "PLAYER" | "MERIDIAN" },
 ) {
   assertLiveCashOperationsEnabled();
   requireDatabase();
@@ -1131,6 +1135,16 @@ export async function createManualWithdrawalRequest(
     throw new CashManagementError("Enter a valid amount of at least $0.01.", "INVALID_AMOUNT");
   }
   const portfolioId = await resolveUserPortfolio(user, input.portfolioId);
+  const destination = input.destination ?? "PLAYER";
+  const meridianLink = destination === "MERIDIAN"
+    ? await getMeridianLinkForPortfolio(user.id, portfolioId)
+    : null;
+  if (destination === "MERIDIAN" && (!meridianLink?.accountNumberEncrypted || !meridianLink.last4)) {
+    throw new CashManagementError(
+      "Link a Meridian account in Settings before choosing this withdrawal destination.",
+      "MERIDIAN_ACCOUNT_NOT_LINKED",
+    );
+  }
   const amount = centsDecimal(amountCents);
 
   try {
@@ -1170,6 +1184,14 @@ export async function createManualWithdrawalRequest(
           portfolioId,
           amount,
           minecraftUsername: user.minecraftUsername!,
+          destination,
+          ...(destination === "MERIDIAN" && meridianLink
+            ? {
+                meridianAccountNumberEncrypted: meridianLink.accountNumberEncrypted,
+                meridianAccountNumberLast4: meridianLink.last4,
+                meridianRecipientName: meridianLink.recipientName,
+              }
+            : {}),
         },
       });
       await tx.terminalCashLedgerEntry.create({
@@ -1215,19 +1237,44 @@ export async function createManualWithdrawalRequest(
     const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
     await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata);
     const { postWithdrawalQueueMessage } = await import("@/server/discord-withdrawal-queue.service");
-    await postWithdrawalQueueMessage({
+    const queueMessage = await postWithdrawalQueueMessage({
       requestId: result.request.id,
       discordId: user.discordId,
       discordUsername: user.discordUsername,
       minecraftUsername: result.request.minecraftUsername,
+      destination,
+      meridianAccountNumberLast4: result.request.meridianAccountNumberLast4,
       portfolioName: result.portfolioName,
       amount: formatDollarCents(amountCents),
       createdAt: result.request.createdAt.toISOString(),
     });
+    if (queueMessage) {
+      try {
+        await prisma.terminalWithdrawalRequest.updateMany({
+          where: {
+            id: result.request.id,
+            userId: user.id,
+            status: "PENDING",
+            payoutStage: "READY",
+          },
+          data: {
+            payoutChannelId: queueMessage.channelId,
+            payoutMessageId: queueMessage.messageId,
+          },
+        });
+      } catch (error) {
+        console.warn("[withdrawals] Could not save the Discord queue message reference.", {
+          requestId: result.request.id,
+          error,
+        });
+      }
+    }
     return {
       id: result.request.id,
       amountCents,
       minecraftUsername: result.request.minecraftUsername,
+      destination,
+      meridianLast4: result.request.meridianAccountNumberLast4,
       status: result.request.status,
       createdAt: result.request.createdAt.toISOString(),
     };
@@ -1238,6 +1285,187 @@ export async function createManualWithdrawalRequest(
       "WITHDRAWAL_REQUEST_FAILED",
     );
   }
+}
+
+export async function cancelManualWithdrawalRequest(
+  user: RobinhoodUser,
+  input: { requestId: string },
+): Promise<{ requestId: string; status: "CANCELLED"; queueMessageUpdated: boolean }> {
+  requireDatabase();
+  const requestId = input.requestId.trim();
+  if (!requestId) {
+    throw new CashManagementError("That withdrawal request is unavailable.", "WITHDRAWAL_NOT_FOUND");
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const request = await tx.terminalWithdrawalRequest.findFirst({
+      where: { id: requestId, userId: user.id },
+      select: {
+        id: true,
+        portfolioId: true,
+        amount: true,
+        status: true,
+        payoutStage: true,
+        payoutChannelId: true,
+        payoutMessageId: true,
+        portfolio: { select: { name: true } },
+      },
+    });
+    if (!request || request.status !== "PENDING") {
+      throw new CashManagementError("That withdrawal request is no longer pending.", "WITHDRAWAL_NOT_FOUND");
+    }
+    if (request.payoutStage !== "READY") {
+      throw new CashManagementError(
+        "This withdrawal has started processing and can no longer be cancelled.",
+        "WITHDRAWAL_ALREADY_PROCESSING",
+      );
+    }
+
+    const completedAt = new Date();
+    const cancelled = await tx.terminalWithdrawalRequest.updateMany({
+      where: {
+        id: request.id,
+        userId: user.id,
+        status: "PENDING",
+        payoutStage: "READY",
+      },
+      data: { status: "CANCELLED", completedAt },
+    });
+    if (cancelled.count !== 1) {
+      throw new CashManagementError(
+        "This withdrawal has started processing and can no longer be cancelled.",
+        "WITHDRAWAL_ALREADY_PROCESSING",
+      );
+    }
+
+    const cashAccountBefore = await tx.terminalPortfolioCashAccount.findUnique({
+      where: { portfolioId: request.portfolioId },
+      select: { id: true },
+    });
+    if (!cashAccountBefore) {
+      throw new CashManagementError(
+        "The reserved cash could not be verified. Contact support.",
+        "WITHDRAWAL_RESERVE_INCONSISTENT",
+      );
+    }
+    const released = await tx.terminalPortfolioCashAccount.updateMany({
+      where: { portfolioId: request.portfolioId, reservedCash: { gte: request.amount } },
+      data: {
+        availableCash: { increment: request.amount },
+        reservedCash: { decrement: request.amount },
+        version: { increment: 1 },
+      },
+    });
+    if (released.count !== 1) {
+      throw new CashManagementError(
+        "The reserved cash could not be released. Contact support.",
+        "WITHDRAWAL_RESERVE_INCONSISTENT",
+      );
+    }
+
+    const cashAccount = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({
+      where: { id: cashAccountBefore.id },
+    });
+    const pendingEntry = await tx.terminalCashLedgerEntry.updateMany({
+      where: {
+        portfolioId: request.portfolioId,
+        externalReference: `withdrawal:${request.id}`,
+        kind: "CASH_WITHDRAWAL",
+        status: "PENDING",
+      },
+      data: { status: "VOIDED" },
+    });
+    if (pendingEntry.count !== 1) {
+      throw new CashManagementError(
+        "The withdrawal ledger could not be reconciled. Contact support.",
+        "WITHDRAWAL_LEDGER_INCONSISTENT",
+      );
+    }
+
+    const amountCents = Number(request.amount.mul(100).toFixed(0));
+    const ledgerActionId = `withdrawal-resolution:${request.id}:cancelled`;
+    const description = "Withdrawal request cancelled by user; reserved cash released";
+    await tx.terminalCashLedgerEntry.create({
+      data: {
+        portfolioId: request.portfolioId,
+        cashAccountId: cashAccount.id,
+        amount: request.amount,
+        availableCashAfter: cashAccount.availableCash,
+        reservedCashAfter: cashAccount.reservedCash,
+        kind: "RELEASE_RESERVE",
+        status: "POSTED",
+        description,
+        externalReference: ledgerActionId,
+        idempotencyKey: ledgerActionId,
+        actorUserId: user.id,
+        source: "customer_withdrawal_cancelled",
+      },
+    });
+    await tx.terminalPortfolioActivity.create({
+      data: {
+        portfolioId: request.portfolioId,
+        kind: "ADJUSTMENT",
+        occurredAt: completedAt,
+        amount: request.amount,
+        description,
+        cashAfter: cashAccount.availableCash.add(cashAccount.reservedCash),
+      },
+    });
+
+    const auditInput: WriteAuditLogInput = {
+      actorUserId: user.id,
+      actorDiscordId: user.discordId,
+      targetUserId: user.id,
+      action: "TERMINAL_WITHDRAWAL_CANCELLED",
+      entityType: "USER",
+      entityId: request.id,
+      description: `Cancelled a ${formatDollarCents(amountCents)} withdrawal request from ${request.portfolio.name}`,
+      metadata: {
+        source: "CUSTOMER_APP",
+        severity: "action",
+        outcome: "SUCCEEDED",
+        requestId: request.id,
+        portfolioId: request.portfolioId,
+        portfolioName: request.portfolio.name,
+        amount: formatDollarCents(amountCents),
+        amountCents,
+        currency: "FLORIN",
+      },
+    };
+    const { writeAuditLogInTransaction } = await import("@/server/audit.service");
+    const auditMetadata = await writeAuditLogInTransaction(tx, auditInput);
+    return {
+      requestId: request.id,
+      amountCents,
+      channelId: request.payoutChannelId,
+      messageId: request.payoutMessageId,
+      auditInput,
+      auditMetadata,
+    };
+  });
+
+  const { notifyAuditLogAfterCommit } = await import("@/server/audit.service");
+  await notifyAuditLogAfterCommit(result.auditInput, result.auditMetadata).catch((error) => {
+    console.warn("[withdrawals] Cancellation audit notification could not be delivered.", {
+      requestId: result.requestId,
+      error,
+    });
+  });
+
+  let queueMessageUpdated = false;
+  if (result.channelId && result.messageId) {
+    const { markWithdrawalQueueMessageResolved } = await import("@/server/discord-withdrawal-queue.service");
+    queueMessageUpdated = await markWithdrawalQueueMessageResolved({
+      channelId: result.channelId,
+      messageId: result.messageId,
+      requestId: result.requestId,
+      action: "cancelled",
+      discordUsername: user.discordUsername,
+      amount: formatDollarCents(result.amountCents),
+    });
+  }
+
+  return { requestId: result.requestId, status: "CANCELLED", queueMessageUpdated };
 }
 
 export async function transferCashBetweenPortfolios(
@@ -2490,6 +2718,16 @@ async function advanceDepositTransfer(flowId: string): Promise<DepositTransferAd
 }
 
 async function processOnePendingDepositTransfer(): Promise<DepositTransferAdvanceResult> {
+  const activeMeridianTransfer = await prisma.terminalMeridianDeposit.findFirst({
+    where: {
+      status: {
+        in: ["TREASURY_TRANSFER_IN_FLIGHT", "PENDING_TSE_CONFIRMATION"],
+      },
+    },
+    select: { id: true },
+  });
+  if (activeMeridianTransfer) return "pending";
+
   const staleCutoff = new Date(Date.now() - TRANSFER_ATTEMPT_STALE_MS);
   const staleFlow = await prisma.terminalDepositTransfer.findFirst({
     where: {

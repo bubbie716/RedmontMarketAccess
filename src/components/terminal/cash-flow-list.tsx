@@ -2,9 +2,11 @@ import { MoneyValue } from "@/components/terminal/money-value";
 import { formatActivityDateTime } from "@/lib/format-datetime";
 import type { TerminalCashFlowRecord } from "@/lib/terminal/types";
 import { cn } from "@/lib/utils";
+import { CancelWithdrawalButton } from "@/components/terminal/cancel-withdrawal-button";
 
 function withdrawalStatusLabel(status: TerminalCashFlowRecord["status"]): string {
   if (status === "PAID") return "Paid";
+  if (status === "CANCELLED") return "Cancelled";
   if (status === "REJECTED") return "Declined";
   return "Pending";
 }
@@ -27,7 +29,7 @@ export function CashFlowList({ records }: { records: TerminalCashFlowRecord[] })
         const isDeposit = record.kind === "deposit";
         const isTransfer = record.kind === "transfer";
         const transferIn = record.transferDirection === "in";
-        const isRejected = record.status === "REJECTED";
+        const isRejected = record.status === "REJECTED" || record.status === "CANCELLED";
         const label = isDeposit
           ? "Deposit"
           : isTransfer
@@ -53,19 +55,28 @@ export function CashFlowList({ records }: { records: TerminalCashFlowRecord[] })
                 {formatActivityDateTime(record.occurredAt)}
               </p>
             </div>
-            <MoneyValue
-              value={isPositive ? record.amountCents / 100 : -record.amountCents / 100}
-              signed={!isRejected}
-              size="sm"
-              className={cn(
-                "shrink-0",
-                isDeposit || (isTransfer && transferIn)
-                  ? "text-[var(--terminal-green)]"
-                  : isRejected
-                    ? "text-[var(--terminal-muted)]"
-                    : "text-[var(--terminal-red)]",
-              )}
-            />
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+              <MoneyValue
+                value={isPositive ? record.amountCents / 100 : -record.amountCents / 100}
+                signed={!isRejected}
+                size="sm"
+                className={cn(
+                  "shrink-0",
+                  isDeposit || (isTransfer && transferIn)
+                    ? "text-[var(--terminal-green)]"
+                    : isRejected
+                      ? "text-[var(--terminal-muted)]"
+                      : "text-[var(--terminal-red)]",
+                )}
+              />
+              {record.kind === "withdrawal_request" && record.status === "PENDING" ? (
+                record.canCancel ? (
+                  <CancelWithdrawalButton requestId={record.id} amountCents={record.amountCents} />
+                ) : (
+                  <span className="text-[11px] text-[var(--terminal-muted)]">Processing</span>
+                )
+              ) : null}
+            </div>
           </li>
         );
       })}

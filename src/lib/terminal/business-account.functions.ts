@@ -52,6 +52,30 @@ export const setTerminalDefaultDepositPortfolioFn = createServerFn({ method: "PO
     await setTerminalDepositPreference(user, data.portfolioId, businessAccountId);
   });
 
+export const setTerminalMeridianAccountFn = createServerFn({ method: "POST" })
+  .validator((input: { accountNumber: string | null }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireBusinessAccountUser();
+    const [
+      { getTerminalAccountSwitcherContext },
+      { isPaperTradingEnabled },
+      { setMeridianAccountLink },
+    ] = await Promise.all([
+      import("@/lib/terminal/terminal-portfolio.service"),
+      import("@/server/paper-trading-mode.service"),
+      import("@/server/meridian-account-link.service"),
+    ]);
+    const accountContext = await getTerminalAccountSwitcherContext(user);
+    const businessAccountId = isPaperTradingEnabled()
+      ? null
+      : accountContext.activeBusinessAccountId;
+    return setMeridianAccountLink({
+      user,
+      accountNumber: data.accountNumber,
+      businessAccountId,
+    });
+  });
+
 export const fetchTerminalTransferPortfoliosFn = createServerFn({ method: "GET" }).handler(
   async () => {
     const user = await requireBusinessAccountUser();

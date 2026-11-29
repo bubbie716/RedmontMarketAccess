@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowDownToLine, Clock3 } from "lucide-react";
+import { ArrowDownToLine, Link2, Unlink2 } from "lucide-react";
 import {
   fetchTerminalCurrentAccountSettingsFn,
+  setTerminalMeridianAccountFn,
   setTerminalDefaultDepositPortfolioFn,
 } from "@/lib/terminal/business-account.functions";
 
@@ -17,6 +18,8 @@ type CurrentAccountSettings = {
   accountType: "Personal" | "Business";
   portfolios: Array<{ id: string; name: string }>;
   defaultDepositPortfolioId: string | null;
+  meridianAccountNumberLast4: string | null;
+  meridianRecipientName: string | null;
 };
 
 export const Route = createFileRoute("/terminal/settings")({
@@ -37,6 +40,31 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
   );
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+  const [meridianAccountInput, setMeridianAccountInput] = useState("");
+  const [linkedMeridianAccount, setLinkedMeridianAccount] = useState({
+    last4: settings.meridianAccountNumberLast4,
+    recipientName: settings.meridianRecipientName,
+  });
+  const [meridianSaving, setMeridianSaving] = useState(false);
+  const [meridianSaveState, setMeridianSaveState] = useState<"idle" | "saved" | "removed" | "error">("idle");
+  const [meridianError, setMeridianError] = useState<string | null>(null);
+
+  const updateMeridianAccount = async (accountNumber: string | null) => {
+    setMeridianSaving(true);
+    setMeridianSaveState("idle");
+    setMeridianError(null);
+    try {
+      const result = await setTerminalMeridianAccountFn({ data: { accountNumber } });
+      setLinkedMeridianAccount({ last4: result.last4, recipientName: result.recipientName });
+      setMeridianAccountInput("");
+      setMeridianSaveState(result.linked ? "saved" : "removed");
+    } catch (error) {
+      setMeridianError(error instanceof Error ? error.message : "Could not update the linked account.");
+      setMeridianSaveState("error");
+    } finally {
+      setMeridianSaving(false);
+    }
+  };
 
   const updateDefaultPortfolio = async (value: string) => {
     const previousValue = selectedPortfolioId;
@@ -127,15 +155,76 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                         Meridian Bank Account Number
                       </h3>
                       <p className="mt-1 text-[12px] leading-4 text-[var(--terminal-muted)] sm:absolute sm:bottom-0 sm:left-0 sm:mt-0 sm:text-[13px] sm:leading-4">
-                        A unique account number for this {settings.accountType.toLowerCase()} account.
+                        Link a Meridian account for deposits and withdrawals on this {settings.accountType.toLowerCase()} account.
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-4 flex min-h-11 items-center gap-2.5 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3.5 py-2 text-[14px] font-medium text-[var(--terminal-muted)] sm:mt-5">
-                    <Clock3 className="size-[18px] shrink-0" aria-hidden />
-                    <span>Coming soon</span>
-                  </div>
+                  <form
+                    className="mt-4 space-y-3 sm:mt-5"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (meridianAccountInput.trim()) void updateMeridianAccount(meridianAccountInput.trim());
+                    }}
+                  >
+                    {linkedMeridianAccount.last4 ? (
+                      <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3.5 py-2 text-[13px]">
+                        <span className="min-w-0 truncate text-[var(--terminal-text)]">
+                          {linkedMeridianAccount.recipientName || "Linked Meridian account"}
+                          <span className="ml-2 font-mono text-[var(--terminal-muted)]">•••• {linkedMeridianAccount.last4}</span>
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--terminal-green)]">Linked</span>
+                      </div>
+                    ) : null}
+                    <label className="block space-y-1.5">
+                      <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+                        {linkedMeridianAccount.last4 ? "Replace account number" : "Account number"}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        autoComplete="off"
+                        value={meridianAccountInput}
+                        onChange={(event) => setMeridianAccountInput(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                        placeholder="Enter 8-digit Meridian account number"
+                        aria-label="Meridian account number"
+                        disabled={meridianSaving}
+                        className="min-h-10 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-1.5 text-[13px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)] disabled:opacity-60"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={meridianSaving || !/^\d{8}$/.test(meridianAccountInput.replace(/\s+/g, ""))}
+                        className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[var(--terminal-green-fill)] px-4 text-[12px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Link2 className="size-3.5" aria-hidden />
+                        {meridianSaving ? "Saving…" : linkedMeridianAccount.last4 ? "Update account" : "Link account"}
+                      </button>
+                      {linkedMeridianAccount.last4 ? (
+                        <button
+                          type="button"
+                          disabled={meridianSaving}
+                          onClick={() => void updateMeridianAccount(null)}
+                          className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--terminal-border)] px-4 text-[12px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)] disabled:opacity-50"
+                        >
+                          <Unlink2 className="size-3.5" aria-hidden />
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] leading-4 text-[var(--terminal-muted)]">
+                      Your number is encrypted and shown here only by its last four digits. We verify it with Meridian and check your verified Minecraft recipient.
+                    </p>
+                    {meridianError ? (
+                      <p role="alert" className="text-[11px] text-[var(--terminal-red)]">{meridianError}</p>
+                    ) : meridianSaveState !== "idle" && meridianSaveState !== "error" ? (
+                      <p role="status" className="text-[11px] text-[var(--terminal-green)]">
+                        {meridianSaveState === "saved" ? "Meridian account linked to this account." : "Meridian account removed."}
+                      </p>
+                    ) : null}
+                  </form>
                 </section>
 
                 <section className="border-t border-[var(--terminal-border)] pt-6">

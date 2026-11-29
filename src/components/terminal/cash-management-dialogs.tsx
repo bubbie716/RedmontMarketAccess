@@ -10,6 +10,7 @@ import {
   createTerminalDepositInstructionFn,
   getMinecraftVerificationStateFn,
   getTerminalCashManagementStateFn,
+  fetchTerminalWithdrawalOptionsFn,
   requestTerminalWithdrawalFn,
   startMinecraftVerificationFn,
   transferTerminalCashFn,
@@ -1041,19 +1042,52 @@ function WithdrawalDialog({
   const user = useCurrentUser();
   const router = useRouter();
   const stateFn = useServerFn(getTerminalCashManagementStateFn);
+  const withdrawalOptionsFn = useServerFn(fetchTerminalWithdrawalOptionsFn);
   const requestFn = useServerFn(requestTerminalWithdrawalFn);
   const [amount, setAmount] = useState("");
   const [availableCashCents, setAvailableCashCents] = useState(0);
+  const [destination, setDestination] = useState<"PLAYER" | "MERIDIAN">("PLAYER");
+  const [meridianOption, setMeridianOption] = useState<{
+    meridianAvailable: boolean;
+    meridianLast4: string | null;
+    meridianRecipientName: string | null;
+  }>({ meridianAvailable: false, meridianLast4: null, meridianRecipientName: null });
   const [busy, setBusy] = useState(false);
-  const [request, setRequest] = useState<{ id: string; amountCents: number; minecraftUsername: string } | null>(null);
+  const [request, setRequest] = useState<{
+    id: string;
+    amountCents: number;
+    minecraftUsername: string;
+    destination: "PLAYER" | "MERIDIAN";
+    meridianLast4: string | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setAmount("");
     setAvailableCashCents(0);
+    setDestination("PLAYER");
+    setMeridianOption({ meridianAvailable: false, meridianLast4: null, meridianRecipientName: null });
     setRequest(null);
     setError(null);
   }, [portfolioId]);
+
+  useEffect(() => {
+    if (!open || paperTradingEnabled) return;
+    let cancelled = false;
+    void withdrawalOptionsFn({ data: { portfolioId } })
+      .then((result) => {
+        if (!cancelled) {
+          setMeridianOption(result);
+          if (!result.meridianAvailable) setDestination("PLAYER");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMeridianOption({ meridianAvailable: false, meridianLast4: null, meridianRecipientName: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, paperTradingEnabled, portfolioId, withdrawalOptionsFn]);
 
   useEffect(() => {
     if (!open || paperTradingEnabled) return;
@@ -1075,11 +1109,13 @@ function WithdrawalDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await requestFn({ data: { portfolioId, amount } });
+      const result = await requestFn({ data: { portfolioId, amount, destination } });
       setRequest({
         id: result.id,
         amountCents: result.amountCents,
         minecraftUsername: result.minecraftUsername,
+        destination: result.destination,
+        meridianLast4: result.meridianLast4,
       });
       setAmount("");
       void router.invalidate();
@@ -1099,7 +1135,7 @@ function WithdrawalDialog({
         <DialogHeader>
           <DialogTitle>Request a withdrawal</DialogTitle>
           <DialogDescription>
-            Withdrawal requests are handled manually. Funds are reserved while your request is pending.
+            Choose where RMA should send your withdrawal. Funds are reserved while your request is pending.
           </DialogDescription>
         </DialogHeader>
 
@@ -1129,7 +1165,7 @@ function WithdrawalDialog({
           <div role="status" className="space-y-2 rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 text-[13px]">
             <p className="font-medium">Request submitted</p>
             <p className="text-[var(--terminal-muted)]">
-              {dollars(request.amountCents)} is reserved in {portfolioName}. RMA will process the payout manually to <strong>{request.minecraftUsername}</strong>.
+              {dollars(request.amountCents)} is reserved in {portfolioName}. RMA will process it to <strong>{request.destination === "MERIDIAN" ? `Meridian account ending ${request.meridianLast4}` : request.minecraftUsername}</strong>.
             </p>
             <p className="font-mono text-[11px] text-[var(--terminal-muted)]">Request {request.id.slice(-8)}</p>
           </div>
@@ -1139,6 +1175,34 @@ function WithdrawalDialog({
               <span className="text-[var(--terminal-muted)]">Available in {portfolioName}</span>
               <strong>{dollars(availableCashCents)}</strong>
             </div>
+            <fieldset className="space-y-2">
+              <legend className="text-[12px] text-[var(--terminal-muted)]">Send withdrawal to</legend>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={destination === "PLAYER"}
+                  disabled={busy}
+                  onClick={() => setDestination("PLAYER")}
+                  className={`min-h-10 rounded-lg border px-3 text-left text-[12px] transition-colors ${destination === "PLAYER" ? "border-[var(--terminal-green)] bg-[var(--terminal-green)]/10 text-[var(--terminal-text)]" : "border-[var(--terminal-border)] text-[var(--terminal-muted)]"}`}
+                >
+                  In-game · {user.minecraftUsername}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={destination === "MERIDIAN"}
+                  disabled={busy || !meridianOption.meridianAvailable}
+                  onClick={() => setDestination("MERIDIAN")}
+                  className={`min-h-10 rounded-lg border px-3 text-left text-[12px] transition-colors ${destination === "MERIDIAN" ? "border-[var(--terminal-green)] bg-[var(--terminal-green)]/10 text-[var(--terminal-text)]" : "border-[var(--terminal-border)] text-[var(--terminal-muted)]"} disabled:cursor-not-allowed disabled:opacity-45`}
+                >
+                  Meridian · {meridianOption.meridianAvailable ? `•••• ${meridianOption.meridianLast4}` : "not linked"}
+                </button>
+              </div>
+              {!meridianOption.meridianAvailable ? (
+                <p className="text-[11px] text-[var(--terminal-muted)]">
+                  Link a Meridian account in Settings to enable bank withdrawals for this account.
+                </p>
+              ) : null}
+            </fieldset>
             <label className="block space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
               <span>Amount in Dollars</span>
               <div className="flex min-h-11 items-center rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 focus-within:border-[var(--terminal-green)]">
@@ -1155,7 +1219,11 @@ function WithdrawalDialog({
                 />
               </div>
             </label>
-            <p className="text-[12px] text-[var(--terminal-muted)]">Payout destination: {user.minecraftUsername}</p>
+            <p className="text-[12px] text-[var(--terminal-muted)]">
+              Payout destination: {destination === "MERIDIAN"
+                ? `${meridianOption.meridianRecipientName ?? "Meridian account"} · ending ${meridianOption.meridianLast4}`
+                : user.minecraftUsername}
+            </p>
             <DialogFooter>
               <button
                 type="button"
@@ -1163,7 +1231,7 @@ function WithdrawalDialog({
                 onClick={() => void submitRequest()}
                 className="min-h-11 rounded-full bg-[var(--terminal-green-fill)] px-5 text-[13px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? "Submitting…" : "Submit manual request"}
+                {busy ? "Submitting…" : "Request withdrawal"}
               </button>
             </DialogFooter>
           </div>
