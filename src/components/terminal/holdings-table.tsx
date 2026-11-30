@@ -5,6 +5,13 @@ import type { Holding } from "@/lib/terminal/types";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
 import { cn } from "@/lib/utils";
 
+function holdingDisplayValue(holding: Holding): number | null {
+  if (holding.instrumentKind === "FUTURES") {
+    return Math.abs(holding.quantity) * holding.averageCost * (holding.contractSize ?? 1);
+  }
+  return holding.marketValue;
+}
+
 export function HoldingsTable({
   holdings,
   portfolioId,
@@ -92,7 +99,7 @@ export function HoldingsTable({
                   <MoneyValue value={h.lastPrice} asPrice size="sm" />
                 </td>
                 <td className="text-right">
-                  <MoneyValue value={h.marketValue} size="sm" />
+                  <MoneyValue value={holdingDisplayValue(h)} size="sm" />
                 </td>
                 <td className="text-right">
                   <PriceChange amount={h.totalReturn} percent={h.totalReturnPercent} compact />
@@ -127,7 +134,7 @@ export function HoldingsTable({
                   </p>
                 </div>
                 <div className="text-right">
-                  <MoneyValue value={h.marketValue} size="sm" />
+                  <MoneyValue value={holdingDisplayValue(h)} size="sm" />
                   <div className="mt-0.5">
                     <PriceChange amount={h.totalReturn} percent={h.totalReturnPercent} compact />
                   </div>

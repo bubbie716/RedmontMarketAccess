@@ -1,7 +1,7 @@
 export const TERMS_DOCUMENT_ID = "rma-terms-and-privacy";
-export const TERMS_DOCUMENT_VERSION = "2026-11-30-v1.2";
+export const TERMS_DOCUMENT_VERSION = "2026-11-30-v1.3";
 /** Human-readable label; the acceptance revision key remains separate from display metadata. */
-export const TERMS_DOCUMENT_VERSION_LABEL = "v1.2";
+export const TERMS_DOCUMENT_VERSION_LABEL = "v1.3";
 export const TERMS_DOCUMENT_TITLE = "Redmont Market Access LLC Terms of Service and Privacy Notice";
 export const TERMS_DOCUMENT_EFFECTIVE_DATE = "Effective Date: November 30th, 2026";
 export const TERMS_DOCUMENT_LAW_NOTICE = "If this agreement conflicts with mandatory Redmont law, the law controls.";
@@ -60,7 +60,7 @@ For a partially filled order, RMA calculates the fee on the cumulative filled va
 7. Funding and withdrawals
 Use only current funding instructions shown on the RMA website or in the official Discord server. Do not rely on an old post or a link sent by an unverified account. RMA will tell you when a payment is credited and available for trading.
 
-When Meridian account linking is available, you may link an eight-digit Meridian account in your RMA settings. Linking is optional for general RMA use; a linked Meridian account is required to make or receive Meridian transfers through RMA. For an incoming Meridian transfer, RMA uses the linked account details and verified in-game recipient information to identify the posted transaction. RMA credits the deposit only after it verifies the transaction and recipient and confirms the transfer. A matching deposit command takes priority and directs the deposit to the portfolio named in that command. If there is no matching deposit command, the deposit goes to the portfolio selected in the deposit settings for the linked RMA account. If that setting remains on its default, RMA uses the oldest active portfolio in that account.
+When Meridian account linking is available, you may link an eight-digit Meridian account in your RMA settings. Linking is optional for general RMA use; a linked Meridian account is required to make or receive Meridian transfers through RMA. For an incoming Meridian transfer, RMA uses the linked account details and verified in-game recipient information to identify the posted transaction. RMA credits the deposit only after it verifies the transaction and recipient and confirms the transfer. A matching deposit command takes priority and directs the deposit to the portfolio named in that command. If there is no matching deposit command, the deposit follows the account you were using when it was made: a deposit made while using your personal account goes to your selected personal portfolio, or your oldest personal portfolio if none is selected; a deposit made while using a Business Account goes to the portfolio selected within that Business Account, or that account’s oldest portfolio if none is selected.
 
 You may request a withdrawal of settled cash that is available and not committed to an order, fee or lawful hold. Submit the request through the withdrawal modal at the top of https://www.redmontmarketaccess.com/terminal. RMA may verify the request, your account and the destination before processing it. A securities transfer is available only if the service and TSE support it.
 
