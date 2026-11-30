@@ -330,7 +330,7 @@ function TerminalPortfolioDetailPage() {
           <h2 className="mb-1 text-[15px] font-medium">Allocation</h2>
           <AllocationBars
             holdings={portfolio.holdings}
-            basisDescription="Weights use marked security holdings. Cash is not included in allocation."
+            basisDescription="Weights use marked stock and bond values and absolute futures notional exposure. Cash is excluded."
           />
         </section>
       ) : null}

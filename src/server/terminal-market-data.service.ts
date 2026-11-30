@@ -317,12 +317,24 @@ export async function valueLocalPortfolio(
   );
   const lifetimeCostBasis = [...lifetimeInvested.values()].reduce((sum, value) => sum + value, 0);
   const totalCostBasis = lifetimeCostBasis > 0 ? lifetimeCostBasis : currentCostBasis;
+  const allocationBasisValues = marketValues.map((holding) => {
+    const kind = instrumentKindOf(holding.instrumentKind);
+    if (kind === "FUTURES") {
+      // Futures marketValue is unrealized P&L and can be negative. Allocation
+      // represents exposure, so use the absolute marked contract notional.
+      return Math.abs(holding.quantity) * Math.max(0, holding.lastPrice ?? 0) * (holding.contractSize ?? 1);
+    }
+    return Math.max(0, holding.marketValue ?? 0);
+  });
+  const totalAllocationBasis = allocationBasisValues.reduce((sum, value) => sum + value, 0);
 
   return {
     ...portfolio,
-    holdings: marketValues.map((holding) => ({
+    holdings: marketValues.map((holding, index) => ({
       ...holding,
-      weightPercent: totalValue > 0 ? (Number(holding.marketValue ?? 0) / totalValue) * 100 : 0,
+      weightPercent: totalAllocationBasis > 0
+        ? (allocationBasisValues[index]! / totalAllocationBasis) * 100
+        : 0,
     })),
     valuationAvailable: true,
     equityValue,
