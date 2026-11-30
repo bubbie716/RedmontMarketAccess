@@ -218,6 +218,59 @@ function reservationRemaining(
   return Prisma.Decimal.max(new Prisma.Decimal(0), initial.minus(used).minus(released));
 }
 
+async function otherReservedCashClaims(
+  tx: Prisma.TransactionClient,
+  portfolioId: string,
+  options: { excludeOrderId?: string; excludePositionId?: string } = {},
+): Promise<Prisma.Decimal> {
+  const [positions, withdrawals, orders] = await Promise.all([
+    tx.terminalPosition.aggregate({
+      where: {
+        portfolioId,
+        instrumentKind: "FUTURES",
+        ...(options.excludePositionId ? { id: { not: options.excludePositionId } } : {}),
+      },
+      _sum: { reservedMargin: true },
+    }),
+    tx.terminalWithdrawalRequest.aggregate({
+      where: { portfolioId, status: "PENDING" },
+      _sum: { amount: true },
+    }),
+    tx.terminalOrder.findMany({
+      where: {
+        portfolioId,
+        status: { in: [...OPEN_STATUS] },
+        ...(options.excludeOrderId ? { id: { not: options.excludeOrderId } } : {}),
+        OR: [{ side: "BUY" }, { instrumentKind: "FUTURES" }],
+      },
+      include: {
+        fills: { select: { quantity: true, price: true, fee: true, futuresMarginAdded: true } },
+        cashLedger: {
+          where: { kind: { in: ["RESERVE", "RELEASE_RESERVE"] } },
+          select: { amount: true, kind: true, status: true, idempotencyKey: true },
+        },
+      },
+    }),
+  ]);
+
+  let claims = positions._sum.reservedMargin ?? new Prisma.Decimal(0);
+  claims = claims.plus(withdrawals._sum.amount ?? new Prisma.Decimal(0));
+  for (const order of orders) {
+    const reserve = order.cashLedger.find((entry) =>
+      entry.idempotencyKey === `stock-order-reserve:${order.id}` && entry.status === "PENDING",
+    );
+    if (!reserve) continue;
+    const releases = order.cashLedger.filter((entry) => entry.kind === "RELEASE_RESERVE" && entry.status === "POSTED");
+    claims = claims.plus(reservationRemaining(
+      reserve,
+      order.fills,
+      releases,
+      order.instrumentKind as "STOCK" | "BOND" | "FUTURES",
+    ));
+  }
+  return claims;
+}
+
 async function releaseOrderReserve(
   tx: Prisma.TransactionClient,
   order: { id: string; portfolioId: string; symbol: string; status: string; createdByUserId: string; instrumentKind?: "STOCK" | "BOND" | "FUTURES" },
@@ -244,32 +297,37 @@ async function releaseOrderReserve(
     order.instrumentKind ?? "STOCK",
   );
   if (remaining.greaterThan(0)) {
-    const changed = await tx.terminalPortfolioCashAccount.updateMany({
-      where: { id: cash.id, reservedCash: { gte: remaining } },
-      data: {
-        availableCash: { increment: remaining },
-        reservedCash: { decrement: remaining },
-        version: { increment: 1 },
-      },
-    });
-    if (changed.count !== 1) throw new Error("ORDER_RESERVE_INCONSISTENT");
-    const after = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({ where: { id: cash.id } });
-    await tx.terminalCashLedgerEntry.create({
-      data: {
-        portfolioId: order.portfolioId,
-        cashAccountId: cash.id,
-        amount: remaining,
-        availableCashAfter: after.availableCash,
-        reservedCashAfter: after.reservedCash,
-        kind: "RELEASE_RESERVE",
-        status: "POSTED",
-        description,
-        relatedOrderId: order.id,
-        idempotencyKey: `stock-order-release:${order.id}`,
-        actorUserId: order.createdByUserId,
-        source: order.instrumentKind === "FUTURES" ? "terminal_futures" : "terminal_stock",
-      },
-    });
+    const otherClaims = await otherReservedCashClaims(tx, order.portfolioId, { excludeOrderId: order.id });
+    const availableToRelease = Prisma.Decimal.max(new Prisma.Decimal(0), cash.reservedCash.minus(otherClaims));
+    const releaseAmount = Prisma.Decimal.min(remaining, availableToRelease);
+    if (releaseAmount.greaterThan(0)) {
+      const changed = await tx.terminalPortfolioCashAccount.updateMany({
+        where: { id: cash.id, reservedCash: { gte: otherClaims.plus(releaseAmount) } },
+        data: {
+          availableCash: { increment: releaseAmount },
+          reservedCash: { decrement: releaseAmount },
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1) throw new Error("ORDER_RESERVE_INCONSISTENT");
+      const after = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({ where: { id: cash.id } });
+      await tx.terminalCashLedgerEntry.create({
+        data: {
+          portfolioId: order.portfolioId,
+          cashAccountId: cash.id,
+          amount: releaseAmount,
+          availableCashAfter: after.availableCash,
+          reservedCashAfter: after.reservedCash,
+          kind: "RELEASE_RESERVE",
+          status: "POSTED",
+          description,
+          relatedOrderId: order.id,
+          idempotencyKey: `stock-order-release:${order.id}`,
+          actorUserId: order.createdByUserId,
+          source: order.instrumentKind === "FUTURES" ? "terminal_futures" : "terminal_stock",
+        },
+      });
+    }
   }
   await tx.terminalCashLedgerEntry.updateMany({
     where: {
@@ -398,12 +456,42 @@ async function applyFuturesFill(input: {
   await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
   const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
   if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
+
+  const [reserveEntry, orderFills, releases, otherClaims] = await Promise.all([
+    tx.terminalCashLedgerEntry.findUnique({
+      where: { portfolioId_idempotencyKey: { portfolioId: order.portfolioId, idempotencyKey: `stock-order-reserve:${order.id}` } },
+      select: { amount: true },
+    }),
+    tx.terminalOrderFill.findMany({
+      where: { orderId: order.id },
+      select: { quantity: true, price: true, fee: true, futuresMarginAdded: true },
+    }),
+    tx.terminalCashLedgerEntry.findMany({
+      where: { relatedOrderId: order.id, kind: "RELEASE_RESERVE", status: "POSTED" },
+      select: { amount: true },
+    }),
+    otherReservedCashClaims(tx, order.portfolioId, { excludeOrderId: order.id, excludePositionId: position.id }),
+  ]);
+  const orderReserveRemaining = reservationRemaining(reserveEntry, orderFills, releases, "FUTURES");
+  const currentClaims = position.reservedMargin.plus(orderReserveRemaining);
+  const protectedFloor = otherClaims.plus(currentClaims);
+  if (cash.reservedCash.lessThan(protectedFloor)) throw new Error("FUTURES_COLLATERAL_INCONSISTENT");
+
   const reservedDebit = marginReleased.plus(fee);
-  const availableDelta = marginReleased.plus(realizedPnl);
+  const orderDebit = marginAdded.plus(fee);
+  const orderReserveShortfall = Prisma.Decimal.max(new Prisma.Decimal(0), orderDebit.minus(orderReserveRemaining));
+  const availableDelta = marginReleased.plus(realizedPnl).minus(orderReserveShortfall);
+  const reserveDelta = orderReserveShortfall.minus(reservedDebit);
   const cashChanged = await tx.terminalPortfolioCashAccount.updateMany({
-    where: { id: cash.id, reservedCash: { gte: reservedDebit } },
+    where: {
+      id: cash.id,
+      reservedCash: { gte: protectedFloor },
+      ...(availableDelta.lessThan(0) ? { availableCash: { gte: availableDelta.abs() } } : {}),
+    },
     data: {
-      reservedCash: { decrement: reservedDebit },
+      reservedCash: reserveDelta.greaterThanOrEqualTo(0)
+        ? { increment: reserveDelta }
+        : { decrement: reserveDelta.abs() },
       availableCash: { increment: availableDelta },
       version: { increment: 1 },
     },
@@ -669,10 +757,16 @@ async function applyExternalSnapshot(
               order.fills.map((fill) => ({ quantity: fill.quantity, price: fill.price, fee: fill.fee })),
               priorReleases,
             );
-            const fromReserve = Prisma.Decimal.min(held, totalDebit);
+            const otherClaims = await otherReservedCashClaims(tx, order.portfolioId, { excludeOrderId: order.id });
+            const availableOrderReserve = Prisma.Decimal.max(new Prisma.Decimal(0), cash.reservedCash.minus(otherClaims));
+            const fromReserve = Prisma.Decimal.min(held, totalDebit, availableOrderReserve);
             const additional = totalDebit.minus(fromReserve);
             const cashChanged = await tx.terminalPortfolioCashAccount.updateMany({
-              where: { id: cash.id, reservedCash: { gte: fromReserve } },
+              where: {
+                id: cash.id,
+                reservedCash: { gte: otherClaims.plus(fromReserve) },
+                availableCash: { gte: additional },
+              },
               data: {
                 reservedCash: { decrement: fromReserve },
                 availableCash: { decrement: additional },

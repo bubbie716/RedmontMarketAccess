@@ -172,19 +172,19 @@ function TerminalActivityPage() {
     () => filterOrders(customerOrders, { status, side }),
     [customerOrders, status, side],
   );
-  const hasPendingLiveFuturesOrder = tab === "orders"
+  const hasPendingLiveTseOrder = tab === "orders"
     && mode === "live"
     && customerOrders.some((order) =>
-      order.instrumentKind === "FUTURES" && (order.status === "open" || order.status === "partial"),
+      order.executionVenue === "TSE" && (order.status === "open" || order.status === "partial"),
     );
 
   useEffect(() => {
-    if (!hasPendingLiveFuturesOrder) return;
+    if (!hasPendingLiveTseOrder) return;
     const intervalId = window.setInterval(() => {
       void router.invalidate();
     }, 15_000);
     return () => window.clearInterval(intervalId);
-  }, [hasPendingLiveFuturesOrder, router]);
+  }, [hasPendingLiveTseOrder, router]);
 
   useEffect(() => {
     if (!selected) return;
