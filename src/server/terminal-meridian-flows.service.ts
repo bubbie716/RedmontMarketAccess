@@ -32,6 +32,7 @@ import { resolveRmaTreasuryAccountId } from "@/server/democracycraft-treasury-ap
 import { fetchTseCustodyCashBalance, isTseCustodyApiConfigured } from "@/server/tse-custody-api";
 
 type WithdrawalAction = "reject" | "send" | "send-meridian";
+const WITHDRAWAL_SETTLEMENT_WINDOW_MS = 15 * 60_000;
 
 function requireDatabase(): void {
   if (!isDatabaseConfigured()) throw new Error("DATABASE_UNAVAILABLE");
@@ -1281,7 +1282,7 @@ async function blockStaleWithdrawalSideEffects(): Promise<number> {
     },
     data: { payoutStage: "RECONCILIATION", payoutFailureCode: "transfer_outcome_unknown_after_interruption" },
   });
-  const waitingCutoff = new Date(Date.now() - 15 * 60_000);
+  const waitingCutoff = new Date(Date.now() - WITHDRAWAL_SETTLEMENT_WINDOW_MS);
   const waiting = await prisma.terminalWithdrawalRequest.updateMany({
     where: {
       status: "PENDING",
@@ -1345,8 +1346,13 @@ async function matchWaitingWithdrawal(input: {
       const transactionText = normalizedName(`${transaction.description ?? ""} ${transaction.counterpartyName ?? ""}`);
       const hasRequestRef = transactionText.includes(normalizedName(request.id));
       const hasExpectedCounterparty = transactionText.includes(normalizedName(input.expectedCounterpartyName));
-      const recentEnough = !request.payoutInitiatedAt || new Date(transaction.createdAt).getTime() >= request.payoutInitiatedAt.getTime() - 60_000;
-      return !usedIds.has(transaction.id) && isIncomingTransfer(transaction) && isSettledTransaction(transaction) && transaction.amountCents === cents && recentEnough && (hasRequestRef || hasExpectedCounterparty);
+      const transactionTime = new Date(transaction.createdAt).getTime();
+      const initiatedAt = request.payoutInitiatedAt?.getTime();
+      const withinPayoutWindow = initiatedAt === undefined || (
+        transactionTime >= initiatedAt - 60_000 &&
+        transactionTime <= initiatedAt + WITHDRAWAL_SETTLEMENT_WINDOW_MS
+      );
+      return !usedIds.has(transaction.id) && isIncomingTransfer(transaction) && isSettledTransaction(transaction) && transaction.amountCents === cents && withinPayoutWindow && (hasRequestRef || hasExpectedCounterparty);
     });
     if (pendingTxns.length === 1) {
       matches.push({
