@@ -945,7 +945,25 @@ async function reconcileOne(
     const lastSync = syncThrottle.get(externalId) ?? 0;
     if (Date.now() - lastSync >= 2_000) {
       syncThrottle.set(externalId, Date.now());
-      const snapshot = await client.getExternalOrder(externalId);
+      let snapshot = await client.getExternalOrder(externalId);
+      // TSE's single-order route may lag or omit futures state. Check the recent
+      // order list too, and require an exact external ID match before applying it.
+      if (
+        row.instrumentKind === "FUTURES"
+        && row.clientKey
+        && client.findExternalOrderByClientKey
+        && (!snapshot || snapshot.status !== "filled" || snapshot.filledQuantity == null)
+      ) {
+        const listed = await client.findExternalOrderByClientKey(row.clientKey);
+        if (listed?.id === externalId) {
+          const listedHasMoreFills = listed.filledQuantity != null
+            && (snapshot?.filledQuantity == null || listed.filledQuantity > snapshot.filledQuantity);
+          const listedHasNewerStatus = listed.status === "filled" && snapshot?.status !== "filled"
+            || (listed.status === "partial" || listed.status === "cancelled" || listed.status === "rejected")
+              && snapshot?.status === "open";
+          if (!snapshot || listedHasMoreFills || listedHasNewerStatus) snapshot = listed;
+        }
+      }
       if (snapshot) await applyExternalSnapshot(row.id, snapshot);
     }
   }
