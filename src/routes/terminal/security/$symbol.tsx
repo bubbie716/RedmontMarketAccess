@@ -44,11 +44,11 @@ import { refreshMutationRouteData } from "@/lib/router/post-mutation-refresh";
 import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
 
 type StockSecurityLoaderData = Awaited<ReturnType<typeof fetchTerminalSecurity>> & {
-  kind: "stocks" | "bonds";
+  kind: "stocks" | "bonds" | "cfuts";
   paperTradingEnabled?: boolean;
 };
 type SecurityLoaderData = StockSecurityLoaderData | { kind: "unavailable"; mode: "unavailable" };
-type InstrumentSearch = "stocks" | "bonds" | "crypto" | undefined;
+type InstrumentSearch = "stocks" | "bonds" | "cfuts" | "crypto" | undefined;
 
 const LIVE_QUOTE_INTERVAL_MS = 5_000;
 const CHART_BUCKET_MS: Record<TerminalChartRange, number> = {
@@ -99,8 +99,8 @@ export const Route = createFileRoute("/terminal/security/$symbol")({
         : ("1D" as TerminalChartRange),
     portfolioId: typeof search.portfolioId === "string" ? search.portfolioId : undefined,
     instrument:
-      search.instrument === "crypto" || search.instrument === "stocks" || search.instrument === "bonds"
-        ? (search.instrument as "stocks" | "bonds" | "crypto")
+      search.instrument === "crypto" || search.instrument === "stocks" || search.instrument === "bonds" || search.instrument === "cfuts"
+        ? (search.instrument as "stocks" | "bonds" | "cfuts" | "crypto")
         : undefined,
   }),
   loaderDeps: ({ search }) => ({
@@ -110,13 +110,13 @@ export const Route = createFileRoute("/terminal/security/$symbol")({
   loader: async ({ params, deps }): Promise<SecurityLoaderData> => {
     const symbol = params.symbol.trim().toUpperCase();
     if (deps.instrument === "crypto" || isTerminalCryptoSymbol(symbol)) throw notFound();
-    const instrumentKind = deps.instrument === "bonds" ? "BOND" : "STOCK";
+    const instrumentKind = deps.instrument === "bonds" ? "BOND" : deps.instrument === "cfuts" ? "FUTURES" : "STOCK";
     const securityData = await fetchTerminalSecurity({
       data: { symbol, portfolioId: deps.portfolioId, instrumentKind },
     });
     if (securityData.mode === "unavailable") return { kind: "unavailable", mode: "unavailable" };
     if (!securityData.security) throw notFound();
-    return { kind: deps.instrument === "bonds" ? "bonds" : "stocks", ...securityData };
+    return { kind: deps.instrument === "bonds" ? "bonds" : deps.instrument === "cfuts" ? "cfuts" : "stocks", ...securityData };
   },
   head: ({ loaderData, params }) => ({
     meta: [
@@ -189,7 +189,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
       }
       inFlight = true;
       try {
-        const quote = await liveQuoteFn({ data: { symbol, instrumentKind: data.kind === "bonds" ? "BOND" : "STOCK" } });
+        const quote = await liveQuoteFn({ data: { symbol, instrumentKind: data.kind === "bonds" ? "BOND" : data.kind === "cfuts" ? "FUTURES" : "STOCK" } });
         if (!stopped && quote) {
           setLiveSecurity((current) => current ? { ...current, ...quote } : current);
           setLiveQuoteUpdatedAt(Date.now());
@@ -231,7 +231,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
   }, [orderSheetOpen]);
 
   const security = liveSecurity ?? data.security;
-  const liveHistoryByRange = useMemo(() => {
+  const liveHistoryByRange = useMemo<Record<TerminalChartRange, PricePoint[]>>(() => {
     if (liveQuoteUpdatedAt == null || !security) return data.historyByRange;
     return {
       ...data.historyByRange,
@@ -456,7 +456,10 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           </div>
           {data.position ? (
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label={data.kind === "bonds" ? "Units" : "Shares"} value={String(data.position.quantity)} />
+              <Stat
+                label={data.kind === "cfuts" ? data.position.quantity < 0 ? "Short contracts" : "Long contracts" : data.kind === "bonds" ? "Units" : "Shares"}
+                value={String(Math.abs(data.position.quantity))}
+              />
               <Stat label="Avg cost" value={formatTerminalMoney(data.position.averageCost)} />
               <Stat
                 label="Market value"
@@ -489,7 +492,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
             {security.description}
           </p>
           <p className="mt-2 text-[12px] text-[var(--terminal-muted)]">
-            {data.kind === "bonds" ? "Bond type" : "Sector"} · {security.sector}
+            {data.kind === "bonds" ? "Bond type" : data.kind === "cfuts" ? "Instrument" : "Sector"} · {data.kind === "cfuts" ? "CFUT" : security.sector}
           </p>
         </section>
       </div>

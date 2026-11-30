@@ -36,7 +36,8 @@ export function validateOrderPreview(input: {
   holding: Holding | null;
 }): OrderPreviewResult {
   const { order, security, marketStatus, buyingPower, holding } = input;
-  const unitLabel = security?.instrumentKind === "BOND" ? "bond unit" : "share";
+  const isFutures = security?.instrumentKind === "FUTURES";
+  const unitLabel = isFutures ? "contract" : security?.instrumentKind === "BOND" ? "bond unit" : "share";
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -114,14 +115,41 @@ export function validateOrderPreview(input: {
     order.type === "limit" && order.limitPrice && order.limitPrice > 0
       ? order.limitPrice
       : security.lastPrice;
+  const multiplier = isFutures ? security?.futures?.contractSize ?? 0 : 1;
+  if (isFutures && !(multiplier > 0)) {
+    errors.push("TSE has not provided the contract size for this futures contract");
+  }
   const { estimatedValue, estimatedPlatformFee, estimatedMarketFee, estimatedFees } =
-    estimateOrderValue(order.quantity, refPrice);
+    estimateOrderValue(order.quantity * (isFutures ? multiplier : 1), refPrice);
   const totalDebit = estimatedValue + estimatedFees;
 
   let buyingPowerAfter: number | null = buyingPower;
   let holdingsAfter: number | null = holding?.quantity ?? 0;
 
-  if (order.side === "buy") {
+  if (isFutures) {
+    const currentQuantity = holding?.quantity ?? 0;
+    const direction = order.side === "buy" ? 1 : -1;
+    const nextQuantity = currentQuantity + direction * order.quantity;
+    const additionalContracts = Math.max(0, Math.abs(nextQuantity) - Math.abs(currentQuantity));
+    const closeContracts = Math.min(Math.abs(currentQuantity), order.quantity);
+    const releasedCollateral = holding?.reservedMargin && Math.abs(currentQuantity) > 0
+      ? holding.reservedMargin * (closeContracts / Math.abs(currentQuantity))
+      : 0;
+    const collateral = additionalContracts * refPrice * multiplier;
+    const requiredCash = collateral + estimatedFees;
+    if (requiredCash > buyingPower + releasedCollateral) {
+      errors.push("Insufficient buying power for full futures collateral and fees");
+    }
+    if (security.futures?.tickSize && order.type === "limit") {
+      const ticks = (order.limitPrice ?? 0) / security.futures.tickSize;
+      if (Math.abs(ticks - Math.round(ticks)) > 1e-7) {
+        errors.push(`Limit price must be in increments of $${security.futures.tickSize}`);
+      }
+    }
+    buyingPowerAfter = Number((buyingPower - requiredCash + releasedCollateral).toFixed(2));
+    holdingsAfter = nextQuantity;
+    warnings.push("RMA reserves the full contract value plus the trading fee while the position is open.");
+  } else if (order.side === "buy") {
     if (totalDebit > buyingPower) {
       errors.push("Insufficient buying power for this order");
     }

@@ -309,6 +309,56 @@ function mapFuturesContract(value: unknown): FuturesContractSummary | null {
     initialMarginPercent: percentage(field(row, "initial_margin_rate", "initialMarginRate")),
     maintenanceMarginPercent: percentage(field(row, "maint_margin_rate", "maintenance_margin_rate", "maintenanceMarginRate")),
     settlementPrice: numeric(field(row, "settlement_price", "settlementPrice")),
+    markPrice: numeric(field(row, "mark_price", "markPrice", "last_price", "lastPrice", "current_price", "currentPrice")),
+  };
+}
+
+function configuredFuturesSymbols(): string[] {
+  return [...new Set((process.env.ROBINHOOD_TSE_CFUT_SYMBOLS ?? "")
+    .split(/[\s,;]+/)
+    .map((symbol) => symbol.trim().toUpperCase())
+    .filter((symbol) => /^[A-Z0-9][A-Z0-9.-]{0,31}$/.test(symbol)))];
+}
+
+function unwrapRecord(value: unknown, ...keys: string[]): JsonObject | null {
+  const root = record(value);
+  if (!root) return null;
+  for (const key of keys) {
+    const nested = record(root[key]);
+    if (nested) return nested;
+  }
+  return record(root.data) ?? root;
+}
+
+function futuresBookPrices(book: JsonObject | null): { bid: number | null; ask: number | null } {
+  const bids = parseArray(field(book, "bids"), "levels", "items");
+  const asks = parseArray(field(book, "asks"), "levels", "items");
+  const firstLevelPrice = (rows: unknown[]) => numeric(field(record(rows[0]), "price"));
+  return {
+    bid: numeric(field(book, "best_bid", "bestBid")) ?? firstLevelPrice(bids),
+    ask: numeric(field(book, "best_ask", "bestAsk")) ?? firstLevelPrice(asks),
+  };
+}
+
+function mapFuturesSummary(contract: FuturesContractSummary, raw: JsonObject, book: JsonObject | null): SecuritySummary | null {
+  const { bid, ask } = futuresBookPrices(book);
+  const lastPrice = contract.markPrice
+    ?? (bid != null && ask != null ? (bid + ask) / 2 : bid ?? ask)
+    ?? contract.settlementPrice;
+  if (lastPrice == null || lastPrice <= 0) return null;
+  return {
+    symbol: contract.symbol,
+    name: contract.name,
+    lastPrice,
+    previousClose: contract.settlementPrice ?? lastPrice,
+    dayChange: contract.settlementPrice == null ? 0 : lastPrice - contract.settlementPrice,
+    dayChangePercent: contract.settlementPrice ? ((lastPrice - contract.settlementPrice) / contract.settlementPrice) * 100 : 0,
+    volume: numeric(field(book, "volume", "total_volume", "totalVolume")) ?? 0,
+    marketCap: null,
+    tradingStatus: contract.status,
+    sparkline: [],
+    instrumentKind: "FUTURES",
+    futures: contract,
   };
 }
 
@@ -341,8 +391,9 @@ function mapExternalStatus(value: unknown): ExternalTseOrderSnapshot["status"] {
 
 function mapExternalOrder(value: unknown): ExternalTseOrderSnapshot | null {
   const root = record(value);
-  const row = record(field(root, "order")) ?? root;
-  if (!row) return null;
+  if (!root) return null;
+  const data = record(field(root, "data"));
+  const row = record(field(root, "order")) ?? record(field(data, "order")) ?? data ?? root;
   const id = text(field(row, "order_id", "orderId", "id"));
   if (!id) return null;
 
@@ -385,7 +436,7 @@ function externalOrderRecord(
     submittedAt: now,
     updatedAt: now,
     rejectReason: snapshot.rejectReason,
-    instrumentKind: input.instrumentKind === "BOND" ? "BOND" : "STOCK",
+    instrumentKind: input.instrumentKind === "FUTURES" ? "FUTURES" : input.instrumentKind === "BOND" ? "BOND" : "STOCK",
     executionVenue: "TSE",
   };
 }
@@ -455,10 +506,13 @@ export class RedmontTseClient implements TseClient {
 
   async listFutures(query?: string): Promise<FuturesContractSummary[]> {
     try {
-      const rows = await cacheValue(`futures-directory:${apiBaseUrl()}`, MARKET_LIST_TTL_MS, async () => {
-        const raw = await fetchJson("/api/v1/futures?limit=100");
-        return parseArray(raw, "futures", "contracts", "items")
-          .map(mapFuturesContract)
+      const rows = await cacheValue(`futures-directory:${apiBaseUrl()}:${configuredFuturesSymbols().join(",")}`, MARKET_LIST_TTL_MS, async () => {
+        const symbols = configuredFuturesSymbols();
+        const contracts = await Promise.all(symbols.map(async (symbol) => {
+          const data = await this.futuresData(symbol);
+          return data?.contract ?? null;
+        }));
+        return contracts
           .filter((item): item is FuturesContractSummary => item !== null)
           .sort((a, b) => a.symbol.localeCompare(b.symbol));
       });
@@ -468,6 +522,31 @@ export class RedmontTseClient implements TseClient {
         : rows;
     } catch {
       return [];
+    }
+  }
+
+  private async futuresData(symbol: string): Promise<{ contract: FuturesContractSummary; raw: JsonObject; book: JsonObject | null } | null> {
+    const normalized = symbol.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9.-]{0,31}$/.test(normalized)) return null;
+    try {
+      return await cacheValue(`futures-detail:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
+        const [contractValue, bookValue] = await Promise.all([
+          fetchJson(`/api/v1/futures/${encodeURIComponent(normalized)}`),
+          fetchJson(`/api/v1/futures/${encodeURIComponent(normalized)}/orderbook`).catch(() => null),
+        ]);
+        const raw = unwrapRecord(contractValue, "future", "contract", "data");
+        let contract = mapFuturesContract(raw);
+        if (!raw || !contract) return null;
+        const book = unwrapRecord(bookValue, "orderbook", "book", "data");
+        const { bid, ask } = futuresBookPrices(book);
+        contract = {
+          ...contract,
+          markPrice: contract.markPrice ?? (bid != null && ask != null ? (bid + ask) / 2 : bid ?? ask) ?? contract.settlementPrice,
+        };
+        return { contract, raw, book };
+      });
+    } catch {
+      return null;
     }
   }
 
@@ -523,8 +602,23 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getSecurity(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecurityDetail | null> {
+  async getSecurity(symbol: string, instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK"): Promise<SecurityDetail | null> {
     const normalized = symbol.trim().toUpperCase();
+    if (instrumentKind === "FUTURES") {
+      const data = await this.futuresData(normalized);
+      if (!data) return null;
+      const summary = mapFuturesSummary(data.contract, data.raw, data.book);
+      if (!summary) return null;
+      const candles = await this.getPriceHistory(normalized, "1D", "FUTURES");
+      return {
+        ...summary,
+        open: candles[0]?.v ?? summary.previousClose,
+        high: candles.length ? Math.max(...candles.map((point) => point.v)) : summary.lastPrice,
+        low: candles.length ? Math.min(...candles.map((point) => point.v)) : summary.lastPrice,
+        description: `${summary.name} cash-settled futures contract. Long and short positions are marked to market.`,
+        sector: "CFUT",
+      };
+    }
     if (instrumentKind === "BOND") {
       try {
         return await cacheValue(`bond-security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
@@ -588,8 +682,26 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getQuote(symbol: string, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<SecuritySummary | null> {
+  async getQuote(symbol: string, instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK"): Promise<SecuritySummary | null> {
     const normalized = symbol.trim().toUpperCase();
+    if (instrumentKind === "FUTURES") {
+      const data = await this.futuresData(normalized);
+      if (!data) return null;
+      const summary = mapFuturesSummary(data.contract, data.raw, data.book);
+      if (!summary) return null;
+      const candles = await this.getPriceHistory(normalized, "1D", "FUTURES");
+      const previousClose = candles.length > 1
+        ? candles[candles.length - 2]?.v ?? summary.previousClose
+        : summary.previousClose;
+      const dayChange = summary.lastPrice - previousClose;
+      return {
+        ...summary,
+        previousClose,
+        dayChange,
+        dayChangePercent: previousClose > 0 ? (dayChange / previousClose) * 100 : 0,
+        sparkline: candles.slice(-36),
+      };
+    }
     if (instrumentKind === "BOND") {
       try {
         return await cacheValue(`bond-quote:${apiBaseUrl()}:${normalized}`, QUOTE_TTL_MS, async () => {
@@ -627,7 +739,7 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
-  async getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind: "STOCK" | "BOND" = "STOCK"): Promise<PricePoint[]> {
+  async getPriceHistory(symbol: string, range: TerminalChartRange, instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK"): Promise<PricePoint[]> {
     const normalized = symbol.trim().toUpperCase();
     const settings: Record<TerminalChartRange, { interval: string; limit: number; durationMs: number | null }> = {
       "1D": { interval: "1m", limit: 1_500, durationMs: 24 * 60 * 60_000 },
@@ -641,16 +753,28 @@ export class RedmontTseClient implements TseClient {
     const key = `candles:${apiBaseUrl()}:${instrumentKind}:${normalized}:${range}`;
     try {
       return await cacheValue(key, CANDLE_TTL_MS, async () => {
-        const params = new URLSearchParams({ interval: selected.interval, limit: String(selected.limit) });
+        const futuresLimits: Record<TerminalChartRange, number> = {
+          "1D": 24,
+          "1W": 168,
+          "1M": 720,
+          "3M": 2_160,
+          "1Y": 8_760,
+          ALL: 10_000,
+        };
+        const params = new URLSearchParams({
+          interval: instrumentKind === "FUTURES" ? "1h" : selected.interval,
+          limit: String(instrumentKind === "FUTURES" ? futuresLimits[range] : selected.limit),
+        });
         const now = Date.now();
-        const endAt = Math.floor(now / 1_000);
-        params.set("end", String(endAt));
         const startAt = selected.durationMs == null ? null : now - selected.durationMs;
-        if (startAt != null) {
-          params.set("start", String(Math.floor(startAt / 1_000)));
+        if (instrumentKind !== "FUTURES") {
+          params.set("end", String(Math.floor(now / 1_000)));
+          if (startAt != null) params.set("start", String(Math.floor(startAt / 1_000)));
         }
         const marketPath = instrumentKind === "BOND"
           ? `/api/v1/market/bond/${encodeURIComponent(normalized)}/candles`
+        : instrumentKind === "FUTURES"
+          ? `/api/v1/futures/${encodeURIComponent(normalized)}/candles`
           : `/api/v1/market/${encodeURIComponent(normalized)}/candles`;
         const raw = await fetchJson(`${marketPath}?${params}`);
         const points = parseArray(raw, "candles", "items")
@@ -730,9 +854,45 @@ export class RedmontTseClient implements TseClient {
     }
   }
 
+  private futuresOrderBookQuote(
+    input: OrderPreviewInput,
+    book: JsonObject | null,
+    contractSize: number,
+  ): JsonObject | null {
+    if (!book || !(contractSize > 0)) return null;
+    const levels = parseArray(field(book, input.side === "buy" ? "asks" : "bids"), "levels", "items");
+    let remaining = input.quantity;
+    let fillableQuantity = 0;
+    let estimatedFillCost = 0;
+    let worstFillPrice: number | null = null;
+    for (const entry of levels) {
+      const level = record(entry);
+      const price = numeric(field(level, "price"));
+      const available = numeric(field(level, "quantity", "qty", "size"));
+      if (price == null || price <= 0 || available == null || available <= 0 || remaining <= 0) continue;
+      const quantity = Math.min(remaining, available);
+      fillableQuantity += quantity;
+      estimatedFillCost += quantity * price * contractSize;
+      remaining -= quantity;
+      worstFillPrice = price;
+    }
+    if (fillableQuantity <= 0 || worstFillPrice == null) return null;
+    return {
+      estimated_fill_cost: Number(estimatedFillCost.toFixed(2)),
+      worst_fill_price: worstFillPrice,
+      fillable_quantity: fillableQuantity,
+      depth_limited: fillableQuantity < input.quantity,
+      warnings: fillableQuantity < input.quantity
+        ? ["Visible futures order-book depth is below the requested quantity."]
+        : [],
+    };
+  }
+
   async previewOrder(input: OrderPreviewInput): Promise<OrderPreviewResult> {
     const normalizedInput = { ...input, symbol: input.symbol.trim().toUpperCase() };
-    const instrumentKind = normalizedInput.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const instrumentKind = normalizedInput.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : normalizedInput.instrumentKind === "BOND" ? "BOND" : "STOCK";
     normalizedInput.instrumentKind = instrumentKind;
     const security = await this.getSecurity(normalizedInput.symbol, instrumentKind);
     const marketStatus = await this.getMarketStatus();
@@ -741,14 +901,16 @@ export class RedmontTseClient implements TseClient {
     const actualHolding = snapshot?.holdings.find((holding) => holding.symbol === normalizedInput.symbol
       && (holding.instrumentKind ?? "STOCK") === instrumentKind) ?? null;
     const localOrders = await listLocalOrders(normalizedInput.portfolioId).catch(() => []);
-    const reservedShares = localOrders
+    const reservedShares = instrumentKind === "FUTURES" ? 0 : localOrders
       .filter((order) => order.symbol === normalizedInput.symbol
         && (order.instrumentKind ?? "STOCK") === instrumentKind
         && order.side === "sell"
         && (order.status === "open" || order.status === "partial"))
       .reduce((total, order) => total + Math.max(0, order.quantity - order.filledQuantity), 0);
     const availableHolding = actualHolding
-      ? { ...actualHolding, quantity: Math.max(0, actualHolding.quantity - reservedShares) }
+      ? { ...actualHolding, quantity: instrumentKind === "FUTURES"
+        ? actualHolding.quantity
+        : Math.max(0, actualHolding.quantity - reservedShares) }
       : null;
     const buyingPower = snapshot?.buyingPower ?? 0;
 
@@ -759,46 +921,76 @@ export class RedmontTseClient implements TseClient {
       buyingPower,
       holding: availableHolding,
     });
-    const insufficientBuyingPower = "Insufficient buying power for this order";
+    const insufficientBuyingPower = "Insufficient buying power";
     const canRecheckMarketBuyingPower = normalizedInput.type === "market"
       && base.errors.length > 0
-      && base.errors.every((error) => error === insufficientBuyingPower);
+      && base.errors.every((error) => error.startsWith(insufficientBuyingPower));
     if (!base.ok && !canRecheckMarketBuyingPower) return base;
     if (!this.tradingAvailable) {
       return { ...base, ok: false, errors: ["TSE trading is not configured. Add the server-side trading API key."] };
     }
 
+    const futuresContract = instrumentKind === "FUTURES" ? security?.futures : undefined;
+    const futureData = instrumentKind === "FUTURES" ? await this.futuresData(normalizedInput.symbol) : null;
+    if (instrumentKind === "FUTURES" && (!futuresContract?.futuresId || !(futuresContract.contractSize && futuresContract.contractSize > 0))) {
+      return { ...base, ok: false, errors: ["TSE has not provided complete futures contract details."] };
+    }
     const quote = instrumentKind === "BOND"
       ? await this.bondOrderBookQuote(normalizedInput)
-      : await this.orderQuote(normalizedInput);
+      : instrumentKind === "FUTURES"
+        ? this.futuresOrderBookQuote(normalizedInput, futureData?.book ?? null, futuresContract?.contractSize ?? 0)
+        : await this.orderQuote(normalizedInput);
     if (!quote && normalizedInput.type === "market") {
       return { ...base, ok: false, errors: ["A current TSE order quote is unavailable. Please try again."] };
     }
     const quoteCost = numeric(field(quote, "estimated_fill_cost", "estimatedFillCost"));
     const worstPrice = numeric(field(quote, "worst_fill_price", "worstFillPrice"));
     const fillableQuantity = numeric(field(quote, "fillable_quantity", "fillableQuantity"));
+    const futuresMultiplier = instrumentKind === "FUTURES" ? futuresContract?.contractSize ?? 1 : 1;
     const estimatedValue = normalizedInput.type === "limit"
-      ? Number((normalizedInput.quantity * (normalizedInput.limitPrice ?? 0)).toFixed(2))
+      ? Number((normalizedInput.quantity * (normalizedInput.limitPrice ?? 0) * futuresMultiplier).toFixed(2))
       : quoteCost ?? base.estimatedValue;
     const estimatedPlatformFee = estimateTerminalTradingFee(estimatedValue);
     const reserveGross = normalizedInput.type === "market" && worstPrice != null
-      ? Math.max(estimatedValue, worstPrice * normalizedInput.quantity)
+      ? Math.max(estimatedValue, worstPrice * normalizedInput.quantity * futuresMultiplier)
       : estimatedValue;
-    const reserveAmount = Number((reserveGross + estimateTerminalTradingFee(reserveGross)).toFixed(2));
+    let reserveAmount = Number((reserveGross + estimateTerminalTradingFee(reserveGross)).toFixed(2));
     // Re-evaluate price-dependent buying-power validation with the live quote.
     // The earlier local check used lastPrice, which may not match executable depth.
     const errors = normalizedInput.type === "market"
       ? base.errors.filter((error) => error !== insufficientBuyingPower)
       : [...base.errors];
-    if (normalizedInput.side === "buy" && reserveAmount > buyingPower) {
-      errors.push(insufficientBuyingPower);
+    let buyingPowerAfter = normalizedInput.side === "buy"
+      ? Number((buyingPower - reserveAmount).toFixed(2))
+      : Number((buyingPower + estimatedValue - estimatedPlatformFee).toFixed(2));
+    if (instrumentKind === "FUTURES") {
+      const currentQuantity = availableHolding?.quantity ?? 0;
+      const direction = normalizedInput.side === "buy" ? 1 : -1;
+      const nextQuantity = currentQuantity + direction * normalizedInput.quantity;
+      const additionalContracts = Math.max(0, Math.abs(nextQuantity) - Math.abs(currentQuantity));
+      const closedContracts = Math.min(Math.abs(currentQuantity), normalizedInput.quantity);
+      const releasedCollateral = availableHolding?.reservedMargin && Math.abs(currentQuantity) > 0
+        ? availableHolding.reservedMargin * closedContracts / Math.abs(currentQuantity)
+        : 0;
+      const reservePrice = normalizedInput.type === "market"
+        ? worstPrice ?? security?.lastPrice ?? 0
+        : normalizedInput.side === "sell"
+          ? Math.max(normalizedInput.limitPrice ?? 0, security?.lastPrice ?? 0)
+          : normalizedInput.limitPrice ?? 0;
+      const marginHold = additionalContracts * reservePrice * futuresMultiplier;
+      const feeHold = estimateTerminalTradingFee(normalizedInput.quantity * reservePrice * futuresMultiplier);
+      reserveAmount = Number((marginHold + feeHold).toFixed(2));
+      if (reserveAmount > buyingPower + releasedCollateral) errors.push("Insufficient buying power for full futures collateral and fees");
+      buyingPowerAfter = Number((buyingPower - reserveAmount + releasedCollateral).toFixed(2));
+    } else if (normalizedInput.side === "buy" && reserveAmount > buyingPower) {
+      errors.push("Insufficient buying power for this order");
     }
     if (normalizedInput.type === "market" && fillableQuantity === 0) {
       errors.push("TSE reports no available market liquidity for this order.");
     }
-    if (instrumentKind === "BOND" && normalizedInput.type === "market"
+    if ((instrumentKind === "BOND" || instrumentKind === "FUTURES") && normalizedInput.type === "market"
       && fillableQuantity != null && fillableQuantity < normalizedInput.quantity) {
-      errors.push("Visible bond market depth is below this quantity. Use a limit order or a smaller quantity.");
+      errors.push(`Visible ${instrumentKind === "BOND" ? "bond" : "futures"} market depth is below this quantity. Use a limit order or a smaller quantity.`);
     }
     const warnings = [
       ...base.warnings,
@@ -819,9 +1011,9 @@ export class RedmontTseClient implements TseClient {
       estimatedMarketFee: 0,
       estimatedFees: estimatedPlatformFee,
       reserveAmount,
-      buyingPowerAfter: normalizedInput.side === "buy"
-        ? Number((buyingPower - reserveAmount).toFixed(2))
-        : Number((buyingPower + estimatedValue - estimatedPlatformFee).toFixed(2)),
+      futuresId: futuresContract?.futuresId,
+      contractSize: futuresContract?.contractSize ?? undefined,
+      buyingPowerAfter,
       warnings,
       errors,
     };
@@ -841,15 +1033,18 @@ export class RedmontTseClient implements TseClient {
       return { ok: false, errors: ["A valid order request ID is required."], code: "validation" };
     }
     if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
-      return { ok: false, errors: [`${input.instrumentKind === "BOND" ? "Bond unit" : "Share"} quantity must be a positive whole number.`], code: "validation" };
+      return { ok: false, errors: [`${input.instrumentKind === "FUTURES" ? "Futures contract" : input.instrumentKind === "BOND" ? "Bond unit" : "Share"} quantity must be a positive whole number.`], code: "validation" };
     }
     if (input.type === "limit" && (input.limitPrice == null || !Number.isFinite(input.limitPrice) || input.limitPrice <= 0)) {
       return { ok: false, errors: ["A valid limit price is required."], code: "validation" };
     }
 
     try {
-      const instrumentKind = input.instrumentKind === "BOND" ? "BOND" : "STOCK";
+      const instrumentKind = input.instrumentKind === "FUTURES"
+        ? "FUTURES"
+        : input.instrumentKind === "BOND" ? "BOND" : "STOCK";
       const bondData = instrumentKind === "BOND" ? await this.bondData(input.symbol) : null;
+      const future = instrumentKind === "FUTURES" ? await this.getSecurity(input.symbol, "FUTURES") : null;
       if (instrumentKind === "BOND" && !bondData) {
         return { ok: false, errors: ["This bond is no longer available."], code: "validation" };
       }
@@ -857,13 +1052,16 @@ export class RedmontTseClient implements TseClient {
       if (instrumentKind === "BOND" && !bondId) {
         return { ok: false, errors: ["TSE did not provide an ID for this bond."], code: "unavailable" };
       }
+      if (instrumentKind === "FUTURES" && (!future?.futures?.futuresId || !(future.futures.contractSize && future.futures.contractSize > 0))) {
+        return { ok: false, errors: ["TSE did not provide a valid futures contract ID and size."], code: "unavailable" };
+      }
       const response = await fetchJson("/api/v1/orders", {
         method: "POST",
         authenticated: true,
         body: {
-          instrument_type: instrumentKind === "BOND" ? "bond" : "stock",
+          instrument_type: instrumentKind === "FUTURES" ? "futures" : instrumentKind === "BOND" ? "bond" : "stock",
           ...(instrumentKind === "BOND" ? { bond_id: bondId } : {}),
-          symbol: input.symbol.trim().toUpperCase(),
+          ...(instrumentKind === "FUTURES" ? { futures_id: future?.futures?.futuresId } : { symbol: input.symbol.trim().toUpperCase() }),
           side: input.side,
           order_type: input.type,
           ...(input.type === "limit" ? { limit_price: input.limitPrice } : {}),
@@ -891,10 +1089,11 @@ export class RedmontTseClient implements TseClient {
         }
         snapshot = refreshed;
       }
-      const security = await this.getSecurity(input.symbol, instrumentKind);
+      const security = future ?? await this.getSecurity(input.symbol, instrumentKind);
+      const contractSize = instrumentKind === "FUTURES" ? future?.futures?.contractSize ?? 1 : 1;
       const estimatedValue = input.type === "limit"
-        ? Number((input.quantity * (input.limitPrice ?? 0)).toFixed(2))
-        : Number((input.quantity * (security?.lastPrice ?? 0)).toFixed(2));
+        ? Number((input.quantity * (input.limitPrice ?? 0) * contractSize).toFixed(2))
+        : Number((input.quantity * (security?.lastPrice ?? 0) * contractSize).toFixed(2));
       return {
         ok: true,
         order: externalOrderRecord(snapshot, input, security?.name ?? input.symbol.toUpperCase(), estimatedValue),

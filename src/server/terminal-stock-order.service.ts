@@ -18,7 +18,7 @@ type LocalOrderRow = {
   id: string;
   portfolioId: string;
   symbol: string;
-  instrumentKind: "STOCK" | "BOND";
+  instrumentKind: "STOCK" | "BOND" | "FUTURES";
   side: "BUY" | "SELL";
   orderType: "MARKET" | "LIMIT";
   status: "OPEN" | "FILLED" | "CANCELLED" | "REJECTED" | "PARTIAL";
@@ -27,6 +27,8 @@ type LocalOrderRow = {
   limitPrice: Prisma.Decimal | null;
   averageFillPrice: Prisma.Decimal | null;
   estimatedValue: Prisma.Decimal | null;
+  futuresId: string | null;
+  contractSize: Prisma.Decimal | null;
   externalTseOrderId: string | null;
   clientKey: string | null;
   createdByUserId: string;
@@ -67,7 +69,7 @@ async function getLocalOrderRecord(portfolioId: string, orderId: string): Promis
 
 function sameRequest(row: LocalOrderRow, input: OrderPreviewInput): boolean {
   return row.symbol === input.symbol.trim().toUpperCase()
-    && row.instrumentKind === (input.instrumentKind === "BOND" ? "BOND" : "STOCK")
+    && row.instrumentKind === (input.instrumentKind === "FUTURES" ? "FUTURES" : input.instrumentKind === "BOND" ? "BOND" : "STOCK")
     && row.side === input.side.toUpperCase()
     && row.orderType === input.type.toUpperCase()
     && row.quantity.equals(input.quantity)
@@ -80,10 +82,14 @@ async function reserveOrder(input: {
   clientKey: string;
   estimatedValue: number;
   reserveAmount: number;
+  futuresId?: string;
+  contractSize?: number;
 }): Promise<{ orderId: string; existing: boolean }> {
   const prisma = await requirePrisma();
   const amount = toMoney(input.reserveAmount);
-  const instrumentKind = input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
+  const instrumentKind = input.order.instrumentKind === "FUTURES"
+    ? "FUTURES"
+    : input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolio" WHERE "id" = ${input.order.portfolioId} FOR UPDATE`;
@@ -101,16 +107,16 @@ async function reserveOrder(input: {
     }
 
     const createdAt = new Date();
-    if (input.order.side === "sell") {
+    if (input.order.side === "sell" && instrumentKind !== "FUTURES") {
       await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${input.order.portfolioId} AND "symbol" = ${input.order.symbol.trim().toUpperCase()} AND "instrumentKind" = ${instrumentKind}::"TerminalInstrumentKind" FOR UPDATE`;
     }
-    const position = input.order.side === "sell"
+    const position = input.order.side === "sell" && instrumentKind !== "FUTURES"
       ? await tx.terminalPosition.findUnique({
           where: { portfolioId_symbol_instrumentKind: { portfolioId: input.order.portfolioId, symbol: input.order.symbol.trim().toUpperCase(), instrumentKind } },
         })
       : null;
 
-    if (input.order.side === "sell") {
+    if (input.order.side === "sell" && instrumentKind !== "FUTURES") {
       const openSellOrders = await tx.terminalOrder.findMany({
         where: {
           portfolioId: input.order.portfolioId,
@@ -141,6 +147,10 @@ async function reserveOrder(input: {
         quantity: input.order.quantity,
         limitPrice: input.order.type === "limit" && input.order.limitPrice != null ? input.order.limitPrice : null,
         estimatedValue: toMoney(input.estimatedValue),
+        ...(instrumentKind === "FUTURES" ? {
+          futuresId: input.futuresId,
+          contractSize: input.contractSize,
+        } : {}),
         clientKey: input.clientKey,
         createdByUserId: input.userId,
         source: "TERMINAL",
@@ -148,7 +158,7 @@ async function reserveOrder(input: {
       },
     });
 
-    if (input.order.side === "buy") {
+    if (input.order.side === "buy" || instrumentKind === "FUTURES") {
       await tx.terminalPortfolioCashAccount.upsert({
         where: { portfolioId: input.order.portfolioId },
         create: { portfolioId: input.order.portfolioId, availableCash: 0, reservedCash: 0 },
@@ -176,11 +186,13 @@ async function reserveOrder(input: {
           reservedCashAfter: after.reservedCash,
           kind: "RESERVE",
           status: "PENDING",
-          description: `Reserved $${amount.toFixed(2)} for ${input.order.symbol.toUpperCase()} buy order`,
+          description: instrumentKind === "FUTURES"
+            ? `Reserved $${amount.toFixed(2)} full notional collateral and fees for ${input.order.symbol.toUpperCase()} futures order`
+            : `Reserved $${amount.toFixed(2)} for ${input.order.symbol.toUpperCase()} buy order`,
           relatedOrderId: order.id,
           idempotencyKey: `stock-order-reserve:${order.id}`,
           actorUserId: input.userId,
-          source: "terminal_stock",
+          source: instrumentKind === "FUTURES" ? "terminal_futures" : "terminal_stock",
         },
       });
     }
@@ -191,22 +203,24 @@ async function reserveOrder(input: {
 
 function reservationRemaining(
   reserveEntry: { amount: Prisma.Decimal } | null,
-  fills: { quantity: Prisma.Decimal; price: Prisma.Decimal; fee: Prisma.Decimal }[],
+  fills: { quantity: Prisma.Decimal; price: Prisma.Decimal; fee: Prisma.Decimal; futuresMarginAdded?: Prisma.Decimal }[],
   releases: { amount: Prisma.Decimal }[],
+  instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK",
 ): Prisma.Decimal {
   if (!reserveEntry) return new Prisma.Decimal(0);
   const initial = reserveEntry.amount.abs();
-  const used = fills.reduce(
-    (sum, fill) => sum.plus(fill.quantity.mul(fill.price)).plus(fill.fee),
-    new Prisma.Decimal(0),
-  );
+  const used = fills.reduce((sum, fill) => sum.plus(
+    instrumentKind === "FUTURES"
+      ? (fill.futuresMarginAdded ?? new Prisma.Decimal(0)).plus(fill.fee)
+      : fill.quantity.mul(fill.price).plus(fill.fee),
+  ), new Prisma.Decimal(0));
   const released = releases.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
   return Prisma.Decimal.max(new Prisma.Decimal(0), initial.minus(used).minus(released));
 }
 
 async function releaseOrderReserve(
   tx: Prisma.TransactionClient,
-  order: { id: string; portfolioId: string; symbol: string; status: string; createdByUserId: string },
+  order: { id: string; portfolioId: string; symbol: string; status: string; createdByUserId: string; instrumentKind?: "STOCK" | "BOND" | "FUTURES" },
   finalStatus: "CANCELLED" | "REJECTED" | "FILLED",
   description: string,
 ): Promise<void> {
@@ -218,12 +232,17 @@ async function releaseOrderReserve(
     where: { portfolioId_idempotencyKey: { portfolioId: order.portfolioId, idempotencyKey: `stock-order-reserve:${order.id}` } },
     select: { amount: true },
   });
-  const fills = await tx.terminalOrderFill.findMany({ where: { orderId: order.id }, select: { quantity: true, price: true, fee: true } });
-  const releases = await tx.terminalCashLedgerEntry.findMany({
-    where: { relatedOrderId: order.id, kind: "RELEASE_RESERVE", status: "POSTED" },
+  const fills = await tx.terminalOrderFill.findMany({ where: { orderId: order.id }, select: { quantity: true, price: true, fee: true, futuresMarginAdded: true } });
+  const release = await tx.terminalCashLedgerEntry.findUnique({
+    where: { portfolioId_idempotencyKey: { portfolioId: order.portfolioId, idempotencyKey: `stock-order-release:${order.id}` } },
     select: { amount: true },
   });
-  const remaining = reservationRemaining(reserveEntry, fills, releases);
+  const remaining = reservationRemaining(
+    reserveEntry,
+    fills,
+    release ? [release] : [],
+    order.instrumentKind ?? "STOCK",
+  );
   if (remaining.greaterThan(0)) {
     const changed = await tx.terminalPortfolioCashAccount.updateMany({
       where: { id: cash.id, reservedCash: { gte: remaining } },
@@ -248,7 +267,7 @@ async function releaseOrderReserve(
         relatedOrderId: order.id,
         idempotencyKey: `stock-order-release:${order.id}`,
         actorUserId: order.createdByUserId,
-        source: "terminal_stock",
+        source: order.instrumentKind === "FUTURES" ? "terminal_futures" : "terminal_stock",
       },
     });
   }
@@ -268,7 +287,7 @@ async function logFill(input: {
   orderId: string;
   portfolioId: string;
   symbol: string;
-  instrumentKind: "STOCK" | "BOND";
+  instrumentKind: "STOCK" | "BOND" | "FUTURES";
   side: "BUY" | "SELL";
   quantity: number;
   filledQuantity: number;
@@ -293,7 +312,7 @@ async function logFill(input: {
       description:
         (fullyFilled ? "Filled" : "Partially filled") +
         " " + input.side.toLowerCase() +
-        " " + (input.instrumentKind === "BOND" ? "bond" : "stock") +
+        " " + (input.instrumentKind === "FUTURES" ? "futures" : input.instrumentKind === "BOND" ? "bond" : "stock") +
         " order to " + input.filledQuantity + "/" + input.orderQuantity +
         " " + input.symbol + " (" + input.quantity + " filled in this update)",
       metadata: {
@@ -318,6 +337,216 @@ async function logFill(input: {
   }
 }
 
+async function applyFuturesFill(input: {
+  tx: Prisma.TransactionClient;
+  order: {
+    id: string;
+    portfolioId: string;
+    symbol: string;
+    createdByUserId: string;
+    side: "BUY" | "SELL";
+    contractSize: Prisma.Decimal | null;
+  };
+  quantity: Prisma.Decimal;
+  price: Prisma.Decimal;
+  fee: Prisma.Decimal;
+  idempotencyKey: string;
+  executedAt: Date;
+}): Promise<{ quantity: number; price: number; fee: number }> {
+  const { tx, order, quantity, price, fee, idempotencyKey, executedAt } = input;
+  const contractSize = order.contractSize;
+  if (!contractSize || !contractSize.greaterThan(0)) throw new Error("FUTURES_CONTRACT_SIZE_MISSING");
+  const positionKey = { portfolioId: order.portfolioId, symbol: order.symbol, instrumentKind: "FUTURES" as const };
+  await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${order.portfolioId} AND "symbol" = ${order.symbol} AND "instrumentKind" = 'FUTURES'::"TerminalInstrumentKind" FOR UPDATE`;
+  let position = await tx.terminalPosition.findUnique({ where: { portfolioId_symbol_instrumentKind: positionKey } });
+  if (!position) {
+    position = await tx.terminalPosition.create({
+      data: { ...positionKey, quantity: 0, averageCost: 0, realizedGainLoss: 0, contractSize, reservedMargin: 0 },
+    });
+  }
+
+  const currentQuantity = position.quantity;
+  const direction = order.side === "BUY" ? new Prisma.Decimal(1) : new Prisma.Decimal(-1);
+  const signedDelta = quantity.mul(direction);
+  const nextQuantity = currentQuantity.plus(signedDelta);
+  const currentMagnitude = currentQuantity.abs();
+  const closedQuantity = currentQuantity.mul(signedDelta).lessThan(0)
+    ? Prisma.Decimal.min(currentMagnitude, quantity)
+    : new Prisma.Decimal(0);
+  const openedQuantity = quantity.minus(closedQuantity);
+  const marginReleased = currentMagnitude.greaterThan(0) && closedQuantity.greaterThan(0)
+    ? toMoney(position.reservedMargin.mul(closedQuantity).div(currentMagnitude))
+    : new Prisma.Decimal(0);
+  const marginAdded = toMoney(openedQuantity.mul(price).mul(contractSize));
+  const realizedPnl = closedQuantity.greaterThan(0)
+    ? toMoney(closedQuantity.mul(price.minus(position.averageCost))
+      .mul(currentQuantity.greaterThan(0) ? 1 : -1)
+      .mul(contractSize))
+    : new Prisma.Decimal(0);
+
+  let nextAverage = position.averageCost;
+  if (nextQuantity.equals(0)) {
+    nextAverage = new Prisma.Decimal(0);
+  } else if (currentQuantity.equals(0) || openedQuantity.greaterThan(0) && closedQuantity.equals(0)) {
+    nextAverage = currentMagnitude.mul(position.averageCost)
+      .plus(openedQuantity.mul(price))
+      .div(nextQuantity.abs());
+  } else if (openedQuantity.greaterThan(0)) {
+    nextAverage = price;
+  }
+
+  await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
+  const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
+  if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
+  const reservedDebit = marginReleased.plus(fee);
+  const availableDelta = marginReleased.plus(realizedPnl);
+  const cashChanged = await tx.terminalPortfolioCashAccount.updateMany({
+    where: { id: cash.id, reservedCash: { gte: reservedDebit } },
+    data: {
+      reservedCash: { decrement: reservedDebit },
+      availableCash: { increment: availableDelta },
+      version: { increment: 1 },
+    },
+  });
+  if (cashChanged.count !== 1) throw new Error("FUTURES_COLLATERAL_INCONSISTENT");
+  const after = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({ where: { id: cash.id } });
+  const cashAfter = after.availableCash.plus(after.reservedCash);
+  const feeInclusiveRealized = realizedPnl.minus(fee);
+
+  await tx.terminalPosition.update({
+    where: { id: position.id },
+    data: {
+      quantity: nextQuantity,
+      averageCost: nextAverage.toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP),
+      contractSize,
+      reservedMargin: position.reservedMargin.minus(marginReleased).plus(marginAdded),
+      realizedGainLoss: { increment: feeInclusiveRealized },
+    },
+  });
+  await tx.terminalOrderFill.create({
+    data: {
+      orderId: order.id,
+      quantity,
+      price,
+      fee,
+      futuresMarginAdded: marginAdded,
+      idempotencyKey,
+      executedAt,
+    },
+  });
+
+  if (marginAdded.greaterThan(0)) {
+    await tx.terminalCashLedgerEntry.create({
+      data: {
+        portfolioId: order.portfolioId,
+        cashAccountId: cash.id,
+        amount: marginAdded.neg(),
+        availableCashAfter: after.availableCash,
+        reservedCashAfter: after.reservedCash,
+        kind: "RESERVE",
+        status: "POSTED",
+        description: `Held full notional collateral for ${order.symbol} futures position`,
+        relatedOrderId: order.id,
+        idempotencyKey: `futures-margin-lock:${order.id}:${idempotencyKey}`,
+        actorUserId: order.createdByUserId,
+        source: "terminal_futures",
+      },
+    });
+  }
+  if (marginReleased.greaterThan(0)) {
+    await tx.terminalCashLedgerEntry.create({
+      data: {
+        portfolioId: order.portfolioId,
+        cashAccountId: cash.id,
+        amount: marginReleased,
+        availableCashAfter: after.availableCash,
+        reservedCashAfter: after.reservedCash,
+        kind: "RELEASE_RESERVE",
+        status: "POSTED",
+        description: `Released collateral from closed ${order.symbol} futures contracts`,
+        relatedOrderId: order.id,
+        idempotencyKey: `futures-margin-release:${order.id}:${idempotencyKey}`,
+        actorUserId: order.createdByUserId,
+        source: "terminal_futures",
+      },
+    });
+  }
+  if (!realizedPnl.equals(0)) {
+    await tx.terminalCashLedgerEntry.create({
+      data: {
+        portfolioId: order.portfolioId,
+        cashAccountId: cash.id,
+        amount: realizedPnl,
+        availableCashAfter: after.availableCash,
+        reservedCashAfter: after.reservedCash,
+        kind: "REALIZED_GAIN_LOSS",
+        status: "POSTED",
+        description: `Futures mark-to-market settlement for ${order.symbol}`,
+        relatedOrderId: order.id,
+        idempotencyKey: `futures-realized:${order.id}:${idempotencyKey}`,
+        actorUserId: order.createdByUserId,
+        source: "terminal_futures",
+      },
+    });
+  }
+  if (fee.greaterThan(0)) {
+    await tx.terminalCashLedgerEntry.create({
+      data: {
+        portfolioId: order.portfolioId,
+        cashAccountId: cash.id,
+        amount: fee.neg(),
+        availableCashAfter: after.availableCash,
+        reservedCashAfter: after.reservedCash,
+        kind: "TRADING_FEE",
+        status: "POSTED",
+        description: `RMA trading fee for ${order.symbol} futures order`,
+        relatedOrderId: order.id,
+        idempotencyKey: `futures-fee:${order.id}:${idempotencyKey}`,
+        actorUserId: order.createdByUserId,
+        source: "terminal_futures",
+      },
+    });
+  }
+  const positionDescription = closedQuantity.equals(0)
+    ? `Opened or increased ${order.side === "BUY" ? "long" : "short"} position in ${order.symbol}`
+    : openedQuantity.equals(0)
+      ? `Closed ${closedQuantity.toFixed(0)} ${currentQuantity.greaterThan(0) ? "long" : "short"} ${order.symbol} contracts`
+      : `Closed and reversed position in ${order.symbol}`;
+  await tx.terminalPortfolioActivity.create({
+    data: {
+      portfolioId: order.portfolioId,
+      kind: order.side === "BUY" ? "BUY_FILL" : "SELL_FILL",
+      occurredAt: executedAt,
+      amount: realizedPnl,
+      symbol: order.symbol,
+      quantity,
+      price,
+      orderId: order.id,
+      description: `${positionDescription} · ${quantity.toFixed(0)} contracts`,
+      cashAfter,
+    },
+  });
+  if (fee.greaterThan(0)) {
+    await tx.terminalPortfolioActivity.create({
+      data: {
+        portfolioId: order.portfolioId,
+        kind: "TRADING_FEE",
+        occurredAt: executedAt,
+        amount: fee.neg(),
+        symbol: order.symbol,
+        orderId: order.id,
+        description: `RMA trading fee · ${order.symbol}`,
+        cashAfter,
+      },
+    });
+  }
+  return {
+    quantity: serializeQuantity(quantity),
+    price: serializePrice(price) ?? 0,
+    fee: serializeMoney(fee),
+  };
+}
+
 async function applyExternalSnapshot(
   orderId: string,
   snapshot: ExternalTseOrderSnapshot,
@@ -329,7 +558,7 @@ async function applyExternalSnapshot(
       where: { id: orderId },
       include: { fills: { orderBy: { executedAt: "asc" } } },
     });
-    if (!order || (order.instrumentKind !== "STOCK" && order.instrumentKind !== "BOND") || order.executionVenue !== "TSE") {
+    if (!order || !["STOCK", "BOND", "FUTURES"].includes(order.instrumentKind) || order.executionVenue !== "TSE") {
       return { portfolioId: "", newFill: null, row: null };
     }
     const row = order as unknown as LocalOrderRow;
@@ -356,11 +585,13 @@ async function applyExternalSnapshot(
       if (snapshot.averageFillPrice == null || snapshot.averageFillPrice <= 0) {
         return { portfolioId: row.portfolioId, newFill: null, row };
       }
+      const isFutures = order.instrumentKind === "FUTURES";
+      const contractSize = isFutures ? order.contractSize ?? new Prisma.Decimal(1) : new Prisma.Decimal(1);
       const previousGross = order.fills.reduce(
-        (sum, fill) => sum.plus(fill.quantity.mul(fill.price)),
+        (sum, fill) => sum.plus(fill.quantity.mul(fill.price).mul(contractSize)),
         new Prisma.Decimal(0),
       );
-      const cumulativeGross = remoteFilled.mul(snapshot.averageFillPrice);
+      const cumulativeGross = remoteFilled.mul(snapshot.averageFillPrice).mul(contractSize);
       const quantity = remoteFilled.minus(priorFilled);
       const gross = cumulativeGross.minus(previousGross).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
       if (gross.lessThanOrEqualTo(0)) return { portfolioId: row.portfolioId, newFill: null, row };
@@ -368,7 +599,7 @@ async function applyExternalSnapshot(
       const previousFees = order.fills.reduce((sum, fill) => sum.plus(fill.fee), new Prisma.Decimal(0));
       const totalFee = toMoney(estimateTerminalTradingFee(cumulativeGross.toNumber()));
       const fee = Prisma.Decimal.max(new Prisma.Decimal(0), totalFee.minus(previousFees));
-      const fillPrice = gross.div(quantity);
+      const fillPrice = gross.div(quantity.mul(contractSize));
       const cumulativeKey = remoteFilled.toFixed(8);
       const existingFill = await tx.terminalOrderFill.findUnique({
         where: { orderId_idempotencyKey: { orderId, idempotencyKey: `tse-cumulative:${cumulativeKey}` } },
@@ -376,210 +607,229 @@ async function applyExternalSnapshot(
       });
       if (!existingFill) {
         const now = snapshot.updatedAt ? new Date(snapshot.updatedAt) : new Date();
-        const positionKey = { portfolioId: order.portfolioId, symbol: order.symbol, instrumentKind: order.instrumentKind };
-        await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${order.portfolioId} AND "symbol" = ${order.symbol} AND "instrumentKind" = ${order.instrumentKind}::"TerminalInstrumentKind" FOR UPDATE`;
-        let position = await tx.terminalPosition.findUnique({ where: { portfolioId_symbol_instrumentKind: positionKey } });
-        if (!position) {
-          position = await tx.terminalPosition.create({ data: { ...positionKey, quantity: 0, averageCost: 0, realizedGainLoss: 0 } });
-        }
-        const currentQuantity = position.quantity;
-        const currentAverage = position.averageCost;
-        let nextQuantity: Prisma.Decimal;
-        let nextAverage = currentAverage;
-        let realized = new Prisma.Decimal(0);
-
-        if (order.side === "BUY") {
-          nextQuantity = currentQuantity.plus(quantity);
-          nextAverage = currentQuantity.mul(currentAverage)
-            .plus(gross)
-            .plus(fee)
-            .div(nextQuantity);
-        } else {
-          if (currentQuantity.lessThan(quantity)) throw new Error("STOCK_POSITION_RECONCILIATION_REQUIRED");
-          nextQuantity = currentQuantity.minus(quantity);
-          realized = gross.minus(fee).minus(currentAverage.mul(quantity)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-          nextAverage = nextQuantity.equals(0) ? new Prisma.Decimal(0) : currentAverage;
-        }
-
-        let cashAfter: Prisma.Decimal | null = null;
-        if (order.side === "BUY") {
-          await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
-          const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
-          if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
-          const totalDebit = gross.plus(fee);
-          const reserveEntry = await tx.terminalCashLedgerEntry.findUnique({
-            where: { portfolioId_idempotencyKey: { portfolioId: order.portfolioId, idempotencyKey: `stock-order-reserve:${order.id}` } },
-            select: { amount: true },
-          });
-          const priorReleases = await tx.terminalCashLedgerEntry.findMany({
-            where: { relatedOrderId: order.id, kind: "RELEASE_RESERVE", status: "POSTED" },
-            select: { amount: true },
-          });
-          const held = reservationRemaining(
-            reserveEntry,
-            order.fills.map((fill) => ({ quantity: fill.quantity, price: fill.price, fee: fill.fee })),
-            priorReleases,
-          );
-          const fromReserve = Prisma.Decimal.min(held, totalDebit);
-          const additional = totalDebit.minus(fromReserve);
-          const cashChanged = await tx.terminalPortfolioCashAccount.updateMany({
-            where: { id: cash.id, reservedCash: { gte: fromReserve } },
-            data: {
-              reservedCash: { decrement: fromReserve },
-              availableCash: { decrement: additional },
-              version: { increment: 1 },
-            },
-          });
-          if (cashChanged.count !== 1) throw new Error("ORDER_RESERVE_INCONSISTENT");
-          const after = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({ where: { id: cash.id } });
-          cashAfter = after.availableCash.plus(after.reservedCash);
-          await tx.terminalCashLedgerEntry.create({
-            data: {
+        if (isFutures) {
+          fillSummary = await applyFuturesFill({
+            tx,
+            order: {
+              id: order.id,
               portfolioId: order.portfolioId,
-              cashAccountId: cash.id,
-              amount: gross.neg(),
-              availableCashAfter: after.availableCash,
-              reservedCashAfter: after.reservedCash,
-              kind: "BUY_FILL",
-              status: "POSTED",
-              description: `Bought ${quantity.toFixed(0)} ${order.symbol}`,
-              relatedOrderId: order.id,
-              idempotencyKey: `tse-buy:${order.id}:${cumulativeKey}`,
-              actorUserId: order.createdByUserId,
-              source: "terminal_stock",
+              symbol: order.symbol,
+              createdByUserId: order.createdByUserId,
+              side: order.side,
+              contractSize,
             },
-          });
-          if (fee.greaterThan(0)) {
-            await tx.terminalCashLedgerEntry.create({
-              data: {
-                portfolioId: order.portfolioId,
-                cashAccountId: cash.id,
-                amount: fee.neg(),
-                availableCashAfter: after.availableCash,
-                reservedCashAfter: after.reservedCash,
-                kind: "TRADING_FEE",
-                status: "POSTED",
-                description: `RMA trading fee for ${order.symbol} purchase`,
-                relatedOrderId: order.id,
-                idempotencyKey: `tse-fee:${order.id}:${cumulativeKey}`,
-                actorUserId: order.createdByUserId,
-                source: "terminal_stock",
-              },
-            });
-          }
-        } else {
-          await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
-          const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
-          if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
-          const cashDelta = gross.minus(fee);
-          const after = await tx.terminalPortfolioCashAccount.update({
-            where: { id: cash.id },
-            data: { availableCash: { increment: cashDelta }, version: { increment: 1 } },
-          });
-          cashAfter = after.availableCash.plus(after.reservedCash);
-          await tx.terminalCashLedgerEntry.create({
-            data: {
-              portfolioId: order.portfolioId,
-              cashAccountId: cash.id,
-              amount: gross,
-              availableCashAfter: after.availableCash,
-              reservedCashAfter: after.reservedCash,
-              kind: "SELL_FILL",
-              status: "POSTED",
-              description: `Sold ${quantity.toFixed(0)} ${order.symbol}`,
-              relatedOrderId: order.id,
-              idempotencyKey: `tse-sell:${order.id}:${cumulativeKey}`,
-              actorUserId: order.createdByUserId,
-              source: "terminal_stock",
-            },
-          });
-          if (fee.greaterThan(0)) {
-            await tx.terminalCashLedgerEntry.create({
-              data: {
-                portfolioId: order.portfolioId,
-                cashAccountId: cash.id,
-                amount: fee.neg(),
-                availableCashAfter: after.availableCash,
-                reservedCashAfter: after.reservedCash,
-                kind: "TRADING_FEE",
-                status: "POSTED",
-                description: `RMA trading fee for ${order.symbol} sale`,
-                relatedOrderId: order.id,
-                idempotencyKey: `tse-fee:${order.id}:${cumulativeKey}`,
-                actorUserId: order.createdByUserId,
-                source: "terminal_stock",
-              },
-            });
-          }
-        }
-
-        await tx.terminalPosition.update({
-          where: { id: position.id },
-          data: {
-            quantity: nextQuantity,
-            averageCost: nextAverage.toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP),
-            ...(order.side === "SELL" ? { realizedGainLoss: { increment: realized } } : {}),
-          },
-        });
-        await tx.terminalOrderFill.create({
-          data: {
-            orderId,
             quantity,
             price: fillPrice,
             fee,
             idempotencyKey: `tse-cumulative:${cumulativeKey}`,
             executedAt: now,
-          },
-        });
-        await tx.terminalPortfolioActivity.create({
-          data: {
-            portfolioId: order.portfolioId,
-            kind: order.side === "BUY" ? "BUY_FILL" : "SELL_FILL",
-            occurredAt: now,
-            amount: order.side === "BUY" ? gross.neg() : gross,
-            symbol: order.symbol,
-            quantity,
-            price: fillPrice,
-            orderId,
-            description: `${order.side === "BUY" ? "Bought" : "Sold"} ${quantity.toFixed(0)} ${order.symbol}`,
-            cashAfter,
-          },
-        });
-        if (fee.greaterThan(0)) {
-          await tx.terminalPortfolioActivity.create({
+          });
+        } else {
+          const positionKey = { portfolioId: order.portfolioId, symbol: order.symbol, instrumentKind: order.instrumentKind };
+          await tx.$queryRaw`SELECT "id" FROM "TerminalPosition" WHERE "portfolioId" = ${order.portfolioId} AND "symbol" = ${order.symbol} AND "instrumentKind" = ${order.instrumentKind}::"TerminalInstrumentKind" FOR UPDATE`;
+          let position = await tx.terminalPosition.findUnique({ where: { portfolioId_symbol_instrumentKind: positionKey } });
+          if (!position) {
+            position = await tx.terminalPosition.create({ data: { ...positionKey, quantity: 0, averageCost: 0, realizedGainLoss: 0 } });
+          }
+          const currentQuantity = position.quantity;
+          const currentAverage = position.averageCost;
+          let nextQuantity: Prisma.Decimal;
+          let nextAverage = currentAverage;
+          let realized = new Prisma.Decimal(0);
+
+          if (order.side === "BUY") {
+            nextQuantity = currentQuantity.plus(quantity);
+            nextAverage = currentQuantity.mul(currentAverage)
+              .plus(gross)
+              .plus(fee)
+              .div(nextQuantity);
+          } else {
+            if (currentQuantity.lessThan(quantity)) throw new Error("STOCK_POSITION_RECONCILIATION_REQUIRED");
+            nextQuantity = currentQuantity.minus(quantity);
+            realized = gross.minus(fee).minus(currentAverage.mul(quantity)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+            nextAverage = nextQuantity.equals(0) ? new Prisma.Decimal(0) : currentAverage;
+          }
+
+          let cashAfter: Prisma.Decimal | null = null;
+          if (order.side === "BUY") {
+            await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
+            const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
+            if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
+            const totalDebit = gross.plus(fee);
+            const reserveEntry = await tx.terminalCashLedgerEntry.findUnique({
+              where: { portfolioId_idempotencyKey: { portfolioId: order.portfolioId, idempotencyKey: `stock-order-reserve:${order.id}` } },
+              select: { amount: true },
+            });
+            const priorReleases = await tx.terminalCashLedgerEntry.findMany({
+              where: { relatedOrderId: order.id, kind: "RELEASE_RESERVE", status: "POSTED" },
+              select: { amount: true },
+            });
+            const held = reservationRemaining(
+              reserveEntry,
+              order.fills.map((fill) => ({ quantity: fill.quantity, price: fill.price, fee: fill.fee })),
+              priorReleases,
+            );
+            const fromReserve = Prisma.Decimal.min(held, totalDebit);
+            const additional = totalDebit.minus(fromReserve);
+            const cashChanged = await tx.terminalPortfolioCashAccount.updateMany({
+              where: { id: cash.id, reservedCash: { gte: fromReserve } },
+              data: {
+                reservedCash: { decrement: fromReserve },
+                availableCash: { decrement: additional },
+                version: { increment: 1 },
+              },
+            });
+            if (cashChanged.count !== 1) throw new Error("ORDER_RESERVE_INCONSISTENT");
+            const after = await tx.terminalPortfolioCashAccount.findUniqueOrThrow({ where: { id: cash.id } });
+            cashAfter = after.availableCash.plus(after.reservedCash);
+            await tx.terminalCashLedgerEntry.create({
+              data: {
+                portfolioId: order.portfolioId,
+                cashAccountId: cash.id,
+                amount: gross.neg(),
+                availableCashAfter: after.availableCash,
+                reservedCashAfter: after.reservedCash,
+                kind: "BUY_FILL",
+                status: "POSTED",
+                description: `Bought ${quantity.toFixed(0)} ${order.symbol}`,
+                relatedOrderId: order.id,
+                idempotencyKey: `tse-buy:${order.id}:${cumulativeKey}`,
+                actorUserId: order.createdByUserId,
+                source: "terminal_stock",
+              },
+            });
+            if (fee.greaterThan(0)) {
+              await tx.terminalCashLedgerEntry.create({
+                data: {
+                  portfolioId: order.portfolioId,
+                  cashAccountId: cash.id,
+                  amount: fee.neg(),
+                  availableCashAfter: after.availableCash,
+                  reservedCashAfter: after.reservedCash,
+                  kind: "TRADING_FEE",
+                  status: "POSTED",
+                  description: `RMA trading fee for ${order.symbol} purchase`,
+                  relatedOrderId: order.id,
+                  idempotencyKey: `tse-fee:${order.id}:${cumulativeKey}`,
+                  actorUserId: order.createdByUserId,
+                  source: "terminal_stock",
+                },
+              });
+            }
+          } else {
+            await tx.$queryRaw`SELECT "id" FROM "TerminalPortfolioCashAccount" WHERE "portfolioId" = ${order.portfolioId} FOR UPDATE`;
+            const cash = await tx.terminalPortfolioCashAccount.findUnique({ where: { portfolioId: order.portfolioId } });
+            if (!cash) throw new Error("ORDER_CASH_ACCOUNT_MISSING");
+            const cashDelta = gross.minus(fee);
+            const after = await tx.terminalPortfolioCashAccount.update({
+              where: { id: cash.id },
+              data: { availableCash: { increment: cashDelta }, version: { increment: 1 } },
+            });
+            cashAfter = after.availableCash.plus(after.reservedCash);
+            await tx.terminalCashLedgerEntry.create({
+              data: {
+                portfolioId: order.portfolioId,
+                cashAccountId: cash.id,
+                amount: gross,
+                availableCashAfter: after.availableCash,
+                reservedCashAfter: after.reservedCash,
+                kind: "SELL_FILL",
+                status: "POSTED",
+                description: `Sold ${quantity.toFixed(0)} ${order.symbol}`,
+                relatedOrderId: order.id,
+                idempotencyKey: `tse-sell:${order.id}:${cumulativeKey}`,
+                actorUserId: order.createdByUserId,
+                source: "terminal_stock",
+              },
+            });
+            if (fee.greaterThan(0)) {
+              await tx.terminalCashLedgerEntry.create({
+                data: {
+                  portfolioId: order.portfolioId,
+                  cashAccountId: cash.id,
+                  amount: fee.neg(),
+                  availableCashAfter: after.availableCash,
+                  reservedCashAfter: after.reservedCash,
+                  kind: "TRADING_FEE",
+                  status: "POSTED",
+                  description: `RMA trading fee for ${order.symbol} sale`,
+                  relatedOrderId: order.id,
+                  idempotencyKey: `tse-fee:${order.id}:${cumulativeKey}`,
+                  actorUserId: order.createdByUserId,
+                  source: "terminal_stock",
+                },
+              });
+            }
+          }
+
+          await tx.terminalPosition.update({
+            where: { id: position.id },
             data: {
-              portfolioId: order.portfolioId,
-              kind: "TRADING_FEE",
-              occurredAt: now,
-              amount: fee.neg(),
-              symbol: order.symbol,
-              orderId,
-              description: `RMA trading fee · ${order.symbol}`,
-              cashAfter,
+              quantity: nextQuantity,
+              averageCost: nextAverage.toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP),
+              ...(order.side === "SELL" ? { realizedGainLoss: { increment: realized } } : {}),
             },
           });
-        }
-        if (order.side === "SELL") {
+          await tx.terminalOrderFill.create({
+            data: {
+              orderId,
+              quantity,
+              price: fillPrice,
+              fee,
+              idempotencyKey: `tse-cumulative:${cumulativeKey}`,
+              executedAt: now,
+            },
+          });
           await tx.terminalPortfolioActivity.create({
             data: {
               portfolioId: order.portfolioId,
-              kind: "REALIZED_GAIN_LOSS",
+              kind: order.side === "BUY" ? "BUY_FILL" : "SELL_FILL",
               occurredAt: now,
-              amount: realized,
+              amount: order.side === "BUY" ? gross.neg() : gross,
               symbol: order.symbol,
               quantity,
               price: fillPrice,
               orderId,
-              description: `Realized ${realized.greaterThanOrEqualTo(0) ? "gain" : "loss"} · ${order.symbol}`,
+              description: `${order.side === "BUY" ? "Bought" : "Sold"} ${quantity.toFixed(0)} ${order.symbol}`,
               cashAfter,
             },
           });
+          if (fee.greaterThan(0)) {
+            await tx.terminalPortfolioActivity.create({
+              data: {
+                portfolioId: order.portfolioId,
+                kind: "TRADING_FEE",
+                occurredAt: now,
+                amount: fee.neg(),
+                symbol: order.symbol,
+                orderId,
+                description: `RMA trading fee · ${order.symbol}`,
+                cashAfter,
+              },
+            });
+          }
+          if (order.side === "SELL") {
+            await tx.terminalPortfolioActivity.create({
+              data: {
+                portfolioId: order.portfolioId,
+                kind: "REALIZED_GAIN_LOSS",
+                occurredAt: now,
+                amount: realized,
+                symbol: order.symbol,
+                quantity,
+                price: fillPrice,
+                orderId,
+                description: `Realized ${realized.greaterThanOrEqualTo(0) ? "gain" : "loss"} · ${order.symbol}`,
+                cashAfter,
+              },
+            });
+          }
+          fillSummary = {
+            quantity: serializeQuantity(quantity),
+            price: serializePrice(fillPrice) ?? 0,
+            fee: serializeMoney(fee),
+          };
         }
-        fillSummary = {
-          quantity: serializeQuantity(quantity),
-          price: serializePrice(fillPrice) ?? 0,
-          fee: serializeMoney(fee),
-        };
       }
     }
 
@@ -603,10 +853,10 @@ async function applyExternalSnapshot(
       },
     });
 
-    if (terminal && order.side === "BUY") {
+    if (terminal && (order.side === "BUY" || order.instrumentKind === "FUTURES")) {
       await releaseOrderReserve(
         tx,
-        { id: order.id, portfolioId: order.portfolioId, symbol: order.symbol, status: row.status, createdByUserId: order.createdByUserId },
+        { id: order.id, portfolioId: order.portfolioId, symbol: order.symbol, status: row.status, createdByUserId: order.createdByUserId, instrumentKind: order.instrumentKind as "STOCK" | "BOND" | "FUTURES" },
         nextStatus as "FILLED" | "CANCELLED" | "REJECTED",
         nextStatus === "FILLED" ? `Released unused reserve for ${order.symbol} order` : `Released reserve after ${nextStatus.toLowerCase()} ${order.symbol} order`,
       );
@@ -640,10 +890,10 @@ async function rejectLocalOrder(orderId: string, reason: string): Promise<void> 
   await prisma.$transaction(async (tx) => {
     const order = await tx.terminalOrder.findUnique({ where: { id: orderId } });
     if (!order || !OPEN_STATUS.includes(order.status as (typeof OPEN_STATUS)[number])) return;
-    if (order.side === "BUY") {
+    if (order.side === "BUY" || order.instrumentKind === "FUTURES") {
       await releaseOrderReserve(
         tx,
-        { id: order.id, portfolioId: order.portfolioId, symbol: order.symbol, status: order.status, createdByUserId: order.createdByUserId },
+        { id: order.id, portfolioId: order.portfolioId, symbol: order.symbol, status: order.status, createdByUserId: order.createdByUserId, instrumentKind: order.instrumentKind as "STOCK" | "BOND" | "FUTURES" },
         "REJECTED",
         `Released reserve after TSE rejected ${order.symbol} order`,
       );
@@ -657,7 +907,7 @@ async function rejectLocalOrder(orderId: string, reason: string): Promise<void> 
 async function linkExternalOrder(orderId: string, externalId: string): Promise<void> {
   const prisma = await requirePrisma();
   await prisma.terminalOrder.updateMany({
-    where: { id: orderId, instrumentKind: { in: ["STOCK", "BOND"] }, executionVenue: "TSE", externalTseOrderId: null },
+    where: { id: orderId, instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] }, executionVenue: "TSE", externalTseOrderId: null },
     data: { externalTseOrderId: externalId },
   });
 }
@@ -700,7 +950,7 @@ export async function syncTerminalStockOrders(
   const rows = await prisma.terminalOrder.findMany({
     where: {
       portfolioId: { in: portfolioIds },
-      instrumentKind: { in: ["STOCK", "BOND"] },
+      instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] },
       executionVenue: "TSE",
       status: { in: [...OPEN_STATUS] },
     },
@@ -736,7 +986,9 @@ export async function submitTerminalStockOrder(input: {
   const order: OrderPreviewInput = {
     ...input.order,
     symbol: input.order.symbol.trim().toUpperCase(),
-    instrumentKind: input.order.instrumentKind === "BOND" ? "BOND" : "STOCK",
+    instrumentKind: input.order.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : input.order.instrumentKind === "BOND" ? "BOND" : "STOCK",
     clientKey,
   };
 
@@ -762,7 +1014,7 @@ export async function submitTerminalStockOrder(input: {
 
   const preview = await client.previewOrder(order);
   if (!preview.ok) return { ok: false, errors: preview.errors, code: "validation" };
-  const reserveAmount = order.side === "buy"
+  const reserveAmount = order.side === "buy" || order.instrumentKind === "FUTURES"
     ? preview.reserveAmount ?? Number((preview.estimatedValue + preview.estimatedFees).toFixed(2))
     : 0;
 
@@ -774,6 +1026,8 @@ export async function submitTerminalStockOrder(input: {
       clientKey,
       estimatedValue: preview.estimatedValue,
       reserveAmount,
+      futuresId: preview.futuresId,
+      contractSize: preview.contractSize,
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Order could not be reserved.";
@@ -849,7 +1103,7 @@ export async function cancelTerminalStockOrder(input: {
       id: input.orderId,
       portfolioId: input.portfolioId,
       createdByUserId: input.userId,
-      instrumentKind: { in: ["STOCK", "BOND"] },
+      instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] },
       executionVenue: "TSE",
     },
   });

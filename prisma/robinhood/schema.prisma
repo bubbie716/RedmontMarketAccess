@@ -93,6 +93,7 @@ enum DiscordOutboxStatus {
 enum TerminalInstrumentKind {
   STOCK
   BOND
+  FUTURES
   CRYPTO
 }
 
@@ -1037,6 +1038,8 @@ model TerminalPosition {
   quantity         Decimal  @default(0) @db.Decimal(28, 8)
   averageCost      Decimal  @default(0) @db.Decimal(18, 6)
   realizedGainLoss Decimal  @default(0) @db.Decimal(18, 2)
+  contractSize     Decimal? @db.Decimal(28, 8)
+  reservedMargin   Decimal  @default(0) @db.Decimal(18, 2)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -1062,6 +1065,8 @@ model TerminalOrder {
   limitPrice         Decimal?               @db.Decimal(28, 12)
   averageFillPrice   Decimal?               @db.Decimal(28, 12)
   estimatedValue     Decimal?               @db.Decimal(18, 2)
+  futuresId          String?
+  contractSize       Decimal?               @db.Decimal(28, 8)
   externalTseOrderId String?
   clientKey          String?
   rejectReason       String?
@@ -1095,6 +1100,7 @@ model TerminalOrderFill {
   quantity       Decimal  @db.Decimal(28, 8)
   price          Decimal  @db.Decimal(28, 12)
   fee            Decimal  @default(0) @db.Decimal(18, 2)
+  futuresMarginAdded Decimal @default(0) @db.Decimal(18, 2)
   externalFillId String?
   idempotencyKey String?
   executedAt     DateTime

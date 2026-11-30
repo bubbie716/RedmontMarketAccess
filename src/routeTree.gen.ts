@@ -32,12 +32,12 @@ import { Route as TerminalSecuritySymbolRouteImport } from './routes/terminal/se
 import { Route as TerminalPortfolioPortfolioIdRouteImport } from './routes/terminal/portfolio/$portfolioId'
 import { Route as TerminalAccountsNewRouteImport } from './routes/terminal/accounts/new'
 import { Route as ApiCronTerminalTreasuryDepositsRouteImport } from './routes/api/cron/terminal-treasury-deposits'
-import { Route as ApiInternalDiscordWithdrawalActionRouteImport } from './routes/api/internal/discord/withdrawal-action'
 import { Route as ApiCronTerminalScheduledTradesRouteImport } from './routes/api/cron/terminal-scheduled-trades'
 import { Route as ApiCronTerminalCryptoReconciliationRouteImport } from './routes/api/cron/terminal-crypto-reconciliation'
 import { Route as ApiCronTerminalCryptoCandleRollupRouteImport } from './routes/api/cron/terminal-crypto-candle-rollup'
 import { Route as ApiAuthDiscordRouteImport } from './routes/api/auth/discord'
 import { Route as TerminalOrdersScheduledInstructionIdRouteImport } from './routes/terminal/orders/scheduled.$instructionId'
+import { Route as ApiInternalDiscordWithdrawalActionRouteImport } from './routes/api/internal/discord/withdrawal-action'
 import { Route as ApiAuthDiscordCallbackRouteImport } from './routes/api/auth/discord/callback'
 
 const TermsRoute = TermsRouteImport.update({
@@ -157,12 +157,6 @@ const ApiCronTerminalTreasuryDepositsRoute =
     path: '/api/cron/terminal-treasury-deposits',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiInternalDiscordWithdrawalActionRoute =
-  ApiInternalDiscordWithdrawalActionRouteImport.update({
-    id: '/api/internal/discord/withdrawal-action',
-    path: '/api/internal/discord/withdrawal-action',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiCronTerminalScheduledTradesRoute =
   ApiCronTerminalScheduledTradesRouteImport.update({
     id: '/api/cron/terminal-scheduled-trades',
@@ -191,6 +185,12 @@ const TerminalOrdersScheduledInstructionIdRoute =
     id: '/scheduled/$instructionId',
     path: '/scheduled/$instructionId',
     getParentRoute: () => TerminalOrdersRoute,
+  } as any)
+const ApiInternalDiscordWithdrawalActionRoute =
+  ApiInternalDiscordWithdrawalActionRouteImport.update({
+    id: '/api/internal/discord/withdrawal-action',
+    path: '/api/internal/discord/withdrawal-action',
+    getParentRoute: () => rootRouteImport,
   } as any)
 const ApiAuthDiscordCallbackRoute = ApiAuthDiscordCallbackRouteImport.update({
   id: '/callback',
@@ -222,12 +222,12 @@ export interface FileRoutesByFullPath {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
-  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio/': typeof TerminalPortfolioIndexRoute
   '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/orders/scheduled/$instructionId': typeof TerminalOrdersScheduledInstructionIdRoute
 }
 export interface FileRoutesByTo {
@@ -252,12 +252,12 @@ export interface FileRoutesByTo {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
-  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio': typeof TerminalPortfolioIndexRoute
   '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/orders/scheduled/$instructionId': typeof TerminalOrdersScheduledInstructionIdRoute
 }
 export interface FileRoutesById {
@@ -285,12 +285,12 @@ export interface FileRoutesById {
   '/api/cron/terminal-crypto-reconciliation': typeof ApiCronTerminalCryptoReconciliationRoute
   '/api/cron/terminal-scheduled-trades': typeof ApiCronTerminalScheduledTradesRoute
   '/api/cron/terminal-treasury-deposits': typeof ApiCronTerminalTreasuryDepositsRoute
-  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/accounts/new': typeof TerminalAccountsNewRoute
   '/terminal/portfolio/$portfolioId': typeof TerminalPortfolioPortfolioIdRoute
   '/terminal/security/$symbol': typeof TerminalSecuritySymbolRoute
   '/terminal/portfolio/': typeof TerminalPortfolioIndexRoute
   '/api/auth/discord/callback': typeof ApiAuthDiscordCallbackRoute
+  '/api/internal/discord/withdrawal-action': typeof ApiInternalDiscordWithdrawalActionRoute
   '/terminal/orders/scheduled/$instructionId': typeof TerminalOrdersScheduledInstructionIdRoute
 }
 export interface FileRouteTypes {
@@ -319,12 +319,12 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
-    | '/api/internal/discord/withdrawal-action'
     | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio/'
     | '/api/auth/discord/callback'
+    | '/api/internal/discord/withdrawal-action'
     | '/terminal/orders/scheduled/$instructionId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -349,12 +349,12 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
-    | '/api/internal/discord/withdrawal-action'
     | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio'
     | '/api/auth/discord/callback'
+    | '/api/internal/discord/withdrawal-action'
     | '/terminal/orders/scheduled/$instructionId'
   id:
     | '__root__'
@@ -381,12 +381,12 @@ export interface FileRouteTypes {
     | '/api/cron/terminal-crypto-reconciliation'
     | '/api/cron/terminal-scheduled-trades'
     | '/api/cron/terminal-treasury-deposits'
-    | '/api/internal/discord/withdrawal-action'
     | '/terminal/accounts/new'
     | '/terminal/portfolio/$portfolioId'
     | '/terminal/security/$symbol'
     | '/terminal/portfolio/'
     | '/api/auth/discord/callback'
+    | '/api/internal/discord/withdrawal-action'
     | '/terminal/orders/scheduled/$instructionId'
   fileRoutesById: FileRoutesById
 }
@@ -569,13 +569,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronTerminalTreasuryDepositsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/internal/discord/withdrawal-action': {
-      id: '/api/internal/discord/withdrawal-action'
-      path: '/api/internal/discord/withdrawal-action'
-      fullPath: '/api/internal/discord/withdrawal-action'
-      preLoaderRoute: typeof ApiInternalDiscordWithdrawalActionRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/cron/terminal-scheduled-trades': {
       id: '/api/cron/terminal-scheduled-trades'
       path: '/api/cron/terminal-scheduled-trades'
@@ -610,6 +603,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/terminal/orders/scheduled/$instructionId'
       preLoaderRoute: typeof TerminalOrdersScheduledInstructionIdRouteImport
       parentRoute: typeof TerminalOrdersRoute
+    }
+    '/api/internal/discord/withdrawal-action': {
+      id: '/api/internal/discord/withdrawal-action'
+      path: '/api/internal/discord/withdrawal-action'
+      fullPath: '/api/internal/discord/withdrawal-action'
+      preLoaderRoute: typeof ApiInternalDiscordWithdrawalActionRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/auth/discord/callback': {
       id: '/api/auth/discord/callback'
@@ -710,7 +710,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiCronTerminalCryptoReconciliationRoute,
   ApiCronTerminalScheduledTradesRoute: ApiCronTerminalScheduledTradesRoute,
   ApiCronTerminalTreasuryDepositsRoute: ApiCronTerminalTreasuryDepositsRoute,
-  ApiInternalDiscordWithdrawalActionRoute: ApiInternalDiscordWithdrawalActionRoute,
+  ApiInternalDiscordWithdrawalActionRoute:
+    ApiInternalDiscordWithdrawalActionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

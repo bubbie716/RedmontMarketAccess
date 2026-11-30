@@ -1,6 +1,7 @@
 "use client";
 
 import type { FuturesContractSummary } from "@/lib/terminal/types";
+import { Link } from "@tanstack/react-router";
 import { MoneyValue } from "@/components/terminal/money-value";
 import { SecurityStatusBadge } from "@/components/terminal/market-status";
 
@@ -8,7 +9,7 @@ export function FuturesMarketTable({ rows }: { rows: FuturesContractSummary[] })
   if (!rows.length) {
     return (
       <p className="rounded-md border border-dashed border-[var(--terminal-border)] px-4 py-8 text-center text-[13px] text-[var(--terminal-muted)]">
-        No CFUT contracts found.
+        No futures contracts found.
       </p>
     );
   }
@@ -32,7 +33,11 @@ export function FuturesMarketTable({ rows }: { rows: FuturesContractSummary[] })
           <tbody>
             {rows.map((row) => (
               <tr key={row.futuresId}>
-                <td className="font-medium text-[var(--terminal-text)]">{row.symbol}</td>
+                <td className="font-medium text-[var(--terminal-text)]">
+                  <Link to="/terminal/security/$symbol" params={{ symbol: row.symbol }} search={{ range: "1D", portfolioId: undefined, instrument: "cfuts" }} className="hover:underline">
+                    {row.symbol}
+                  </Link>
+                </td>
                 <td className="max-w-[220px] truncate text-[var(--terminal-muted)]">{row.name}</td>
                 <td className="text-right text-[var(--terminal-muted)]">{formatSize(row.contractSize)}</td>
                 <td className="text-right text-[var(--terminal-muted)]">{formatSize(row.tickSize)}</td>
@@ -46,13 +51,15 @@ export function FuturesMarketTable({ rows }: { rows: FuturesContractSummary[] })
         </table>
       </div>
 
-      <ul className="space-y-0 overflow-hidden md:hidden" aria-label="CFUT contracts">
+      <ul className="space-y-0 overflow-hidden md:hidden" aria-label="Futures contracts">
         {rows.map((row) => (
           <li key={row.futuresId} className="border-b border-[var(--terminal-border)] py-3.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-[var(--terminal-text)]">{row.symbol}</span>
+                  <Link to="/terminal/security/$symbol" params={{ symbol: row.symbol }} search={{ range: "1D", portfolioId: undefined, instrument: "cfuts" }} className="font-medium text-[var(--terminal-text)] hover:underline">
+                    {row.symbol}
+                  </Link>
                   <SecurityStatusBadge status={row.status} />
                 </div>
                 <p className="mt-0.5 truncate text-[12px] text-[var(--terminal-muted)]">{row.name}</p>

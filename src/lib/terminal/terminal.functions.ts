@@ -60,7 +60,9 @@ async function recordTerminalOrderAudit(input: {
 }): Promise<void> {
   try {
     const { writeAuditLog } = await import("@/server/audit.service");
-    const instrumentKind = input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const instrumentKind = input.order.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : input.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
     await writeAuditLog({
       actorUserId: input.user.id,
       actorDiscordId: input.user.discordId,
@@ -70,7 +72,9 @@ async function recordTerminalOrderAudit(input: {
       entityId: input.entityId,
       description: instrumentKind === "BOND"
         ? input.description.replace(/\border\b/, "bond order")
-        : input.description,
+        : instrumentKind === "FUTURES"
+          ? input.description.replace(/\border\b/, "futures order")
+          : input.description,
       metadata: {
         source: "CUSTOMER_APP",
         severity: input.outcome === "SUCCEEDED" ? "action" : "warning",
@@ -302,11 +306,13 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalSecurity = createServerFn({ method: "GET" })
-  .validator((input: { symbol: string; portfolioId?: string; instrumentKind?: "STOCK" | "BOND" }) => input)
+  .validator((input: { symbol: string; portfolioId?: string; instrumentKind?: "STOCK" | "BOND" | "FUTURES" }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const symbol = data.symbol.toUpperCase();
-    const instrumentKind = data.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const instrumentKind = data.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : data.instrumentKind === "BOND" ? "BOND" : "STOCK";
     if (isTerminalCryptoSymbol(symbol)) throw new Error("NOT_FOUND");
     const ranges = ["1D", "1W", "1M", "3M", "1Y", "ALL"] as const;
 
@@ -393,6 +399,25 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
     if (await isPaperTradingMode()) {
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const { getPaperSecurityContext } = await import("@/server/terminal-paper-trading.service");
+      if (instrumentKind === "FUTURES") {
+        const client = getTseClient({ userId: user.id });
+        const [security, ...histories] = await Promise.all([
+          client.getSecurity(symbol, "FUTURES"),
+          ...ranges.map((range) => client.getPriceHistory(symbol, range, "FUTURES")),
+        ]);
+        return {
+          mode: client.mode,
+          security,
+          historyByRange: Object.fromEntries(ranges.map((range, index) => [range, histories[index] ?? []])),
+          position: null,
+          onWatchlist: false,
+          buyingPower: 0,
+          marketStatus: await client.getMarketStatus(),
+          portfolios: [],
+          selectedPortfolio: null,
+          paperTradingEnabled: true,
+        };
+      }
       return getPaperSecurityContext(
         user,
         symbol,
@@ -493,11 +518,13 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
   });
 
 export const fetchTerminalSecurityLiveQuote = createServerFn({ method: "GET" })
-  .validator((input: { symbol: string; instrumentKind?: "STOCK" | "BOND" }) => input)
+  .validator((input: { symbol: string; instrumentKind?: "STOCK" | "BOND" | "FUTURES" }) => input)
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const symbol = data.symbol.trim().toUpperCase();
-    const instrumentKind = data.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const instrumentKind = data.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : data.instrumentKind === "BOND" ? "BOND" : "STOCK";
     if (!/^[A-Z0-9._-]{1,32}$/.test(symbol) || isTerminalCryptoSymbol(symbol)) {
       throw new Error("NOT_FOUND");
     }
@@ -807,7 +834,12 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
     if (data.instrumentKind === "CRYPTO" || isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
       throw new Error("This symbol is not available for trading.");
     }
-    const order = { ...data, instrumentKind: data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const };
+    const order = {
+      ...data,
+      instrumentKind: data.instrumentKind === "FUTURES"
+        ? "FUTURES" as const
+        : data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+    };
     if (!data.portfolioId?.trim()) {
       return {
         ok: false,
@@ -829,6 +861,25 @@ export const previewTerminalOrder = createServerFn({ method: "POST" })
     }
 
     if (await isPaperTradingMode()) {
+      if (order.instrumentKind === "FUTURES") {
+        return {
+          ok: false,
+          portfolioId: order.portfolioId,
+          symbol: order.symbol,
+          side: order.side,
+          type: order.type,
+          quantity: order.quantity,
+          limitPrice: order.limitPrice ?? null,
+          estimatedValue: 0,
+          estimatedPlatformFee: 0,
+          estimatedMarketFee: 0,
+          estimatedFees: 0,
+          buyingPowerAfter: null,
+          holdingsAfter: null,
+          warnings: [],
+          errors: ["CFUT trading is not available while paper trading is enabled."],
+        };
+      }
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const { previewPaperOrder } = await import("@/server/terminal-paper-trading.service");
       return previewPaperOrder(user, order, getTseClient({ userId: user.id }));
@@ -864,7 +915,12 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
     if (data.instrumentKind === "CRYPTO" || isTerminalCryptoSymbol(data.symbol.trim().toUpperCase())) {
       throw new Error("This symbol is not available for trading.");
     }
-    const order = { ...data, instrumentKind: data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const };
+    const order = {
+      ...data,
+      instrumentKind: data.instrumentKind === "FUTURES"
+        ? "FUTURES" as const
+        : data.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+    };
     if (!data.portfolioId?.trim()) {
       const reason = "Portfolio is required";
       await recordTerminalOrderAudit({
@@ -883,6 +939,9 @@ export const submitTerminalOrder = createServerFn({ method: "POST" })
     }
 
     if (await isPaperTradingMode()) {
+      if (order.instrumentKind === "FUTURES") {
+        return { ok: false as const, errors: ["CFUT trading is not available while paper trading is enabled."], code: "unavailable" as const };
+      }
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const { submitPaperOrder } = await import("@/server/terminal-paper-trading.service");
       return submitPaperOrder(user, order, getTseClient({ userId: user.id }));

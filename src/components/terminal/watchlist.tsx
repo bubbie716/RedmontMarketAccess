@@ -25,7 +25,7 @@ export function WatchlistPanel({
         </p>
         <Link
           to="/terminal/markets"
-          search={{ q: "", filter: "all" }}
+          search={{ q: "", asset: "all", filter: "all" }}
           className="mt-4 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Discover markets

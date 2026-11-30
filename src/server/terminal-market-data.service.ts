@@ -21,6 +21,10 @@ function instrumentKey(symbol: string, instrumentKind: string): string {
   return `${instrumentKind}:${symbol.toUpperCase()}`;
 }
 
+function instrumentKindOf(value: string | null | undefined): "STOCK" | "BOND" | "FUTURES" {
+  return value === "FUTURES" ? "FUTURES" : value === "BOND" ? "BOND" : "STOCK";
+}
+
 function emptyIntradayFillSummary(): IntradayFillSummary {
   return { buyQuantity: 0, buyValue: 0, sellQuantity: 0, sellValue: 0, fees: 0 };
 }
@@ -30,15 +34,15 @@ function positionDayChange(
   currentPrice: number,
   previousClose: number,
   fills: IntradayFillSummary,
+  multiplier = 1,
 ): number | null {
   const openingQuantity = currentQuantity - fills.buyQuantity + fills.sellQuantity;
-  if (openingQuantity < -0.00000001) return null;
 
   return Number((
-    currentQuantity * currentPrice -
-    openingQuantity * previousClose -
-    fills.buyValue +
-    fills.sellValue -
+    currentQuantity * currentPrice * multiplier -
+    openingQuantity * previousClose * multiplier -
+    fills.buyValue * multiplier +
+    fills.sellValue * multiplier -
     fills.fees
   ).toFixed(2));
 }
@@ -56,14 +60,14 @@ export async function valueLocalPortfolio(
         order: {
           portfolioId: portfolio.portfolioId,
           executionVenue: "TSE",
-          instrumentKind: { in: ["STOCK", "BOND"] },
+          instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] },
         },
       },
       select: {
         quantity: true,
         price: true,
         fee: true,
-        order: { select: { symbol: true, instrumentKind: true, side: true } },
+        order: { select: { symbol: true, instrumentKind: true, side: true, contractSize: true } },
       },
     }),
     prisma.terminalPortfolioActivity.findMany({
@@ -153,13 +157,13 @@ export async function valueLocalPortfolio(
     }
   }
 
-  const instruments = new Map<string, { symbol: string; kind: "STOCK" | "BOND" }>();
+  const instruments = new Map<string, { symbol: string; kind: "STOCK" | "BOND" | "FUTURES" }>();
   for (const holding of portfolio.holdings) {
-    const kind = holding.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const kind = instrumentKindOf(holding.instrumentKind);
     instruments.set(instrumentKey(holding.symbol, kind), { symbol: holding.symbol, kind });
   }
   for (const fill of fills) {
-    const kind = fill.order.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const kind = instrumentKindOf(fill.order.instrumentKind);
     instruments.set(instrumentKey(fill.order.symbol, kind), { symbol: fill.order.symbol, kind });
   }
   for (const cashflow of bondCashflows) {
@@ -178,7 +182,7 @@ export async function valueLocalPortfolio(
   const allHoldingsQuoted = portfolio.holdings.every((holding) =>
     quoteByInstrument.get(instrumentKey(
       holding.symbol,
-      holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
+      instrumentKindOf(holding.instrumentKind),
     )) != null,
   );
   const allIntradayInstrumentsQuoted = [...intradayFills.keys()].every((key) =>
@@ -212,12 +216,19 @@ export async function valueLocalPortfolio(
   }
 
   const marketValues = portfolio.holdings.map((holding) => {
-    const kind = holding.instrumentKind === "BOND" ? "BOND" : "STOCK";
+    const kind = instrumentKindOf(holding.instrumentKind);
     const key = instrumentKey(holding.symbol, kind);
     const quote = quoteByInstrument.get(key) as SecuritySummary;
-    const marketValue = Number((holding.quantity * quote.lastPrice).toFixed(2));
-    const costBasis = Number((holding.quantity * holding.averageCost).toFixed(2));
-    const unrealizedReturn = Number((marketValue - costBasis).toFixed(2));
+    const multiplier = kind === "FUTURES" ? holding.contractSize ?? 1 : 1;
+    const marketValue = kind === "FUTURES"
+      ? Number((holding.quantity * (quote.lastPrice - holding.averageCost) * multiplier).toFixed(2))
+      : Number((holding.quantity * quote.lastPrice).toFixed(2));
+    const costBasis = kind === "FUTURES"
+      ? Number((Math.abs(holding.quantity) * holding.averageCost * multiplier).toFixed(2))
+      : Number((holding.quantity * holding.averageCost).toFixed(2));
+    const unrealizedReturn = kind === "FUTURES"
+      ? marketValue
+      : Number((marketValue - costBasis).toFixed(2));
     const couponKey = kind === "BOND" ? instrumentKey(holding.symbol, "BOND") : null;
     const realizedReturn = Number((
       (holding.realizedReturn ?? 0) + (couponKey ? lifetimeCouponIncome.get(couponKey) ?? 0 : 0)
@@ -229,10 +240,12 @@ export async function valueLocalPortfolio(
       quote.lastPrice,
       quote.previousClose,
       fillSummary,
+      multiplier,
     );
-    const dayReturnCapital =
-      (holding.quantity - fillSummary.buyQuantity + fillSummary.sellQuantity) * quote.previousClose +
-      fillSummary.buyValue;
+    const openingQuantity = holding.quantity - fillSummary.buyQuantity + fillSummary.sellQuantity;
+    const dayReturnCapital = kind === "FUTURES"
+      ? Math.abs(openingQuantity) * quote.previousClose * multiplier + fillSummary.buyValue * multiplier
+      : openingQuantity * quote.previousClose + fillSummary.buyValue;
     return {
       ...holding,
       name: quote.name,
@@ -259,7 +272,7 @@ export async function valueLocalPortfolio(
     ? [...new Set([
         ...marketValues.map((holding) => instrumentKey(
           holding.symbol,
-          holding.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          instrumentKindOf(holding.instrumentKind),
         )),
         ...intradayFills.keys(),
       ])].reduce((total, key) => {
@@ -267,7 +280,7 @@ export async function valueLocalPortfolio(
         if (!quote) return total;
         const holding = marketValues.find((row) => instrumentKey(
           row.symbol,
-          row.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          instrumentKindOf(row.instrumentKind),
         ) === key);
         const currentQuantity = holding?.quantity ?? 0;
         return total + (positionDayChange(
@@ -275,6 +288,7 @@ export async function valueLocalPortfolio(
           quote.lastPrice,
           quote.previousClose,
           intradayFills.get(key) ?? emptyIntradayFillSummary(),
+          holding?.contractSize ?? 1,
         ) ?? 0);
       }, 0)
     : null;
@@ -296,7 +310,9 @@ export async function valueLocalPortfolio(
   ).toFixed(2));
   const totalReturn = Number((unrealizedReturn + realizedReturn).toFixed(2));
   const currentCostBasis = marketValues.reduce(
-    (sum, holding) => sum + holding.quantity * holding.averageCost,
+    (sum, holding) => sum + (holding.instrumentKind === "FUTURES"
+      ? Math.abs(holding.quantity) * holding.averageCost * (holding.contractSize ?? 1)
+      : holding.quantity * holding.averageCost),
     0,
   );
   const lifetimeCostBasis = [...lifetimeInvested.values()].reduce((sum, value) => sum + value, 0);
@@ -346,7 +362,7 @@ export async function quoteWatchlistItems(
   client: TseMarketClient,
 ): Promise<WatchlistItem[]> {
   return Promise.all(items.map(async (item) => {
-    const quote = await client.getQuote(item.symbol, item.instrumentKind === "BOND" ? "BOND" : "STOCK");
+    const quote = await client.getQuote(item.symbol, instrumentKindOf(item.instrumentKind));
     return quote
       ? {
           ...item,

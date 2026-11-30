@@ -21,7 +21,7 @@ type MarketsSearch = {
 };
 
 function marketButtonLabel(value: string): string {
-  if (value === "cfuts") return "CFUTs";
+  if (value === "cfuts") return "Futures";
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
@@ -104,11 +104,11 @@ function TerminalMarketsPage() {
         <h1 className="text-[24px] font-medium tracking-tight">Markets</h1>
         <p className="mt-1 text-[13px] text-[var(--terminal-muted)]">
           {asset === "all"
-            ? "Browse stocks, bonds, and CFUT contracts listed by TSE."
+            ? "Browse stocks, bonds, and futures listed by TSE."
             : asset === "bonds"
               ? "Browse bonds available through Redmont Market Access."
               : asset === "cfuts"
-                ? "Browse CFUT contracts listed by TSE."
+                ? "Browse futures contracts listed by TSE."
                 : "Browse stocks available through Redmont Market Access."}
         </p>
       </div>
@@ -142,7 +142,7 @@ function TerminalMarketsPage() {
               replace: true,
             })
           }
-          placeholder={asset === "bonds" ? "Search symbol or issuer" : asset === "cfuts" ? "Search contract or symbol" : asset === "all" ? "Search all markets" : "Search symbol or company"}
+          placeholder={asset === "bonds" ? "Search symbol or issuer" : asset === "cfuts" ? "Search futures or symbol" : asset === "all" ? "Search all markets" : "Search symbol or company"}
           aria-label="Filter markets"
           className="w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] px-3 py-2.5 text-[13px] outline-none focus:border-[var(--terminal-green)] sm:max-w-sm"
         />
@@ -181,7 +181,7 @@ function TerminalMarketsPage() {
           <MarketSection title="Bonds" empty={!bonds.length}>
             <MarketTable rows={bonds} sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
           </MarketSection>
-          <MarketSection title="CFUTs" empty={!cfuts.length}>
+          <MarketSection title="Futures" empty={!cfuts.length}>
             <FuturesMarketTable rows={cfuts} />
           </MarketSection>
         </div>

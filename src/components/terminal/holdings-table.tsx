@@ -22,7 +22,7 @@ export function HoldingsTable({
       search: {
         range: "1D",
         portfolioId: portfolioId ?? undefined,
-        instrument: holding.instrumentKind === "BOND" ? "bonds" : undefined,
+        instrument: holding.instrumentKind === "FUTURES" ? "cfuts" : holding.instrumentKind === "BOND" ? "bonds" : undefined,
       },
     });
 
@@ -35,7 +35,7 @@ export function HoldingsTable({
         </p>
         <Link
           to="/terminal/markets"
-          search={{ q: "", filter: "all" }}
+          search={{ q: "", asset: "all", filter: "all" }}
           className="mt-4 inline-flex rounded-md bg-[var(--terminal-green-fill)] px-4 py-2 text-[13px] font-medium text-[var(--terminal-green-foreground)]"
         >
           Browse markets
@@ -80,7 +80,11 @@ export function HoldingsTable({
                     {h.name}
                   </div>
                 </td>
-                <td className="text-right">{h.quantity}</td>
+                <td className="text-right">
+                  {h.instrumentKind === "FUTURES"
+                    ? `${Math.abs(h.quantity)} ${h.quantity < 0 ? "short" : "long"}`
+                    : h.quantity}
+                </td>
                 <td className="text-right">
                   <MoneyValue value={h.averageCost} asPrice size="sm" />
                 </td>
@@ -111,14 +115,14 @@ export function HoldingsTable({
             <Link
               to="/terminal/security/$symbol"
               params={{ symbol: h.symbol }}
-              search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: h.instrumentKind === "BOND" ? "bonds" : undefined }}
+              search={{ range: "1D", portfolioId: portfolioId ?? undefined, instrument: h.instrumentKind === "FUTURES" ? "cfuts" : h.instrumentKind === "BOND" ? "bonds" : undefined }}
               className="block"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">{h.symbol}</p>
                   <p className="text-[12px] text-[var(--terminal-muted)]">
-                    {h.quantity} {h.instrumentKind === "BOND" ? "units" : "shares"}
+                    {h.instrumentKind === "FUTURES" ? `${Math.abs(h.quantity)} ${h.quantity >= 0 ? "long" : "short"} contracts` : `${h.quantity} ${h.instrumentKind === "BOND" ? "units" : "shares"}`}
                     {h.weightPercent == null ? "" : ` · ${h.weightPercent.toFixed(1)}%`}
                   </p>
                 </div>
@@ -147,7 +151,7 @@ export function AllocationBars({
   rows?: Array<{
     symbol: string;
     weightPercent: number;
-    kind?: "STOCK" | "BOND" | "CRYPTO";
+    kind?: "STOCK" | "BOND" | "FUTURES" | "CRYPTO";
     name?: string;
   }>;
   basisDescription?: string;
@@ -159,7 +163,7 @@ export function AllocationBars({
       .map((h) => ({
         symbol: h.symbol,
         weightPercent: h.weightPercent!,
-        kind: h.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+        kind: h.instrumentKind === "FUTURES" ? "FUTURES" as const : h.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
         name: h.name,
       }));
   if (!items.length) return null;
@@ -169,7 +173,7 @@ export function AllocationBars({
         <p className="text-[12px] text-[var(--terminal-muted)]">{basisDescription}</p>
       ) : null}
       {items.map((h) => {
-        const kindLabel = h.kind === "CRYPTO" ? "Crypto" : h.kind === "BOND" ? "Bond" : h.kind === "STOCK" ? "Stock" : null;
+        const kindLabel = h.kind === "CRYPTO" ? "Crypto" : h.kind === "FUTURES" ? "Futures" : h.kind === "BOND" ? "Bond" : h.kind === "STOCK" ? "Stock" : null;
         const aria = kindLabel
           ? `${h.symbol} ${kindLabel} ${h.weightPercent.toFixed(1)} percent`
           : `${h.symbol} ${h.weightPercent.toFixed(1)} percent`;

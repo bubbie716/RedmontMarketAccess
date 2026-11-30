@@ -64,6 +64,43 @@ function maxAffordableShareQuantity(buyingPower: number, price: number): number 
   return quantity;
 }
 
+function maxAffordableFuturesQuantity(
+  buyingPower: number,
+  price: number,
+  contractSize: number,
+  position: Holding | null,
+  side: OrderSide,
+): number {
+  if (price <= 0 || contractSize <= 0 || !Number.isFinite(price * contractSize)) return 0;
+  const current = position?.quantity ?? 0;
+  const currentMagnitude = Math.abs(current);
+  const heldCollateral = position?.reservedMargin ?? 0;
+  const direction = side === "buy" ? 1 : -1;
+  const affordable = (quantity: number) => {
+    const nextMagnitude = Math.abs(current + direction * quantity);
+    const added = Math.max(0, nextMagnitude - currentMagnitude);
+    const closed = Math.min(currentMagnitude, quantity);
+    const released = currentMagnitude > 0 ? heldCollateral * closed / currentMagnitude : 0;
+    const collateral = added * price * contractSize;
+    const fee = estimateTerminalTradingFee(quantity * price * contractSize);
+    return collateral + fee <= buyingPower + released;
+  };
+  let low = 0;
+  let high = Math.max(1, Math.ceil(currentMagnitude + Math.max(0, buyingPower + heldCollateral) / (price * contractSize)) + 1);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (affordable(mid)) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+function instrumentKindFor(security: SecurityDetail | null): "STOCK" | "BOND" | "FUTURES" {
+  return security?.instrumentKind === "FUTURES"
+    ? "FUTURES"
+    : security?.instrumentKind === "BOND" ? "BOND" : "STOCK";
+}
+
 export function OrderTicket({
   security,
   buyingPower,
@@ -150,7 +187,7 @@ export function OrderTicket({
   const maxRequestContextRef = useRef<{
     portfolioId: string | null;
     symbol: string | null;
-    instrumentKind: "STOCK" | "BOND" | null;
+    instrumentKind: "STOCK" | "BOND" | "FUTURES" | null;
     side: OrderSide;
   }>({ portfolioId: null, symbol: null, instrumentKind: null, side: "buy" });
 
@@ -165,7 +202,7 @@ export function OrderTicket({
   maxRequestContextRef.current = {
     portfolioId,
     symbol: security?.symbol ?? null,
-    instrumentKind: security?.instrumentKind === "BOND" ? "BOND" : security ? "STOCK" : null,
+    instrumentKind: security ? instrumentKindFor(security) : null,
     side,
   };
 
@@ -189,6 +226,10 @@ export function OrderTicket({
   const missingPortfolio = !portfolioId;
   const missingSecurity = !security;
   const isBond = security?.instrumentKind === "BOND";
+  const isFutures = security?.instrumentKind === "FUTURES";
+  const unitLabel = isFutures ? "contracts" : isBond ? "units" : "shares";
+  const instrumentKind = instrumentKindFor(security);
+  const sideLabel = isFutures ? (side === "buy" ? "Long" : "Short") : side;
   const sessionStatus: MarketSessionStatus =
     marketStatus ?? (marketClosed ? "closed" : "open");
   const disabled =
@@ -215,7 +256,7 @@ export function OrderTicket({
     return {
       portfolioId,
       symbol: security.symbol,
-      instrumentKind: security.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+      instrumentKind: instrumentKindFor(security),
       side,
       type: "market" as const,
       quantity: qty,
@@ -283,18 +324,18 @@ export function OrderTicket({
     if (!Number.isInteger(qty) || qty <= 0 || !security) return null;
     if (type === "limit") {
       const price = Number(limitPrice) || 0;
-      return Number((qty * price).toFixed(2));
+      return Number((qty * price * (isFutures ? security.futures?.contractSize ?? 1 : 1)).toFixed(2));
     }
     return marketEstimateKey && marketEstimate?.key === marketEstimateKey
       && marketEstimate.status === "ready"
       ? marketEstimate.value
       : null;
-  }, [qty, security, type, limitPrice, marketEstimateKey, marketEstimate]);
+  }, [qty, security, type, limitPrice, marketEstimateKey, marketEstimate, isFutures]);
   const estimatePrice = estimateValue == null || !Number.isInteger(qty) || qty <= 0
     ? null
     : type === "limit"
       ? Number(limitPrice) || null
-      : estimateValue / qty;
+      : estimateValue / qty / (isFutures ? security?.futures?.contractSize ?? 1 : 1);
   const priceForMaxBuy = type === "limit"
     ? Number(limitPrice) || 0
     : estimatePrice ?? security?.lastPrice ?? 0;
@@ -306,12 +347,15 @@ export function OrderTicket({
     && marketEstimate.reserveAmount != null
     ? marketEstimate.reserveAmount / qty
     : null;
-  const maxBuyQuantity = quotedReservationPerUnit != null && quotedReservationPerUnit > 0
+  const maxBuyQuantity = !isFutures && quotedReservationPerUnit != null && quotedReservationPerUnit > 0
     ? Math.floor(buyingPower / quotedReservationPerUnit)
     : maxAffordableShareQuantity(buyingPower, priceForMaxBuy);
-  const maxDisabled = disabled || checkingMaxQuantity || (
-    side === "buy" ? maxBuyQuantity < 1 : !position || position.quantity < 1
-  );
+  const maxFuturesQuantity = isFutures
+    ? maxAffordableFuturesQuantity(buyingPower, priceForMaxBuy, security?.futures?.contractSize ?? 1, position, side)
+    : 0;
+  const maxDisabled = disabled || checkingMaxQuantity || (isFutures
+    ? maxFuturesQuantity < 1
+    : side === "buy" ? maxBuyQuantity < 1 : !position || position.quantity < 1);
 
   const clientValidation = useMemo(() => {
     if (mode === "unavailable") {
@@ -333,7 +377,7 @@ export function OrderTicket({
       order: {
         portfolioId,
         symbol: security.symbol,
-        instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
+        instrumentKind,
         side,
         type,
         quantity: Number.isFinite(qty) ? qty : NaN,
@@ -388,6 +432,10 @@ export function OrderTicket({
 
   async function handleMaxQuantity() {
     setError(null);
+    if (isFutures) {
+      setQuantity(String(maxFuturesQuantity));
+      return;
+    }
     if (side === "buy") {
       setQuantity(String(maxBuyQuantity));
       return;
@@ -399,7 +447,7 @@ export function OrderTicket({
     const requestContext = {
       portfolioId,
       symbol: security.symbol,
-      instrumentKind: security.instrumentKind === "BOND" ? "BOND" as const : "STOCK" as const,
+      instrumentKind: instrumentKindFor(security),
     };
     setCheckingMaxQuantity(true);
     try {
@@ -407,7 +455,7 @@ export function OrderTicket({
         data: {
           portfolioId: requireExplicitPortfolioId(portfolioId),
           symbol: security.symbol,
-          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          instrumentKind: instrumentKindFor(security),
           side: "sell",
           type,
           quantity: heldQuantity,
@@ -428,7 +476,7 @@ export function OrderTicket({
         : Math.max(0, Math.min(heldQuantity, Math.floor(heldQuantity + available.holdingsAfter)));
       setQuantity(String(availableQuantity));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to check available shares");
+      setError(err instanceof Error ? err.message : `Unable to check available ${unitLabel}`);
     } finally {
       setCheckingMaxQuantity(false);
     }
@@ -463,7 +511,7 @@ export function OrderTicket({
         data: {
           portfolioId: explicitPortfolioId,
           symbol: security.symbol,
-          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          instrumentKind: instrumentKindFor(security),
           side,
           type,
           quantity: qty,
@@ -494,7 +542,7 @@ export function OrderTicket({
         data: {
           portfolioId: explicitPortfolioId,
           symbol: security.symbol,
-          instrumentKind: security.instrumentKind === "BOND" ? "BOND" : "STOCK",
+          instrumentKind: instrumentKindFor(security),
           side,
           type,
           quantity: qty,
@@ -529,7 +577,7 @@ export function OrderTicket({
   const successSummary: TerminalProcessSummaryRow[] | undefined = submittedOrder
     ? [
         { label: "Portfolio", value: portfolioLabel ?? "—" },
-        { label: "Side", value: submittedOrder.side.toUpperCase() },
+        { label: "Side", value: isFutures ? (submittedOrder.side === "buy" ? "LONG" : "SHORT") : submittedOrder.side.toUpperCase() },
         { label: "Type", value: submittedOrder.type },
         { label: "Quantity", value: String(submittedOrder.quantity) },
         {
@@ -549,7 +597,9 @@ export function OrderTicket({
       preview={preview}
       portfolioLabel={portfolioLabel}
       side={side}
-      priceLabel={isBond ? "Est. price/unit" : "Est. price/share"}
+      sideLabel={sideLabel}
+      instrumentKind={instrumentKind}
+      priceLabel={isFutures ? "Est. price/contract" : isBond ? "Est. price/unit" : "Est. price/share"}
       submitting={submitting}
       canConfirm={Boolean(preview.ok && portfolioId && security && canTradeSelected)}
       onBack={() => setConfirmOpen(false)}
@@ -566,7 +616,7 @@ export function OrderTicket({
     return (
       <div className={shellClass}>
         <TerminalProcessProcessing
-          label={side === "buy" ? "Submitting buy order…" : "Submitting sell order…"}
+          label={isFutures ? `Submitting ${sideLabel.toLowerCase()} order…` : `Submitting ${side} order…`}
         />
       </div>
     );
@@ -670,10 +720,10 @@ export function OrderTicket({
           side === "buy" ? "bg-[var(--terminal-green-fill)]" : "bg-[var(--terminal-red-fill)]"
         }
         options={[
-          { value: "buy", label: "Buy", activeTextClassName: "text-[var(--terminal-green-foreground)]", disabled: checkingMaxQuantity },
+          { value: "buy", label: isFutures ? "Long" : "Buy", activeTextClassName: "text-[var(--terminal-green-foreground)]", disabled: checkingMaxQuantity },
           {
             value: "sell",
-            label: "Sell",
+            label: isFutures ? "Short" : "Sell",
             activeTextClassName: "text-[var(--terminal-red-foreground)]",
             disabled: checkingMaxQuantity,
           },
@@ -696,14 +746,16 @@ export function OrderTicket({
 
       <div className="mt-4">
         <div className="flex items-center justify-between text-[12px] text-[var(--terminal-muted)]">
-          <span>{isBond ? "Units" : "Shares"}</span>
+          <span>{isFutures ? "Contracts" : isBond ? "Units" : "Shares"}</span>
           <button
             type="button"
             disabled={maxDisabled}
             onClick={() => void handleMaxQuantity()}
             aria-label={side === "buy"
-              ? `Set maximum affordable ${isBond ? "bond units" : "shares"}`
-              : `Set maximum available ${isBond ? "bond units" : "shares"} to sell`}
+              ? `Set maximum affordable ${isFutures ? "contracts" : isBond ? "bond units" : "shares"}`
+              : isFutures
+                ? "Set maximum affordable short position"
+                : `Set maximum available ${isBond ? "bond units" : "shares"} to sell`}
             className="rounded-full px-2 py-1 text-[11px] font-medium text-[var(--terminal-green)] transition-colors hover:bg-[var(--terminal-green)]/10 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {checkingMaxQuantity ? "Checking…" : "Max"}
@@ -715,7 +767,7 @@ export function OrderTicket({
           step={1}
           inputMode="numeric"
           value={quantity}
-          aria-label={isBond ? "Units" : "Shares"}
+          aria-label={isFutures ? "Contracts" : isBond ? "Units" : "Shares"}
           onChange={(e) => setQuantity(e.target.value)}
           className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[15px] tabular-nums text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
         />
@@ -746,7 +798,7 @@ export function OrderTicket({
 
       <div className="mt-4 space-y-1.5 text-[12px] text-[var(--terminal-muted)]">
         <div className="flex justify-between">
-          <span>{isBond ? "Est. price/unit" : "Est. price/share"}</span>
+          <span>{isFutures ? "Est. price/contract" : isBond ? "Est. price/unit" : "Est. price/share"}</span>
           <MoneyValue value={estimatePrice} asPrice size="sm" />
         </div>
         <div className="flex justify-between">
@@ -767,9 +819,9 @@ export function OrderTicket({
           <MoneyValue value={buyingPower} size="sm" />
         </div>
         <div className="flex justify-between">
-          <span>{isBond ? "Units held" : "Shares held"}</span>
+          <span>{isFutures ? "Contracts held" : isBond ? "Units held" : "Shares held"}</span>
           <span className="tabular-nums text-[var(--terminal-text)]">
-            {position ? position.quantity : 0}
+            {position ? isFutures ? Math.abs(position.quantity) : position.quantity : 0}
           </span>
         </div>
       </div>
@@ -811,7 +863,7 @@ export function OrderTicket({
             : "bg-[var(--terminal-red-fill)] text-[var(--terminal-red-foreground)]",
         )}
       >
-        Review {side}
+        Review {isFutures ? sideLabel : side}
       </button>
 
       {confirmPresentation === "dialog" ? (
@@ -820,7 +872,7 @@ export function OrderTicket({
             <DialogHeader>
               <DialogTitle>Confirm order</DialogTitle>
               <DialogDescription className="text-[var(--terminal-muted)]">
-                Review this {side} order for {security?.symbol ?? "—"} before submitting.
+                Review this {sideLabel.toLowerCase()} order for {security?.symbol ?? "—"} before submitting.
               </DialogDescription>
             </DialogHeader>
             {confirmSummary}
@@ -835,6 +887,8 @@ function OrderConfirmSummary({
   preview,
   portfolioLabel,
   side,
+  sideLabel,
+  instrumentKind,
   priceLabel,
   submitting,
   canConfirm,
@@ -844,6 +898,8 @@ function OrderConfirmSummary({
   preview: OrderPreviewResult;
   portfolioLabel?: string | null;
   side: OrderSide;
+  sideLabel: string;
+  instrumentKind: "STOCK" | "BOND" | "FUTURES";
   priceLabel: string;
   submitting: boolean;
   canConfirm: boolean;
@@ -855,20 +911,21 @@ function OrderConfirmSummary({
   const buyingPowerAvailable = preview.buyingPowerAfter == null
     ? null
     : preview.buyingPowerAfter + reserveAmount;
-  const showMarketReserveDetails = preview.side === "buy"
+  const isFutures = instrumentKind === "FUTURES";
+  const showMarketReserveDetails = !isFutures && preview.side === "buy"
     && preview.type === "market"
     && reserveAmount > estimatedBuyTotal + 0.005;
   const estimatedPrice = preview.quantity > 0
-    ? preview.estimatedValue / preview.quantity
+    ? preview.estimatedValue / preview.quantity / (isFutures ? preview.contractSize ?? 1 : 1)
     : null;
 
   return (
     <div className="space-y-4">
       <div className="space-y-2 text-[13px]">
         <Row label="Portfolio" value={portfolioLabel ?? "—"} />
-        <Row label="Side" value={preview.side.toUpperCase()} />
+        <Row label="Side" value={sideLabel.toUpperCase()} />
         <Row label="Type" value={preview.type} />
-        <Row label="Quantity" value={String(preview.quantity)} />
+        <Row label="Quantity" value={`${preview.quantity}${isFutures ? " contracts" : ""}`} />
         {preview.limitPrice != null ? (
           <Row label="Limit" value={<MoneyValue value={preview.limitPrice} asPrice size="sm" />} />
         ) : null}
@@ -882,18 +939,16 @@ function OrderConfirmSummary({
           value={<MoneyValue value={preview.estimatedPlatformFee} size="sm" />}
         />
         <Row
-          label={preview.side === "buy" ? (preview.type === "limit" ? "Cash reserved at placement" : "Estimated total") : "Estimated net proceeds"}
-          value={
-            <MoneyValue
-              value={
-                preview.side === "buy"
-                  ? estimatedBuyTotal
-                  : preview.estimatedValue - preview.estimatedFees
-              }
-              size="sm"
-            />
-          }
+          label={isFutures
+            ? "Cash held for collateral and fees"
+            : preview.side === "buy" ? (preview.type === "limit" ? "Cash reserved at placement" : "Estimated total") : "Estimated net proceeds"}
+          value={<MoneyValue value={isFutures ? reserveAmount : preview.side === "buy" ? estimatedBuyTotal : preview.estimatedValue - preview.estimatedFees} size="sm" />}
         />
+        {isFutures ? (
+          <p className="text-[12px] text-[var(--terminal-muted)]">
+            RMA holds full-notional collateral for open contracts, plus the RMA trading fee.
+          </p>
+        ) : null}
         {showMarketReserveDetails ? (
           <>
             <Row
