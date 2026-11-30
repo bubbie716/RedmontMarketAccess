@@ -18,9 +18,7 @@ export function useSymbolSearch(debounceMs = 180) {
     }
     const handle = window.setTimeout(() => {
       void searchFn({ data: query })
-        .then((rows) =>
-          setResults(rows.filter((row) => row.instrumentKind !== "CRYPTO").slice(0, 8)),
-        )
+        .then((rows) => setResults(rows.filter((row) => row.instrumentKind !== "CRYPTO").slice(0, 8)))
         .catch(() => setResults([]));
     }, debounceMs);
     return () => window.clearTimeout(handle);

@@ -130,14 +130,15 @@ export function validateOrderPreview(input: {
     const currentQuantity = holding?.quantity ?? 0;
     const direction = order.side === "buy" ? 1 : -1;
     const nextQuantity = currentQuantity + direction * order.quantity;
-    const additionalContracts = Math.max(0, Math.abs(nextQuantity) - Math.abs(currentQuantity));
-    const closeContracts = Math.min(Math.abs(currentQuantity), order.quantity);
+    const isClosingSide = currentQuantity !== 0 && Math.sign(currentQuantity) !== direction;
+    const closeContracts = isClosingSide ? Math.min(Math.abs(currentQuantity), order.quantity) : 0;
+    const additionalContracts = order.quantity - closeContracts;
     const releasedCollateral = holding?.reservedMargin && Math.abs(currentQuantity) > 0
       ? holding.reservedMargin * (closeContracts / Math.abs(currentQuantity))
       : 0;
     const collateral = additionalContracts * refPrice * multiplier;
     const requiredCash = collateral + estimatedFees;
-    if (requiredCash > buyingPower + releasedCollateral) {
+    if (requiredCash > buyingPower) {
       errors.push("Insufficient buying power for full futures collateral and fees");
     }
     if (security.futures?.tickSize && order.type === "limit") {

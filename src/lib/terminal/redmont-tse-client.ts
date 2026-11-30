@@ -966,9 +966,9 @@ export class RedmontTseClient implements TseClient {
     if (instrumentKind === "FUTURES") {
       const currentQuantity = availableHolding?.quantity ?? 0;
       const direction = normalizedInput.side === "buy" ? 1 : -1;
-      const nextQuantity = currentQuantity + direction * normalizedInput.quantity;
-      const additionalContracts = Math.max(0, Math.abs(nextQuantity) - Math.abs(currentQuantity));
-      const closedContracts = Math.min(Math.abs(currentQuantity), normalizedInput.quantity);
+      const isClosingSide = currentQuantity !== 0 && Math.sign(currentQuantity) !== direction;
+      const closedContracts = isClosingSide ? Math.min(Math.abs(currentQuantity), normalizedInput.quantity) : 0;
+      const additionalContracts = normalizedInput.quantity - closedContracts;
       const releasedCollateral = availableHolding?.reservedMargin && Math.abs(currentQuantity) > 0
         ? availableHolding.reservedMargin * closedContracts / Math.abs(currentQuantity)
         : 0;
@@ -980,7 +980,7 @@ export class RedmontTseClient implements TseClient {
       const marginHold = additionalContracts * reservePrice * futuresMultiplier;
       const feeHold = estimateTerminalTradingFee(normalizedInput.quantity * reservePrice * futuresMultiplier);
       reserveAmount = Number((marginHold + feeHold).toFixed(2));
-      if (reserveAmount > buyingPower + releasedCollateral) errors.push("Insufficient buying power for full futures collateral and fees");
+      if (reserveAmount > buyingPower) errors.push("Insufficient buying power for full futures collateral and fees");
       buyingPowerAfter = Number((buyingPower - reserveAmount + releasedCollateral).toFixed(2));
     } else if (normalizedInput.side === "buy" && reserveAmount > buyingPower) {
       errors.push("Insufficient buying power for this order");

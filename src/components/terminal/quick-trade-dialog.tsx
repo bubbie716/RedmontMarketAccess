@@ -49,6 +49,7 @@ import { cn } from "@/lib/utils";
 
 type QuickTradeContext = {
   mode: TseDataSourceMode;
+  paperTradingEnabled?: boolean;
   marketStatus: MarketStatusSnapshot;
   portfolios: SecurityPortfolioOption[];
   selectedPortfolio: TerminalPortfolioSummary | null;
@@ -100,6 +101,7 @@ export function QuickTradeDialog({
   const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
   const [portfolioId, setPortfolioId] = useState<string | null>(null);
   const [symbol, setSymbol] = useState<string | null>(null);
+  const [instrumentKind, setInstrumentKind] = useState<"STOCK" | "BOND" | "FUTURES">("STOCK");
   const [ctx, setCtx] = useState<QuickTradeContext | null>(null);
   const [portfolios, setPortfolios] = useState<SecurityPortfolioOption[]>(seedPortfolios);
   const [loading, setLoading] = useState(false);
@@ -155,6 +157,7 @@ export function QuickTradeDialog({
       data: {
         portfolioId: portfolioId ?? undefined,
         symbol: symbol ?? undefined,
+        instrumentKind,
       },
     })
       .then((next) => {
@@ -176,7 +179,7 @@ export function QuickTradeDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, portfolioId, symbol, fetchCtx]);
+  }, [open, portfolioId, symbol, instrumentKind, fetchCtx]);
 
   // Apply initialSymbol when dialog opens.
   useEffect(() => {
@@ -190,6 +193,7 @@ export function QuickTradeDialog({
     setPhase("form");
     setLastOrder(null);
     setSymbol(null);
+    setInstrumentKind("STOCK");
     setPortfolioId(null);
     setCtx(null);
     setPortfolios(seedPortfolios);
@@ -243,6 +247,7 @@ export function QuickTradeDialog({
     setPhase("form");
     setLastOrder(null);
     setSymbol(null);
+    setInstrumentKind("STOCK");
     setLoadError(null);
     setReviewing(false);
     setStockProcessPhase("idle");
@@ -424,15 +429,23 @@ export function QuickTradeDialog({
                     </div>
 
                     <SymbolAutocomplete
-                      selected={security ? { symbol: security.symbol, name: security.name } : null}
+                      selected={security ? {
+                        symbol: security.symbol,
+                        name: security.name,
+                        instrumentKind: security.instrumentKind,
+                      } : null}
                       onSelect={(row: SecuritySummary) => {
                         setPickerOpen(false);
                         setSymbol(row.symbol);
+                        setInstrumentKind(row.instrumentKind === "BOND" || row.instrumentKind === "FUTURES"
+                          ? row.instrumentKind
+                          : "STOCK");
                         draft.setType("market");
                         draft.setLimitPrice(String(row.lastPrice));
                       }}
                       onClear={() => {
                         setSymbol(null);
+                        setInstrumentKind("STOCK");
                       }}
                       disabled={loading}
                     />
@@ -446,7 +459,7 @@ export function QuickTradeDialog({
                             percent={security.dayChangePercent}
                           />
                           <SecurityStatusBadge status={security.tradingStatus} />
-                          <InstrumentKindBadge kind="STOCK" />
+                          <InstrumentKindBadge kind={security.instrumentKind ?? "STOCK"} />
                         </div>
                         <div className="mt-2">
                           <MarketStatusBadge
@@ -469,9 +482,16 @@ export function QuickTradeDialog({
                   </>
                 ) : null}
 
-                {mode === "unavailable" && symbol ? (
+                {ctx?.paperTradingEnabled && security?.instrumentKind === "FUTURES" ? (
+                  <p
+                    role="status"
+                    className="rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[12px] text-[var(--terminal-muted)]"
+                  >
+                    Futures orders are unavailable while paper trading is enabled. Switch to live trading to place this order.
+                  </p>
+                ) : mode === "unavailable" && symbol ? (
                   <TerminalUnavailableState
-                    title="Stock trading unavailable"
+                    title="Trading unavailable"
                     description="Redmont Market Access cannot reach the Redmont TSE right now. Try again when the live market connection is restored."
                   />
                 ) : (
@@ -505,7 +525,8 @@ export function QuickTradeDialog({
                   />
                 )}
 
-                {!reviewing && !orderProcessing && ctx && portfolioForLabel ? (
+                {!reviewing && !orderProcessing && ctx && portfolioForLabel
+                  && (!security || (security.instrumentKind ?? "STOCK") === "STOCK") ? (
                   <div className="flex justify-end">
                     <button
                       type="button"

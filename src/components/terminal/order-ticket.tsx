@@ -74,19 +74,17 @@ function maxAffordableFuturesQuantity(
   if (price <= 0 || contractSize <= 0 || !Number.isFinite(price * contractSize)) return 0;
   const current = position?.quantity ?? 0;
   const currentMagnitude = Math.abs(current);
-  const heldCollateral = position?.reservedMargin ?? 0;
   const direction = side === "buy" ? 1 : -1;
   const affordable = (quantity: number) => {
-    const nextMagnitude = Math.abs(current + direction * quantity);
-    const added = Math.max(0, nextMagnitude - currentMagnitude);
-    const closed = Math.min(currentMagnitude, quantity);
-    const released = currentMagnitude > 0 ? heldCollateral * closed / currentMagnitude : 0;
+    const isClosingSide = current !== 0 && Math.sign(current) !== direction;
+    const closed = isClosingSide ? Math.min(currentMagnitude, quantity) : 0;
+    const added = quantity - closed;
     const collateral = added * price * contractSize;
     const fee = estimateTerminalTradingFee(quantity * price * contractSize);
-    return collateral + fee <= buyingPower + released;
+    return collateral + fee <= buyingPower;
   };
   let low = 0;
-  let high = Math.max(1, Math.ceil(currentMagnitude + Math.max(0, buyingPower + heldCollateral) / (price * contractSize)) + 1);
+  let high = Math.max(1, Math.ceil(currentMagnitude + Math.max(0, buyingPower) / (price * contractSize)) + 1);
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
     if (affordable(mid)) low = mid;

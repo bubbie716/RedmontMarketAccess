@@ -19,7 +19,7 @@ export function SymbolAutocomplete({
   disabled = false,
   className,
 }: {
-  selected: Pick<SecuritySummary, "symbol" | "name"> | null;
+  selected: Pick<SecuritySummary, "symbol" | "name" | "instrumentKind"> | null;
   onSelect: (row: SecuritySummary) => void;
   onClear: () => void;
   disabled?: boolean;
@@ -54,9 +54,14 @@ export function SymbolAutocomplete({
   function tryCommitTyped() {
     const q = search.query.trim().toUpperCase();
     if (!q) return;
-    const exact = search.results.find((r) => r.symbol.toUpperCase() === q);
-    if (exact) {
-      commit(exact);
+    const exactMatches = search.results.filter((r) => r.symbol.toUpperCase() === q);
+    if (exactMatches.length === 1) {
+      commit(exactMatches[0]!);
+      return;
+    }
+    if (exactMatches.length > 1) {
+      setUnknownError("Choose the intended instrument type from the results.");
+      setOpen(true);
       return;
     }
     if (search.results.length === 1) {
@@ -73,8 +78,9 @@ export function SymbolAutocomplete({
         <p className="text-[12px] text-[var(--terminal-muted)]">Security</p>
         <div className="flex min-h-11 items-center gap-2 rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium text-[var(--terminal-text)]">
+            <p className="flex items-center gap-2 truncate text-[13px] font-medium text-[var(--terminal-text)]">
               {selected.symbol}
+              <InstrumentKindBadge kind={selected.instrumentKind ?? "STOCK"} />
             </p>
             <p className="truncate text-[12px] text-[var(--terminal-muted)]">{selected.name}</p>
           </div>
@@ -119,7 +125,7 @@ export function SymbolAutocomplete({
           aria-autocomplete="list"
           aria-activedescendant={
             showList && search.results[activeIndex]
-              ? `${listId}-opt-${search.results[activeIndex]!.symbol}`
+              ? `${listId}-opt-${search.results[activeIndex]!.instrumentKind ?? "STOCK"}-${search.results[activeIndex]!.symbol}`
               : undefined
           }
           onChange={(e) => {
@@ -200,7 +206,7 @@ export function SymbolAutocomplete({
                 >
                   <button
                     type="button"
-                    id={`${listId}-opt-${row.symbol}`}
+                    id={`${listId}-opt-${row.instrumentKind ?? "STOCK"}-${row.symbol}`}
                     className={cn(
                       "flex min-h-11 w-full items-center gap-3 px-3 py-2.5 text-left text-[13px]",
                       index === activeIndex
@@ -214,7 +220,7 @@ export function SymbolAutocomplete({
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-[var(--terminal-text)]">{row.symbol}</span>
-                        <InstrumentKindBadge kind="STOCK" />
+                        <InstrumentKindBadge kind={row.instrumentKind ?? "STOCK"} />
                         <SecurityStatusBadge status={row.tradingStatus} />
                       </span>
                       <span className="mt-0.5 block truncate text-[12px] text-[var(--terminal-muted)]">

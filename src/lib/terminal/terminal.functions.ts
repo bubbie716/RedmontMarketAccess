@@ -1105,22 +1105,36 @@ export const searchTerminalSymbols = createServerFn({ method: "GET" })
   .validator((query: string) => query)
   .handler(async ({ data: query }) => {
     const user = await requireTerminalUser();
-    const securities = await (async () => {
+    const client = await (async () => {
       if (await isUiLab()) {
         const { getUiLabDemonstrationClient } = await import(
           "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
         );
-        return getUiLabDemonstrationClient(user.id).listSecurities(query);
+        return getUiLabDemonstrationClient(user.id);
       }
       const { getTseClient } = await import("@/lib/terminal/tse-client");
-      return getTseClient({ userId: user.id }).listSecurities(query);
+      return getTseClient({ userId: user.id });
     })();
-
-    return securities.map((row) => ({
-      ...row,
-      tradingStatus: mapStockSearchStatus(row.tradingStatus),
-      instrumentKind: "STOCK" as const,
-    })).filter((row) => !isTerminalCryptoSymbol(row.symbol));
+    const [stocks, bonds, futures] = await Promise.all([
+      client.listSecurities(query, "STOCK"),
+      client.listSecurities(query, "BOND"),
+      client.listFutures?.(query) ?? Promise.resolve([]),
+    ]);
+    const futuresQuotes = await Promise.all(
+      futures.map((future) => client.getQuote(future.symbol, "FUTURES")),
+    );
+    return [
+      ...stocks.map((row) => ({
+        ...row,
+        tradingStatus: mapStockSearchStatus(row.tradingStatus),
+        instrumentKind: "STOCK" as const,
+      })),
+      ...bonds.map((row) => ({ ...row, instrumentKind: "BOND" as const })),
+      ...futuresQuotes.filter((row) => row != null),
+    ]
+      .filter((row) => !isTerminalCryptoSymbol(row.symbol))
+      .sort((a, b) => a.symbol.localeCompare(b.symbol)
+        || (a.instrumentKind ?? "STOCK").localeCompare(b.instrumentKind ?? "STOCK"));
   });
 
 function mapStockSearchStatus(
@@ -1133,7 +1147,7 @@ function mapStockSearchStatus(
 }
 
 export const fetchQuickTradeContext = createServerFn({ method: "GET" })
-  .validator((input?: { symbol?: string; portfolioId?: string }) => input ?? {})
+  .validator((input?: { symbol?: string; portfolioId?: string; instrumentKind?: "STOCK" | "BOND" | "FUTURES" }) => input ?? {})
   .handler(async ({ data }) => {
     const user = await requireTerminalUser();
     const requestedSymbol = data.symbol?.trim() ? data.symbol.trim().toUpperCase() : null;
@@ -1141,6 +1155,9 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
       throw new Error("This symbol is not available.");
     }
     const symbol = requestedSymbol;
+    const instrumentKind = data.instrumentKind === "FUTURES"
+      ? "FUTURES"
+      : data.instrumentKind === "BOND" ? "BOND" : "STOCK";
     const paperTradingEnabled = await isPaperTradingMode();
     if (paperTradingEnabled && symbol && isTerminalCryptoSymbol(symbol)) {
       throw new Error("This symbol is not available for paper trading.");
@@ -1319,7 +1336,13 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
     if (paperTradingEnabled) {
       const { getTseClient } = await import("@/lib/terminal/tse-client");
       const { getPaperQuickTradeContext } = await import("@/server/terminal-paper-trading.service");
-      return getPaperQuickTradeContext(user, symbol, data.portfolioId, getTseClient({ userId: user.id }));
+      return getPaperQuickTradeContext(
+        user,
+        symbol,
+        data.portfolioId,
+        getTseClient({ userId: user.id }),
+        instrumentKind,
+      );
     }
 
     if (await isUiLab()) {
@@ -1347,10 +1370,10 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
           marketStatus,
           portfolios: basePortfolios,
           selectedPortfolio: null,
-          security: symbol ? await client.getSecurity(symbol) : null,
+          security: symbol ? await client.getSecurity(symbol, instrumentKind) : null,
           position: null,
           buyingPower: 0,
-          instrumentKind: "STOCK" as const,
+          instrumentKind,
           cryptoAsset: null,
           cryptoHolding: null,
           walletPublicId: null,
@@ -1359,12 +1382,13 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
       rememberUiLabSelectedPortfolio(user, portfolioId);
       const [selectedPortfolio, security, portfolio] = await Promise.all([
         Promise.resolve(getUiLabTerminalPortfolio(user, portfolioId)),
-        symbol ? client.getSecurity(symbol) : Promise.resolve(null),
+        symbol ? client.getSecurity(symbol, instrumentKind) : Promise.resolve(null),
         client.getPortfolio(portfolioId),
       ]);
       const position =
         security && portfolio
-          ? (portfolio.holdings.find((h) => h.symbol === security.symbol) ?? null)
+          ? (portfolio.holdings.find((h) => h.symbol === security.symbol
+            && (h.instrumentKind ?? "STOCK") === instrumentKind) ?? null)
           : null;
       return {
         mode: client.mode,
@@ -1387,7 +1411,7 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
         security,
         position,
         buyingPower: portfolio.buyingPower,
-        instrumentKind: "STOCK" as const,
+        instrumentKind,
         cryptoAsset: null,
         cryptoHolding: null,
         walletPublicId: null,
@@ -1418,10 +1442,10 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
         marketStatus,
         portfolios: basePortfolios,
         selectedPortfolio: null,
-        security: symbol ? await client.getSecurity(symbol) : null,
+        security: symbol ? await client.getSecurity(symbol, instrumentKind) : null,
         position: null,
         buyingPower: 0,
-        instrumentKind: "STOCK" as const,
+        instrumentKind,
         cryptoAsset: null,
         cryptoHolding: null,
         walletPublicId: null,
@@ -1431,12 +1455,13 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
     await rememberSelectedTerminalPortfolio(user, portfolioId);
     const [selectedPortfolio, security, portfolio] = await Promise.all([
       getTerminalPortfolioForUser(user, portfolioId),
-      symbol ? client.getSecurity(symbol) : Promise.resolve(null),
+      symbol ? client.getSecurity(symbol, instrumentKind) : Promise.resolve(null),
       getLocalPortfolioSnapshot(portfolioId),
     ]);
     const position =
       security && portfolio
-        ? (portfolio.holdings.find((h) => h.symbol === security.symbol) ?? null)
+        ? (portfolio.holdings.find((h) => h.symbol === security.symbol
+          && (h.instrumentKind ?? "STOCK") === instrumentKind) ?? null)
         : null;
 
     return {
@@ -1456,7 +1481,7 @@ export const fetchQuickTradeContext = createServerFn({ method: "GET" })
       security,
       position,
       buyingPower: portfolio.buyingPower,
-      instrumentKind: "STOCK" as const,
+      instrumentKind,
       cryptoAsset: null,
       cryptoHolding: null,
       walletPublicId: null,

@@ -631,30 +631,42 @@ export async function getPaperSecurityContext(user: RobinhoodUser, symbol: strin
   };
 }
 
-export async function getPaperQuickTradeContext(user: RobinhoodUser, symbol: string | null, requestedId: string | undefined, client: TseMarketClient) {
+export async function getPaperQuickTradeContext(
+  user: RobinhoodUser,
+  symbol: string | null,
+  requestedId: string | undefined,
+  client: TseMarketClient,
+  instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK",
+) {
   const state = await readState(user.id);
   const active = activePortfolios(state);
   const portfolioId = requestedId ?? state.selectedPortfolioId;
   const selected = active.find((portfolio) => portfolio.id === portfolioId) ?? null;
   const [security, marketStatus, quotes] = await Promise.all([
-    symbol ? client.getSecurity(symbol, "STOCK") : Promise.resolve(null),
+    symbol ? client.getSecurity(symbol, instrumentKind) : Promise.resolve(null),
     client.getMarketStatus(),
     fetchQuotes(active, client),
   ]);
   const portfolios = active.map((portfolio) => {
     const summary = summaryFor(state, portfolio, user.id, quotes);
-    const holding = symbol ? portfolio.holdings.find((row) => row.symbol === symbol && row.instrumentKind === "STOCK") : null;
+    const holding = symbol && instrumentKind !== "FUTURES"
+      ? portfolio.holdings.find((row) => row.symbol === symbol && row.instrumentKind === instrumentKind)
+      : null;
     return { ...summary, buyingPower: summary.buyingPower ?? 0, holdingQuantity: holding?.quantity ?? 0 };
   });
   return {
     mode: client.mode,
+    paperTradingEnabled: true,
     marketStatus,
     portfolios,
     selectedPortfolio: selected ? summaryFor(state, selected, user.id, quotes) : null,
     security,
-    position: selected && symbol ? buildSnapshot(state, selected, quotes).holdings.find((holding) => holding.symbol === symbol && (holding.instrumentKind ?? "STOCK") === "STOCK") ?? null : null,
+    position: selected && symbol && instrumentKind !== "FUTURES"
+      ? buildSnapshot(state, selected, quotes).holdings.find((holding) => holding.symbol === symbol
+        && (holding.instrumentKind ?? "STOCK") === instrumentKind) ?? null
+      : null,
     buyingPower: selected ? summaryFor(state, selected, user.id, quotes).buyingPower ?? 0 : 0,
-    instrumentKind: "STOCK" as const,
+    instrumentKind,
     cryptoAsset: null,
     cryptoHolding: null,
     walletPublicId: null,
