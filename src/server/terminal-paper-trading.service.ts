@@ -362,6 +362,7 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
   const instruments = new Map<string, { symbol: string; kind: "STOCK" | "BOND" }>();
   for (const order of orders) instruments.set(quoteKey(order.symbol, order.instrumentKind === "BOND" ? "BOND" : "STOCK"), { symbol: order.symbol, kind: order.instrumentKind === "BOND" ? "BOND" : "STOCK" });
   const quotes = new Map<string, SecuritySummary | null>(await Promise.all([...instruments].map(async ([key, instrument]) => [key, await client.getQuote(instrument.symbol, instrument.kind).catch(() => null)] as const)));
+  const purchasedStocks = new Set<string>();
   await updateState(userId, (current) => {
     let changed = false;
     for (const order of current.orders) {
@@ -373,6 +374,9 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
       try {
         const portfolio = getPortfolio(current, order.portfolioId);
         applyFill(current, portfolio, order, quote.lastPrice);
+        if (order.instrumentKind === "STOCK" && order.side === "buy") {
+          purchasedStocks.add(order.symbol);
+        }
         changed = true;
       } catch {
         // Leave the order open for a later quote/reconciliation if its reserve is inconsistent.
@@ -380,6 +384,14 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
     }
     return { value: undefined, changed };
   });
+  if (purchasedStocks.size > 0) {
+    const { maybeAddPaperStockPurchaseToWatchlist } = await import(
+      "@/server/terminal-watchlist-preferences.service"
+    );
+    await Promise.all([...purchasedStocks].map((symbol) =>
+      maybeAddPaperStockPurchaseToWatchlist(userId, symbol),
+    ));
+  }
 }
 
 function orderPreview(state: PaperState, portfolio: PaperPortfolio, input: OrderPreviewInput, security: SecurityDetail | null, marketStatus: Awaited<ReturnType<TseMarketClient["getMarketStatus"]>>["status"]): OrderPreviewResult {
@@ -519,7 +531,8 @@ export async function submitPaperOrder(user: RobinhoodUser, input: OrderPreviewI
   if (!preview.ok) return { ok: false as const, errors: preview.errors, code: "validation" as const };
   if (!security || security.lastPrice <= 0) return { ok: false as const, errors: ["A current market quote is unavailable."], code: "unavailable" as const };
 
-  return updateState<SubmitOrderResult>(user.id, (state) => {
+  let purchasedStockSymbol: string | null = null;
+  const result = await updateState<SubmitOrderResult>(user.id, (state) => {
     const prior = input.clientKey ? state.orders.find((order) => order.clientKey === input.clientKey && order.portfolioId === input.portfolioId) : null;
     if (prior) return { value: { ok: true as const, order: prior }, changed: false };
     let portfolio: PaperPortfolio;
@@ -554,9 +567,19 @@ export async function submitPaperOrder(user: RobinhoodUser, input: OrderPreviewI
     };
     state.orders.unshift(order);
     const crossesNow = input.type === "limit" && input.limitPrice != null && (input.side === "buy" ? security.lastPrice <= input.limitPrice : security.lastPrice >= input.limitPrice);
-    if (input.type === "market" || crossesNow) applyFill(state, portfolio, order, security.lastPrice);
+    if (input.type === "market" || crossesNow) {
+      applyFill(state, portfolio, order, security.lastPrice);
+      if (kind === "STOCK" && input.side === "buy") purchasedStockSymbol = symbol;
+    }
     return { value: { ok: true as const, order } };
   });
+  if (purchasedStockSymbol) {
+    const { maybeAddPaperStockPurchaseToWatchlist } = await import(
+      "@/server/terminal-watchlist-preferences.service"
+    );
+    await maybeAddPaperStockPurchaseToWatchlist(user.id, purchasedStockSymbol);
+  }
+  return result;
 }
 
 export async function cancelPaperOrder(user: RobinhoodUser, portfolioId: string, orderId: string): Promise<CancelOrderResult> {

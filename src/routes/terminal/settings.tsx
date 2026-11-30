@@ -1,13 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowDownToLine, Clock3 } from "lucide-react";
+import { ArrowDownToLine, Clock3, Eye } from "lucide-react";
 import {
   fetchTerminalCurrentAccountSettingsFn,
+  setTerminalAutoAddPurchasedStocksToWatchlistFn,
   setTerminalDefaultDepositPortfolioFn,
 } from "@/lib/terminal/business-account.functions";
 
 const OLDEST_ACTIVE_PORTFOLIO = "__oldest_active_portfolio__";
-const SETTINGS_SECTIONS = [{ id: "deposits", label: "Deposits" }] as const;
+const SETTINGS_SECTIONS = [
+  { id: "deposits", label: "Deposits", icon: ArrowDownToLine },
+  { id: "watchlist", label: "Watchlist", icon: Eye },
+] as const;
 
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
@@ -19,6 +23,7 @@ type CurrentAccountSettings = {
   defaultDepositPortfolioId: string | null;
   meridianAccountNumberLast4: string | null;
   meridianRecipientName: string | null;
+  autoAddPurchasedStocksToWatchlist: boolean;
 };
 
 export const Route = createFileRoute("/terminal/settings")({
@@ -39,6 +44,9 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
   );
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+  const [autoAddStocks, setAutoAddStocks] = useState(settings.autoAddPurchasedStocksToWatchlist);
+  const [savingWatchlist, setSavingWatchlist] = useState(false);
+  const [watchlistSaveState, setWatchlistSaveState] = useState<"idle" | "saved" | "error">("idle");
 
   const updateDefaultPortfolio = async (value: string) => {
     const previousValue = selectedPortfolioId;
@@ -60,6 +68,22 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
     }
   };
 
+  const updateAutoAddStocks = async (enabled: boolean) => {
+    const previousValue = autoAddStocks;
+    setAutoAddStocks(enabled);
+    setSavingWatchlist(true);
+    setWatchlistSaveState("idle");
+    try {
+      await setTerminalAutoAddPurchasedStocksToWatchlistFn({ data: { enabled } });
+      setWatchlistSaveState("saved");
+    } catch {
+      setAutoAddStocks(previousValue);
+      setWatchlistSaveState("error");
+    } finally {
+      setSavingWatchlist(false);
+    }
+  };
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 py-8 sm:py-10">
       <header className="space-y-2">
@@ -77,6 +101,7 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
           <ul className="space-y-1">
             {SETTINGS_SECTIONS.map((section) => {
               const selected = activeSection === section.id;
+              const SectionIcon = section.icon;
               return (
                 <li key={section.id}>
                   <button
@@ -89,7 +114,7 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                         : "border-transparent text-[var(--terminal-muted)] hover:bg-[var(--terminal-surface-2)] hover:text-[var(--terminal-text)]"
                     }`}
                   >
-                    <ArrowDownToLine className="size-[18px] shrink-0" aria-hidden />
+                    <SectionIcon className="size-[18px] shrink-0" aria-hidden />
                     <span>{section.label}</span>
                   </button>
                 </li>
@@ -204,6 +229,67 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                     </p>
                   ) : null}
                 </section>
+              </div>
+            </div>
+          ) : null}
+          {activeSection === "watchlist" ? (
+            <div>
+              <header className="mb-6 space-y-1.5">
+                <h2 className="text-[20px] font-medium tracking-tight sm:text-[22px]">Watchlist</h2>
+                <p className="text-[13px] text-[var(--terminal-muted)] sm:text-[14px]">
+                  Choose how purchases from this {settings.accountType.toLowerCase()} account appear in your watchlist.
+                </p>
+              </header>
+
+              <div className="max-w-3xl rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-5">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[var(--terminal-surface-2)] text-[var(--terminal-green)]">
+                      <Eye className="size-5" aria-hidden />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-[14px] font-medium leading-5 text-[var(--terminal-text)] sm:text-[15px]">
+                        Automatically add purchased stocks
+                      </h3>
+                      <p className="mt-1 text-[12px] leading-4 text-[var(--terminal-muted)] sm:text-[13px]">
+                        Add a stock to your watchlist when a buy order fills.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoAddStocks}
+                    aria-label="Automatically add purchased stocks to watchlist"
+                    disabled={savingWatchlist}
+                    onClick={() => void updateAutoAddStocks(!autoAddStocks)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--terminal-bg)] disabled:cursor-wait disabled:opacity-70 ${
+                      autoAddStocks ? "bg-[var(--terminal-green)]" : "bg-[var(--terminal-border)]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block size-5 rounded-full bg-white shadow-sm transition-transform ${
+                        autoAddStocks ? "translate-x-[22px]" : "translate-x-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="mt-4 border-t border-[var(--terminal-border)] pt-3 text-[11px] leading-4 text-[var(--terminal-muted)]">
+                  This setting applies to purchases from this account. Your watchlist is shared across accounts.
+                </p>
+                {savingWatchlist || watchlistSaveState !== "idle" ? (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className={`mt-3 text-[11px] ${watchlistSaveState === "error" ? "text-[var(--terminal-red)]" : "text-[var(--terminal-muted)]"}`}
+                  >
+                    {savingWatchlist
+                      ? "Saving…"
+                      : watchlistSaveState === "saved"
+                        ? "Saved for this account."
+                        : "Could not save this setting. Please try again."}
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : null}

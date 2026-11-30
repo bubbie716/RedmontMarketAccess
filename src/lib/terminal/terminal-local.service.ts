@@ -530,6 +530,27 @@ export async function addLocalWatchlistSymbol(
   }
 }
 
+/** Add a filled stock purchase to the user's default watchlist without loading quotes. */
+export async function addPurchasedStockToDefaultWatchlist(
+  userId: string,
+  symbol: string,
+): Promise<void> {
+  const normalized = normalizeTerminalSymbol(symbol);
+  if (!normalized) return;
+
+  const prisma = await requirePrisma();
+  try {
+    const watchlistId = await ensureDefaultWatchlist(userId);
+    await prisma.terminalWatchlistItem.upsert({
+      where: { watchlistId_symbol: { watchlistId, symbol: normalized } },
+      create: { watchlistId, symbol: normalized },
+      update: {},
+    });
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
 export async function removeLocalWatchlistSymbol(
   userId: string,
   symbol: string,

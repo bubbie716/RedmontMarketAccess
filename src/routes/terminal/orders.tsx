@@ -172,6 +172,32 @@ function TerminalActivityPage() {
     () => filterOrders(customerOrders, { status, side }),
     [customerOrders, status, side],
   );
+  const hasPendingLiveFuturesOrder = tab === "orders"
+    && mode === "live"
+    && customerOrders.some((order) =>
+      order.instrumentKind === "FUTURES" && (order.status === "open" || order.status === "partial"),
+    );
+
+  useEffect(() => {
+    if (!hasPendingLiveFuturesOrder) return;
+    const intervalId = window.setInterval(() => {
+      void router.invalidate();
+    }, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, [hasPendingLiveFuturesOrder, router]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const latest = customerOrders.find((order) => order.id === selected.id);
+    if (
+      latest
+      && (latest.status !== selected.status
+        || latest.filledQuantity !== selected.filledQuantity
+        || latest.updatedAt !== selected.updatedAt)
+    ) {
+      setSelected(latest);
+    }
+  }, [customerOrders, selected]);
 
   if (dedicatedScheduledDetail) return <Outlet />;
 

@@ -382,8 +382,8 @@ function parseStockRows(value: unknown): JsonObject[] {
 
 function mapExternalStatus(value: unknown): ExternalTseOrderSnapshot["status"] {
   const status = String(value ?? "").trim().toLowerCase();
-  if (status === "filled") return "filled";
-  if (status === "partial" || status === "partially_filled") return "partial";
+  if (["filled", "executed", "complete", "completed"].includes(status)) return "filled";
+  if (["partial", "partially_filled", "partially-filled", "partially filled"].includes(status)) return "partial";
   if (["cancelled", "canceled", "expired"].includes(status)) return "cancelled";
   if (["rejected", "failed"].includes(status)) return "rejected";
   return "open";
@@ -403,8 +403,8 @@ function mapExternalOrder(value: unknown): ExternalTseOrderSnapshot | null {
     id,
     status: mapExternalStatus(field(row, "status", "state")),
     quantity: numeric(field(row, "original_qty", "originalQty", "quantity")),
-    filledQuantity: numeric(field(row, "filled_qty", "filledQty", "filled_quantity")),
-    averageFillPrice: numeric(field(row, "avg_fill_price", "avgFillPrice", "average_fill_price")),
+    filledQuantity: numeric(field(row, "filled_qty", "filledQty", "filled_quantity", "filledQuantity", "executed_qty", "executedQty", "cum_qty")),
+    averageFillPrice: numeric(field(row, "avg_fill_price", "avgFillPrice", "average_fill_price", "filled_avg_price", "average_price", "avg_price")),
     rejectReason: text(field(row, "rejection_reason", "rejectReason", "rejectionReason")),
     updatedAt: parsedTime && Number.isFinite(parsedTime.getTime()) ? parsedTime.toISOString() : null,
   };

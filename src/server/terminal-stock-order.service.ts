@@ -881,6 +881,17 @@ async function applyExternalSnapshot(
       fee: result.newFill.fee,
       status: result.row.status,
     });
+
+    if (result.row.instrumentKind === "STOCK" && result.row.side === "BUY") {
+      const { maybeAddPurchasedStockToWatchlist } = await import(
+        "@/server/terminal-watchlist-preferences.service"
+      );
+      await maybeAddPurchasedStockToWatchlist(
+        result.row.createdByUserId,
+        result.portfolioId,
+        result.row.symbol,
+      );
+    }
   }
   return { orderId, portfolioId: result.portfolioId, newFill: result.newFill, row: result.row };
 }

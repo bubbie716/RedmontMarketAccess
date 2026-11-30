@@ -241,6 +241,7 @@ export async function getTerminalDepositPreferenceSettings(
   defaultDepositPortfolioId: string | null;
   meridianAccountNumberLast4: string | null;
   meridianRecipientName: string | null;
+  autoAddPurchasedStocksToWatchlist: boolean;
 }> {
   const prisma = await requirePrisma();
   try {
@@ -253,6 +254,7 @@ export async function getTerminalDepositPreferenceSettings(
           defaultDepositPortfolioId: true,
           meridianAccountNumberLast4: true,
           meridianRecipientName: true,
+          autoAddPurchasedStocksToWatchlist: true,
           portfolios: {
             where: { status: "ACTIVE" },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -273,6 +275,7 @@ export async function getTerminalDepositPreferenceSettings(
             : null,
           meridianAccountNumberLast4: account.meridianAccountNumberLast4,
           meridianRecipientName: account.meridianRecipientName,
+          autoAddPurchasedStocksToWatchlist: account.autoAddPurchasedStocksToWatchlist,
         };
       }
     }
@@ -284,6 +287,7 @@ export async function getTerminalDepositPreferenceSettings(
           defaultDepositPortfolioId: true,
           meridianAccountNumberLast4: true,
           meridianRecipientName: true,
+          autoAddPurchasedStocksToWatchlist: true,
         },
       }),
       prisma.terminalPortfolio.findMany({
@@ -309,7 +313,36 @@ export async function getTerminalDepositPreferenceSettings(
         : null,
       meridianAccountNumberLast4: settings?.meridianAccountNumberLast4 ?? null,
       meridianRecipientName: settings?.meridianRecipientName ?? null,
+      autoAddPurchasedStocksToWatchlist: settings?.autoAddPurchasedStocksToWatchlist ?? true,
     };
+  } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function setTerminalAutoAddPurchasedStocksToWatchlist(
+  user: RobinhoodUser,
+  enabled: boolean,
+  businessAccountId: string | null,
+): Promise<void> {
+  const prisma = await requirePrisma();
+  try {
+    if (businessAccountId) {
+      const updated = await prisma.terminalBusinessAccount.updateMany({
+        where: { id: businessAccountId, ownerUserId: user.id },
+        data: { autoAddPurchasedStocksToWatchlist: enabled },
+      });
+      if (updated.count !== 1) {
+        throw new TerminalPortfolioAccessError("Business account not found or access denied");
+      }
+      return;
+    }
+
+    await prisma.userTerminalSettings.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, autoAddPurchasedStocksToWatchlist: enabled },
+      update: { autoAddPurchasedStocksToWatchlist: enabled },
+    });
   } catch (error) {
     mapDbError(error);
   }

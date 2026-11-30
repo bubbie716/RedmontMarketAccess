@@ -747,6 +747,7 @@ model TerminalBusinessAccount {
   selectedBy UserTerminalSettings[]
   defaultDepositPortfolioId String?                 @unique
   defaultDepositPortfolio   TerminalPortfolio?      @relation("BusinessDefaultDepositPortfolio", fields: [defaultDepositPortfolioId], references: [id], onDelete: SetNull)
+  autoAddPurchasedStocksToWatchlist Boolean          @default(true)
   meridianAccountNumberEncrypted String?
   meridianAccountNumberLast4     String? @db.VarChar(4)
   meridianRecipientName          String?
@@ -971,6 +972,7 @@ model UserTerminalSettings {
   lastSelectedPortfolioId String?
   defaultDepositPortfolioId String?  @unique
   activeBusinessAccountId String?
+  autoAddPurchasedStocksToWatchlist Boolean @default(true)
   meridianAccountNumberEncrypted String?
   meridianAccountNumberLast4     String? @db.VarChar(4)
   meridianRecipientName          String?

@@ -1,5 +1,5 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
 import { WatchlistPanel } from "@/components/terminal/watchlist";
 import {
@@ -37,6 +37,7 @@ function TerminalHomePage() {
     paperTradingEnabled,
   } = Route.useLoaderData();
   const navigate = useNavigate();
+  const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [quickTradeOpen, setQuickTradeOpen] = useState(false);
   const tradeButtonRef = useRef<HTMLButtonElement>(null);
@@ -53,6 +54,17 @@ function TerminalHomePage() {
   } = dashboard;
 
   const greetingName = userDisplayName?.trim() || "there";
+  const hasPendingLiveFuturesOrder = !paperTradingEnabled && recentOrders.some((order) =>
+    order.instrumentKind === "FUTURES" && (order.status === "open" || order.status === "partial"),
+  );
+
+  useEffect(() => {
+    if (!hasPendingLiveFuturesOrder) return;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") void router.invalidate();
+    }, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, [hasPendingLiveFuturesOrder, router]);
 
   return (
     <div className="min-w-0 space-y-10 overflow-x-clip">
