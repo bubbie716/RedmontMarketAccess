@@ -56,6 +56,9 @@ export const setTerminalMeridianAccountFn = createServerFn({ method: "POST" })
   .validator((input: { accountNumber: string | null }) => input)
   .handler(async ({ data }) => {
     const user = await requireBusinessAccountUser();
+    if (data.accountNumber !== null) {
+      throw new Error("Meridian account linking is coming soon.");
+    }
     const [
       { getTerminalAccountSwitcherContext },
       { isPaperTradingEnabled },

@@ -1141,7 +1141,7 @@ export async function createManualWithdrawalRequest(
     : null;
   if (destination === "MERIDIAN" && (!meridianLink?.accountNumberEncrypted || !meridianLink.last4)) {
     throw new CashManagementError(
-      "Link a Meridian account in Settings before choosing this withdrawal destination.",
+      "Meridian account linking is coming soon.",
       "MERIDIAN_ACCOUNT_NOT_LINKED",
     );
   }

@@ -1199,7 +1199,7 @@ function WithdrawalDialog({
               </div>
               {!meridianOption.meridianAvailable ? (
                 <p className="text-[11px] text-[var(--terminal-muted)]">
-                  Link a Meridian account in Settings to enable bank withdrawals for this account.
+                  Meridian account linking is coming soon.
                 </p>
               ) : null}
             </fieldset>
