@@ -639,6 +639,7 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
       listLocalPortfolioActivity,
     } = await import("@/lib/terminal/terminal-local.service");
     const { valueLocalPortfolio } = await import("@/server/terminal-market-data.service");
+    const { addPortfolioHistory } = await import("@/server/terminal-portfolio-history.service");
 
     const client = getTseClient({ userId: user.id });
     const portfolios = await listAccessibleTerminalPortfolios(user);
@@ -680,6 +681,7 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
       listLocalPortfolioActivity(portfolioId),
     ]);
     const valuedPortfolio = await valueLocalPortfolio(portfolio, client);
+    const portfolioWithHistory = await addPortfolioHistory(valuedPortfolio, client);
     const selectedPortfolioWithValue = {
       ...selectedPortfolio,
       totalValue: valuedPortfolio.totalValue,
@@ -693,7 +695,7 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
       mode: client.mode,
       portfolios,
       selectedPortfolio: selectedPortfolioWithValue,
-      portfolio: valuedPortfolio,
+      portfolio: portfolioWithHistory,
       crypto: null,
       orders: orders.filter((order) => !isPublicCryptoOrder(order)),
       activity: activity.filter((row) => !isPublicCryptoActivity(row)),
