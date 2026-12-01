@@ -254,8 +254,6 @@ function TerminalPortfolioDetailPage() {
       <PortfolioChart
         seriesByRange={portfolio.seriesByRange}
         equityValue={portfolio.totalValue}
-        dayChange={portfolio.dayChange}
-        dayChangePercent={portfolio.dayChangePercent}
         valuationAvailable={portfolio.valuationAvailable}
         range={range}
         onRangeChange={(next) => {

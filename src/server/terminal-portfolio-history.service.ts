@@ -4,6 +4,10 @@ import type {
   TerminalChartRange,
   TseMarketClient,
 } from "@/lib/terminal/types";
+import {
+  buildChartBucketsForRange,
+  computePeriodChangePercent,
+} from "@/lib/account/portfolio-chart-series";
 import { prisma } from "@/server/db";
 
 type MarketInstrumentKind = "STOCK" | "BOND" | "FUTURES";
@@ -32,6 +36,10 @@ const RANGE_MS: Partial<Record<TerminalChartRange, number>> = {
   "1Y": 365 * 24 * 60 * 60_000,
 };
 const MAX_CHART_POINTS = 900;
+
+type HistoryOptions = {
+  ranges?: TerminalChartRange[];
+};
 
 function instrumentKey(instrument: Instrument): string {
   return `${instrument.kind}:${instrument.symbol.toUpperCase()}`;
@@ -221,6 +229,7 @@ function makeRangeSeries(input: {
 export async function addPortfolioHistory(
   snapshot: PortfolioSnapshot,
   client: TseMarketClient,
+  options: HistoryOptions = {},
 ): Promise<PortfolioSnapshot> {
   if (!snapshot.valuationAvailable || snapshot.totalValue == null) return snapshot;
   // Crypto history is handled by its own ledger and price source; don't show a partial total.
@@ -317,7 +326,7 @@ export async function addPortfolioHistory(
     ) > 1e-6)) {
       // Do not render a misleading cash-only history when local fills don't
       // reconstruct the current holdings exactly.
-      return snapshot;
+      return { ...snapshot, dayChange: null, dayChangePercent: null };
     }
 
     const cashPoints: CashPoint[] = ledgerRows.map((row) => ({
@@ -351,15 +360,26 @@ export async function addPortfolioHistory(
     const recentWeekKeys = new Set(events
       .filter((event) => event.at >= now - RANGE_MS["1W"]!)
       .map((event) => instrumentKey({ symbol: event.symbol, kind: event.instrumentKind })));
-    const requests = [...instruments.entries()].flatMap(([key, instrument]) => ([
-      ...(currentInstrumentKeys.has(key) || recentDayKeys.has(key)
-        ? [{ instrument, range: "1D" as const }]
-        : []),
-      ...(currentInstrumentKeys.has(key) || recentWeekKeys.has(key)
-        ? [{ instrument, range: "1W" as const }]
-        : []),
-      { instrument, range: "ALL" as const },
-    ]));
+    const requestedRanges = options.ranges ?? RANGES;
+    const needsLongHistory = requestedRanges.some((range) =>
+      range !== "1D" && range !== "1W",
+    );
+    const requests = [...instruments.entries()].flatMap(([key, instrument]) => {
+      const current = currentInstrumentKeys.has(key);
+      const dayHistory = requestedRanges.includes("1D") && (current || recentDayKeys.has(key));
+      const weekHistory = requestedRanges.includes("1W") && (current || recentWeekKeys.has(key));
+      const needed = new Set<TerminalChartRange>();
+      if (dayHistory) {
+        needed.add("1D");
+        needed.add("1W");
+      }
+      if (weekHistory) {
+        needed.add("1W");
+        needed.add("ALL");
+      }
+      if (needsLongHistory) needed.add("ALL");
+      return [...needed].map((range) => ({ instrument, range }));
+    });
     const candles = await mapWithConcurrency(requests, 6, async ({ instrument, range }) => {
       try {
         return {
@@ -378,18 +398,43 @@ export async function addPortfolioHistory(
       history.set(result.key, ranges);
     }
 
-    const seriesByRange = Object.fromEntries(RANGES.map((range) => [range, makeRangeSeries({
+    const seriesByRange = Object.fromEntries(RANGES.map((range) => [
       range,
-      now,
-      currentValue: snapshot.totalValue!,
-      cashBalance: snapshot.cashBalance,
-      events,
-      cashPoints,
-      history,
-    })])) as Record<TerminalChartRange, PricePoint[]>;
+      requestedRanges.includes(range)
+        ? makeRangeSeries({
+            range,
+            now,
+            currentValue: snapshot.totalValue!,
+            cashBalance: snapshot.cashBalance,
+            events,
+            cashPoints,
+            history,
+          })
+        : [],
+    ])) as Record<TerminalChartRange, PricePoint[]>;
+    const dailySeries = seriesByRange["1D"].map((point) => ({
+      t: point.t,
+      at: point.t,
+      v: point.v,
+    }));
+    const dailyBuckets = dailySeries.length > 0
+      ? buildChartBucketsForRange(dailySeries, "1D", new Date(now), snapshot.totalValue)
+      : [];
+    const dailyStartValue = dailyBuckets[0]?.v;
+    const dailyEndValue = dailyBuckets[dailyBuckets.length - 1]?.v;
+    const dayChange = dailyStartValue == null || dailyEndValue == null
+      ? null
+      : Number((dailyEndValue - dailyStartValue).toFixed(2));
 
-    return { ...snapshot, seriesByRange };
+    return {
+      ...snapshot,
+      dayChange,
+      dayChangePercent: dailyStartValue == null || dailyEndValue == null
+        ? null
+        : computePeriodChangePercent(dailyStartValue, dailyEndValue),
+      seriesByRange,
+    };
   } catch {
-    return snapshot;
+    return { ...snapshot, dayChange: null, dayChangePercent: null };
   }
 }

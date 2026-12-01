@@ -260,7 +260,9 @@ function buildFixedIntervalBuckets(
       at: bucketStart,
       startAt: bucketStart,
       endAt: bucketEnd,
-      v: bucketValueAt(sorted, bucketEnd, isLast, liveEndValue),
+      // Each point is the value at the timestamp shown on the chart. The final
+      // bucket may use the live portfolio total so its endpoint is current.
+      v: bucketValueAt(sorted, bucketStart, isLast, liveEndValue),
     });
     bucketStart += intervalMs;
   }

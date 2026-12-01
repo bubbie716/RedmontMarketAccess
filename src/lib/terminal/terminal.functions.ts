@@ -171,6 +171,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
   const { valueLocalPortfolio, quoteWatchlistItems } = await import(
     "@/server/terminal-market-data.service"
   );
+  const { addPortfolioHistory } = await import("@/server/terminal-portfolio-history.service");
   const { getHomeCashManagementOverview } = await import(
     "@/server/terminal-cash-management.service"
   );
@@ -196,14 +197,15 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
     const valuedPortfolios = await Promise.all(portfolios.map(async (portfolio) => {
       const snapshot = await getLocalPortfolioSnapshot(portfolio.id);
       const valued = await valueLocalPortfolio(snapshot, client);
+      const withDailyHistory = await addPortfolioHistory(valued, client, { ranges: ["1D"] });
       return {
         ...portfolio,
-        totalValue: valued.totalValue,
-        dayChange: valued.dayChange,
-        dayChangePercent: valued.dayChangePercent,
-        valuationAvailable: valued.valuationAvailable,
-        cashBalance: valued.cashBalance,
-        buyingPower: valued.buyingPower,
+        totalValue: withDailyHistory.totalValue,
+        dayChange: withDailyHistory.dayChange,
+        dayChangePercent: withDailyHistory.dayChangePercent,
+        valuationAvailable: withDailyHistory.valuationAvailable,
+        cashBalance: withDailyHistory.cashBalance,
+        buyingPower: withDailyHistory.buyingPower,
       };
     }));
 
@@ -684,12 +686,12 @@ export const fetchTerminalPortfolio = createServerFn({ method: "GET" })
     const portfolioWithHistory = await addPortfolioHistory(valuedPortfolio, client);
     const selectedPortfolioWithValue = {
       ...selectedPortfolio,
-      totalValue: valuedPortfolio.totalValue,
-      dayChange: valuedPortfolio.dayChange,
-      dayChangePercent: valuedPortfolio.dayChangePercent,
-      valuationAvailable: valuedPortfolio.valuationAvailable,
-      cashBalance: valuedPortfolio.cashBalance,
-      buyingPower: valuedPortfolio.buyingPower,
+      totalValue: portfolioWithHistory.totalValue,
+      dayChange: portfolioWithHistory.dayChange,
+      dayChangePercent: portfolioWithHistory.dayChangePercent,
+      valuationAvailable: portfolioWithHistory.valuationAvailable,
+      cashBalance: portfolioWithHistory.cashBalance,
+      buyingPower: portfolioWithHistory.buyingPower,
     };
     return {
       mode: client.mode,

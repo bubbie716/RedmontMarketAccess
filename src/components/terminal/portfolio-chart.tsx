@@ -17,14 +17,14 @@ import { RangeSelector } from "@/components/terminal/range-selector";
 import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
 import {
   attachPointDates,
+  bucketsToDisplaySeries,
   buildChartBucketsForRange,
-  buildDisplaySeriesForRange,
   computePeriodChangePercent,
   detectSeriesResolution,
   getChartLineType,
-  getPeriodBoundaryValues,
   getSeriesValueBounds,
   PORTFOLIO_CHART_MARGIN,
+  type PortfolioChartBucket,
   type PortfolioChartPoint,
   type PortfolioTimeRange,
 } from "@/lib/account/portfolio-chart-series";
@@ -48,6 +48,7 @@ function toDatedSeries(data: PricePoint[]): PortfolioChartPoint[] {
 
 function InteractiveTerminalChart({
   data,
+  buckets,
   range,
   positive,
   heightClass,
@@ -56,6 +57,7 @@ function InteractiveTerminalChart({
   formatDelta,
 }: {
   data: PricePoint[];
+  buckets?: PortfolioChartBucket[];
   range: TerminalChartRange;
   positive: boolean;
   heightClass: string;
@@ -79,22 +81,20 @@ function InteractiveTerminalChart({
     [datedSeries],
   );
   const chartBuckets = useMemo(
-    () => buildChartBucketsForRange(datedSeries, timeRange),
-    [datedSeries, timeRange],
+    () => buckets ?? buildChartBucketsForRange(datedSeries, timeRange),
+    [buckets, datedSeries, timeRange],
   );
   const displaySeries = useMemo(
-    () => buildDisplaySeriesForRange(datedSeries, timeRange),
-    [datedSeries, timeRange],
+    () => bucketsToDisplaySeries(chartBuckets),
+    [chartBuckets],
   );
   const chartLineType = useMemo(
     () => getChartLineType(timeRange, seriesResolution),
     [seriesResolution, timeRange],
   );
   const bounds = useMemo(() => getSeriesValueBounds(displaySeries), [displaySeries]);
-  const { startValue: periodStartValue, endValue: periodEndValue } = useMemo(
-    () => getPeriodBoundaryValues(datedSeries, timeRange),
-    [datedSeries, timeRange],
-  );
+  const periodStartValue = chartBuckets[0]?.v ?? 0;
+  const periodEndValue = chartBuckets[chartBuckets.length - 1]?.v ?? 0;
 
   const { selection, isSelecting } = usePortfolioChartRangeSelection({
     containerRef: chartContainerRef,
@@ -240,8 +240,6 @@ function InteractiveTerminalChart({
 export function PortfolioChart({
   seriesByRange,
   equityValue,
-  dayChange,
-  dayChangePercent,
   valuationAvailable,
   className,
   range: controlledRange,
@@ -249,8 +247,6 @@ export function PortfolioChart({
 }: {
   seriesByRange: Record<TerminalChartRange, PricePoint[]>;
   equityValue: number | null;
-  dayChange: number | null;
-  dayChangePercent: number | null;
   valuationAvailable: boolean;
   className?: string;
   range?: TerminalChartRange;
@@ -260,26 +256,27 @@ export function PortfolioChart({
   const range = controlledRange ?? localRange;
   const setRange = onRangeChange ?? setLocalRange;
   const data = useMemo(() => seriesByRange[range] ?? [], [range, seriesByRange]);
+  const chartNow = useMemo(() => new Date(), [data, equityValue, range]);
+  const datedData = useMemo(() => toDatedSeries(data), [data]);
+  const chartBuckets = useMemo(
+    () => buildChartBucketsForRange(
+      datedData,
+      range as PortfolioTimeRange,
+      chartNow,
+      equityValue ?? undefined,
+    ),
+    [chartNow, datedData, equityValue, range],
+  );
   const hasChartSeries = data.length > 0;
   const rangeChange = useMemo(() => {
-    if (range === "1D" && dayChange != null) {
-      return { amount: dayChange, percent: dayChangePercent };
-    }
-    const points = toDatedSeries(data);
-    const { startValue, endValue } = getPeriodBoundaryValues(
-      points,
-      range as PortfolioTimeRange,
-      new Date(),
-      equityValue ?? undefined,
-    );
-    if (data.length === 0 || startValue === 0) {
-      return { amount: dayChange, percent: dayChangePercent };
-    }
+    const startValue = chartBuckets[0]?.v;
+    const endValue = chartBuckets[chartBuckets.length - 1]?.v;
+    if (startValue == null || endValue == null) return { amount: null, percent: null };
     return {
       amount: endValue - startValue,
       percent: computePeriodChangePercent(startValue, endValue),
     };
-  }, [data, dayChange, dayChangePercent, equityValue, range]);
+  }, [chartBuckets]);
   const positive = (rangeChange.amount ?? 0) >= 0;
   const showPerformance = valuationAvailable || hasChartSeries;
 
@@ -302,6 +299,7 @@ export function PortfolioChart({
       {hasChartSeries ? (
         <InteractiveTerminalChart
           data={data}
+          buckets={chartBuckets}
           range={range}
           positive={positive}
           heightClass="h-[220px] sm:h-[260px]"
