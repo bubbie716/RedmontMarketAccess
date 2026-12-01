@@ -16,7 +16,7 @@ export function InstrumentKindBadge({
         className,
       )}
     >
-      {kind === "CRYPTO" ? "Crypto" : kind === "BOND" ? "Bond" : "Stock"}
+      {kind === "CRYPTO" ? "Crypto" : kind === "BOND" ? "Bond" : kind === "FUTURES" ? "Future" : "Stock"}
     </span>
   );
 }

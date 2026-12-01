@@ -138,7 +138,7 @@ function TerminalActivityPage() {
   const cancelScheduleFn = useServerFn(cancelScheduledTradeFn);
   const [selected, setSelected] = useState<OrderRecord | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [scheduleSymbol, setScheduleSymbol] = useState("RDMH");
+  const [scheduleSymbol, setScheduleSymbol] = useState("");
   const dedicatedScheduledDetail = useRouterState({
     select: (state) => state.location.pathname.startsWith("/terminal/orders/scheduled/"),
   });
@@ -148,7 +148,7 @@ function TerminalActivityPage() {
 
   useEffect(() => {
     if (!search.openSchedule || tab !== "scheduled" || !selectedPortfolio) return;
-    setScheduleSymbol(search.scheduleSymbol?.trim().toUpperCase() || "RDMH");
+    setScheduleSymbol(search.scheduleSymbol?.trim().toUpperCase() || "");
     setScheduleOpen(true);
     void navigate({
       search: (prev) => ({ ...prev, openSchedule: undefined, scheduleSymbol: undefined }),
@@ -238,7 +238,7 @@ function TerminalActivityPage() {
               type="button"
               className="rounded-md border border-[var(--terminal-border)] px-3 py-2 text-[12px] min-h-11"
               onClick={() => {
-                setScheduleSymbol("RDMH");
+                setScheduleSymbol("");
                 setScheduleOpen(true);
               }}
             >
