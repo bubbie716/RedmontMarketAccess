@@ -107,13 +107,13 @@ function OpenBusinessAccountPage() {
             maxLength={120}
             autoComplete="organization"
             value={minecraftFirmName}
-            onChange={(event) => setMinecraftFirmName(event.target.value)}
+            onChange={(event) => setMinecraftFirmName(event.target.value.replace(/\s/g, ""))}
             disabled={busy}
             placeholder="Exact firm name in DemocracyCraft"
             className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)] disabled:opacity-60"
           />
           <span className="block text-[12px] leading-relaxed text-[var(--terminal-muted)]">
-            In-game withdrawals from this Business Account will be sent to this firm.
+            Enter the exact firm name without spaces. In-game withdrawals from this Business Account will be sent to this firm.
           </span>
         </label>
 

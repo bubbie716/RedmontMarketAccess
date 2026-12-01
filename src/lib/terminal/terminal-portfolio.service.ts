@@ -334,6 +334,7 @@ export async function setTerminalBusinessFirmName(
     throw new TerminalPortfolioAccessError("Select a Business Account to set its in-game firm name.");
   }
   if (!firmName) throw new Error("In-game firm name is required.");
+  if (/\s/.test(firmName)) throw new Error("In-game firm name cannot contain spaces.");
   if (firmName.length > 120) throw new Error("In-game firm name must be 120 characters or fewer.");
 
   const prisma = await requirePrisma();
@@ -475,6 +476,7 @@ export async function createTerminalBusinessAccount(
   if (!legalName) throw new Error("Legal business name is required.");
   if (legalName.length > 160) throw new Error("Legal business name must be 160 characters or fewer.");
   if (!minecraftFirmName) throw new Error("In-game firm name is required.");
+  if (/\s/.test(minecraftFirmName)) throw new Error("In-game firm name cannot contain spaces.");
   if (minecraftFirmName.length > 120) throw new Error("In-game firm name must be 120 characters or fewer.");
   if (!["LLC", "CORPORATION", "SOLE_PROPRIETORSHIP"].includes(businessType)) {
     throw new Error("Select a business type.");

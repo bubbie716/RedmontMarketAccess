@@ -327,13 +327,13 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                 <label htmlFor="business-in-game-firm-name" className="block space-y-1.5">
                   <span className="text-[12px] font-medium text-[var(--terminal-text)]">In-game firm name</span>
                   <span className="block text-[12px] leading-5 text-[var(--terminal-muted)]">
-                    Enter the exact DemocracyCraft firm name. In-game withdrawal requests from this account will be sent to this firm.
+                    Enter the exact DemocracyCraft firm name without spaces. In-game withdrawal requests from this account will be sent to this firm.
                   </span>
                   <input
                     id="business-in-game-firm-name"
                     value={businessFirmName}
                     onChange={(event) => {
-                      setBusinessFirmName(event.target.value);
+                      setBusinessFirmName(event.target.value.replace(/\s/g, ""));
                       setFirmNameSaveState("idle");
                     }}
                     maxLength={120}
