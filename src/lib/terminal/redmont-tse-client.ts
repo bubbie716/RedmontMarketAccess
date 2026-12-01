@@ -725,8 +725,14 @@ export class RedmontTseClient implements TseClient {
           if (!data) return null;
           const summary = mapBondSummary(data.bond, data.quote);
           if (!summary) return null;
-          const sparkline = await this.getPriceHistory(normalized, "1D", "BOND");
-          const previousClose = sparkline.length > 1 ? sparkline[0]?.v ?? summary.previousClose : summary.previousClose;
+          const [sparkline, sessionHistory] = await Promise.all([
+            this.getPriceHistory(normalized, "1D", "BOND"),
+            this.getPriceHistory(normalized, "1W", "BOND"),
+          ]);
+          const sessionStart = tseTradingDayStart().getTime();
+          const previousClose = sessionHistory
+            .filter((point) => point.t < sessionStart)
+            .at(-1)?.v ?? summary.previousClose;
           const dayChange = summary.lastPrice - previousClose;
           return {
             ...summary,

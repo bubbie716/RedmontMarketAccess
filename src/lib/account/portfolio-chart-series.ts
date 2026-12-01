@@ -1,3 +1,5 @@
+import { tseTradingDayStart } from "@/lib/terminal/trading-hours";
+
 export type PortfolioChartPoint = {
   t: string | number;
   v: number;
@@ -150,7 +152,7 @@ export function getChartLineType(
   return "stepAfter";
 }
 
-/** 1D: midnight today → now. Others: calendar lookback → now. ALL: first source → now. */
+/** 1D: current TSE session start (2 AM ET) → now. Others: calendar lookback → now. */
 export function getRangeWindow(
   range: PortfolioTimeRange,
   sorted: PortfolioChartPoint[],
@@ -165,7 +167,7 @@ export function getRangeWindow(
   }
 
   if (range === "1D") {
-    return { startAt: startOfLocalDay(now).getTime(), endAt };
+    return { startAt: tseTradingDayStart(now).getTime(), endAt };
   }
 
   const lookbackDays = PORTFOLIO_RANGE_DAYS[range];

@@ -262,6 +262,9 @@ export function PortfolioChart({
   const data = useMemo(() => seriesByRange[range] ?? [], [range, seriesByRange]);
   const hasChartSeries = data.length > 0;
   const rangeChange = useMemo(() => {
+    if (range === "1D" && dayChange != null) {
+      return { amount: dayChange, percent: dayChangePercent };
+    }
     const points = toDatedSeries(data);
     const { startValue, endValue } = getPeriodBoundaryValues(
       points,

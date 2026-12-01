@@ -53,7 +53,14 @@ export async function valueLocalPortfolio(
 ): Promise<PortfolioSnapshot> {
   const now = new Date();
   const sessionStart = tseTradingDayStart(now);
-  const [fills, bondCashflows, lifetimeCoupons, lifetimeInvestedRows] = await Promise.all([
+  const [
+    fills,
+    bondCashflows,
+    lifetimeCoupons,
+    lifetimeInvestedRows,
+    sessionCashFlows,
+    sessionPortfolioTransfers,
+  ] = await Promise.all([
     prisma.terminalOrderFill.findMany({
       where: {
         executedAt: { gte: sessionStart, lte: now },
@@ -149,6 +156,24 @@ export async function valueLocalPortfolio(
       WHERE "basisQuantity" > 0
       GROUP BY "symbol", "instrumentKind"
     `,
+    prisma.terminalPortfolioActivity.aggregate({
+      where: {
+        portfolioId: portfolio.portfolioId,
+        kind: { in: ["CASH_DEPOSIT", "CASH_WITHDRAWAL"] },
+        occurredAt: { gte: sessionStart, lte: now },
+      },
+      _sum: { amount: true },
+    }),
+    prisma.terminalCashLedgerEntry.aggregate({
+      where: {
+        portfolioId: portfolio.portfolioId,
+        kind: "ADJUSTMENT",
+        status: "POSTED",
+        source: "customer_portfolio_transfer",
+        createdAt: { gte: sessionStart, lte: now },
+      },
+      _sum: { amount: true },
+    }),
   ]);
 
   const lifetimeInvested = new Map(
@@ -334,12 +359,14 @@ export async function valueLocalPortfolio(
         ) ?? 0);
       }, 0)
     : null;
+  const sessionCashFlowTotal = Number(sessionCashFlows._sum.amount?.toString() ?? 0)
+    + Number(sessionPortfolioTransfers._sum.amount?.toString() ?? 0);
   const dayChange = positionDayChangeTotal == null
     ? null
     : Number((positionDayChangeTotal + [...intradayCouponIncome.values()].reduce(
       (sum, value) => sum + value,
       0,
-    )).toFixed(2));
+    ) + sessionCashFlowTotal).toFixed(2));
   const unrealizedReturn = Number(marketValues.reduce(
     (sum, holding) => sum + (holding.unrealizedReturn ?? 0),
     0,
