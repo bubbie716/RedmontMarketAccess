@@ -19,6 +19,7 @@ import {
   attachPointDates,
   buildChartBucketsForRange,
   buildDisplaySeriesForRange,
+  computePeriodChangePercent,
   detectSeriesResolution,
   getChartLineType,
   getPeriodBoundaryValues,
@@ -261,13 +262,21 @@ export function PortfolioChart({
   const data = useMemo(() => seriesByRange[range] ?? [], [range, seriesByRange]);
   const hasChartSeries = data.length > 0;
   const rangeChange = useMemo(() => {
-    const start = data[0]?.v;
-    const end = data[data.length - 1]?.v;
-    if (start == null || end == null || start === 0) {
+    const points = toDatedSeries(data);
+    const { startValue, endValue } = getPeriodBoundaryValues(
+      points,
+      range as PortfolioTimeRange,
+      new Date(),
+      equityValue ?? undefined,
+    );
+    if (data.length === 0 || startValue === 0) {
       return { amount: dayChange, percent: dayChangePercent };
     }
-    return { amount: end - start, percent: ((end - start) / Math.abs(start)) * 100 };
-  }, [data, dayChange, dayChangePercent]);
+    return {
+      amount: endValue - startValue,
+      percent: computePeriodChangePercent(startValue, endValue),
+    };
+  }, [data, dayChange, dayChangePercent, equityValue, range]);
   const positive = (rangeChange.amount ?? 0) >= 0;
   const showPerformance = valuationAvailable || hasChartSeries;
 

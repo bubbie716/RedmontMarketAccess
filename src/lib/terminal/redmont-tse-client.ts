@@ -18,6 +18,7 @@ import { validateOrderPreview } from "@/lib/terminal/order-validation";
 import { estimateTerminalTradingFee } from "@/lib/terminal/trading-fees";
 import {
   isTseDailyMaintenanceWindow,
+  tseTradingDayStart,
   TSE_DAILY_MAINTENANCE_MESSAGE,
 } from "@/lib/terminal/trading-hours";
 
@@ -700,10 +701,14 @@ export class RedmontTseClient implements TseClient {
       if (!data) return null;
       const summary = mapFuturesSummary(data.contract, data.raw, data.book);
       if (!summary) return null;
-      const candles = await this.getPriceHistory(normalized, "1D", "FUTURES");
-      const previousClose = candles.length > 1
-        ? candles[candles.length - 2]?.v ?? summary.previousClose
-        : summary.previousClose;
+      const [candles, sessionHistory] = await Promise.all([
+        this.getPriceHistory(normalized, "1D", "FUTURES"),
+        this.getPriceHistory(normalized, "1W", "FUTURES"),
+      ]);
+      const sessionStart = tseTradingDayStart().getTime();
+      const previousClose = sessionHistory
+        .filter((point) => point.t < sessionStart)
+        .at(-1)?.v ?? summary.previousClose;
       const dayChange = summary.lastPrice - previousClose;
       return {
         ...summary,

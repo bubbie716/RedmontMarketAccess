@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Copy, Eye, EyeOff, Settings2 } from "lucide-react";
 import { PortfolioChart } from "@/components/terminal/portfolio-chart";
-import { MoneyValue, PriceChange } from "@/components/terminal/money-value";
+import { MoneyValue } from "@/components/terminal/money-value";
 import { AllocationBars, HoldingsTable } from "@/components/terminal/holdings-table";
 import { OrdersList } from "@/components/terminal/orders-list";
 import { ActivityList } from "@/components/terminal/activity-list";
@@ -207,9 +207,6 @@ function TerminalPortfolioDetailPage() {
   const { selectedPortfolio, portfolio, orders, activity, portfolios } = data;
   const hasStockHoldings = portfolio.holdings.length > 0;
   const empty = !hasStockHoldings;
-  const showUnrealized =
-    portfolio.unrealizedReturn !== portfolio.totalReturn ||
-    portfolio.unrealizedReturnPercent !== portfolio.totalReturnPercent;
   const showAllocation = portfolio.holdings.some((holding) => holding.weightPercent != null);
 
   return (
@@ -272,7 +269,7 @@ function TerminalPortfolioDetailPage() {
         }}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <SummaryCard
           label="Equity"
           value={<MoneyValue value={portfolio.equityValue} size="md" />}
@@ -285,30 +282,6 @@ function TerminalPortfolioDetailPage() {
           label="Buying power"
           value={<MoneyValue value={portfolio.buyingPower} size="md" animateOnChange />}
         />
-        <SummaryCard
-          label="Day change"
-          value={<PriceChange amount={portfolio.dayChange} percent={portfolio.dayChangePercent} />}
-        />
-      </div>
-
-      <div className={showUnrealized ? "grid gap-3 sm:grid-cols-2" : "max-w-md"}>
-        <SummaryCard
-          label="Total return"
-          value={
-            <PriceChange amount={portfolio.totalReturn} percent={portfolio.totalReturnPercent} />
-          }
-        />
-        {showUnrealized ? (
-          <SummaryCard
-            label="Unrealized"
-            value={
-              <PriceChange
-                amount={portfolio.unrealizedReturn}
-                percent={portfolio.unrealizedReturnPercent}
-              />
-            }
-          />
-        ) : null}
       </div>
 
       <section className="space-y-6">
