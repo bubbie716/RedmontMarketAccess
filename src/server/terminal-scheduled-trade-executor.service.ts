@@ -13,6 +13,7 @@ import {
   computeNextRunAt,
   isPastEndDate,
 } from "@/lib/terminal/scheduled-trade-schedule";
+import { getScheduledTradeInstrumentDate } from "@/lib/terminal/scheduled-trade-instrument-date";
 import { canAttemptScheduledTrade } from "@/lib/terminal/scheduled-trade-market-session";
 import { validateOrderPreview } from "@/lib/terminal/order-validation";
 import { UnavailableTseClient } from "@/lib/terminal/unavailable-tse-client";
@@ -110,7 +111,7 @@ async function findDueInstructions(now: Date): Promise<TerminalScheduledTradeIns
     where: {
       status: "ACTIVE",
       side: "BUY",
-      instrumentKind: "STOCK",
+      instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] },
       executionVenue: "TSE",
       nextRunAt: { lte: now },
     },
@@ -130,7 +131,7 @@ async function findRetryOccurrences(now: Date): Promise<
       instruction: {
         status: "ACTIVE",
         side: "BUY",
-        instrumentKind: "STOCK",
+        instrumentKind: { in: ["STOCK", "BOND", "FUTURES"] },
         executionVenue: "TSE",
       },
     },
@@ -598,13 +599,35 @@ async function processOccurrence(
     return "failed";
   }
 
+  const instrumentKind = instruction.instrumentKind === "BOND"
+    ? "BOND"
+    : instruction.instrumentKind === "FUTURES" ? "FUTURES" : "STOCK";
   const [security, marketStatus, snapshot] = await Promise.all([
-    client.getSecurity(instruction.symbol),
+    client.getSecurity(instruction.symbol, instrumentKind),
     client.getMarketStatus(),
     (await import("@/lib/terminal/terminal-local.service")).getLocalPortfolioSnapshot(
       instruction.portfolioId,
     ),
   ]);
+
+  const instrumentDate = getScheduledTradeInstrumentDate(instrumentKind, security);
+  if (instrumentDate && Number.isNaN(instrumentDate.date.getTime())) {
+    await recordPermanentFailure(instruction, occurrenceId, scheduledRunAt, now, {
+      category: "SYMBOL_UNAVAILABLE",
+      customerSummary: "This instrument’s maturity or expiration date could not be verified.",
+      technicalDetails: `Invalid TSE ${instrumentDate.label}: ${instrumentDate.raw}`,
+      transient: false,
+    });
+    return "failed";
+  }
+  if (instrumentDate && now.getTime() > instrumentDate.date.getTime()) {
+    await recordPermanentFailure(instruction, occurrenceId, scheduledRunAt, now, {
+      category: "SYMBOL_UNAVAILABLE",
+      customerSummary: `This scheduled trade could not run because the instrument passed its ${instrumentDate.label}.`,
+      transient: false,
+    });
+    return "failed";
+  }
 
   const session = canAttemptScheduledTrade(now, marketStatus.status);
   if (!session.allow) {
@@ -645,11 +668,14 @@ async function processOccurrence(
   }
 
   const quantity = decimalToNumber(instruction.quantity);
-  const holding = snapshot.holdings.find((h) => h.symbol === instruction.symbol) ?? null;
+  const holding = snapshot.holdings.find((h) =>
+    h.symbol === instruction.symbol && (h.instrumentKind ?? "STOCK") === instrumentKind,
+  ) ?? null;
   const preview = validateOrderPreview({
     order: {
       portfolioId: instruction.portfolioId,
       symbol: instruction.symbol,
+      instrumentKind,
       side: instruction.side === "BUY" ? "buy" : "sell",
       type: "market",
       quantity,
@@ -686,6 +712,7 @@ async function processOccurrence(
       order: {
         portfolioId: instruction.portfolioId,
         symbol: instruction.symbol,
+        instrumentKind,
         side: instruction.side === "BUY" ? "buy" : "sell",
         type: "market",
         quantity,

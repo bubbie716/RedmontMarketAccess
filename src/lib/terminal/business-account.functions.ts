@@ -70,6 +70,24 @@ export const setTerminalAutoAddPurchasedStocksToWatchlistFn = createServerFn({ m
     await setTerminalAutoAddPurchasedStocksToWatchlist(user, data.enabled, businessAccountId);
   });
 
+export const setTerminalBusinessFirmNameFn = createServerFn({ method: "POST" })
+  .validator((input: { firmName: string }) => input)
+  .handler(async ({ data }) => {
+    const user = await requireBusinessAccountUser();
+    const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
+    if (isPaperTradingEnabled()) {
+      throw new Error("Business account settings are unavailable while Paper Trading Mode is enabled.");
+    }
+    const { getTerminalAccountSwitcherContext, setTerminalBusinessFirmName } = await import(
+      "@/lib/terminal/terminal-portfolio.service"
+    );
+    const accountContext = await getTerminalAccountSwitcherContext(user);
+    if (!accountContext.activeBusinessAccountId) {
+      throw new Error("Select a Business Account to update its in-game firm name.");
+    }
+    await setTerminalBusinessFirmName(user, data.firmName, accountContext.activeBusinessAccountId);
+  });
+
 export const setTerminalMeridianAccountFn = createServerFn({ method: "POST" })
   .validator((input: { accountNumber: string | null }) => input)
   .handler(async ({ data }) => {
@@ -127,6 +145,7 @@ export const createTerminalBusinessAccountFn = createServerFn({ method: "POST" }
   .validator(
     (input: {
       legalName: string;
+      minecraftFirmName: string;
       businessType: TerminalBusinessTypeCode;
       companyDocketUrl?: string;
       description: string;

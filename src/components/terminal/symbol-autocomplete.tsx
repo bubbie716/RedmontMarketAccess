@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { SecurityStatusBadge } from "@/components/terminal/market-status";
 import { InstrumentKindBadge } from "@/components/terminal/instrument-kind-badge";
@@ -9,7 +9,7 @@ import type { SecuritySummary } from "@/lib/terminal/types";
 import { cn } from "@/lib/utils";
 
 /**
- * Keyboard-accessible ticker autocomplete for Quick Trade.
+ * Reusable keyboard-accessible ticker autocomplete.
  * Selection only via known results — free-typed unknown tickers are rejected.
  */
 export function SymbolAutocomplete({
@@ -18,12 +18,20 @@ export function SymbolAutocomplete({
   onClear,
   disabled = false,
   className,
+  queryValue,
+  onQueryChange,
+  allowedInstrumentKinds,
 }: {
   selected: Pick<SecuritySummary, "symbol" | "name" | "instrumentKind"> | null;
   onSelect: (row: SecuritySummary) => void;
   onClear: () => void;
   disabled?: boolean;
   className?: string;
+  /** Optional controlled search text for forms that start with a prefilled symbol. */
+  queryValue?: string;
+  onQueryChange?: (value: string) => void;
+  /** Restrict results when the caller supports only specific instruments. */
+  allowedInstrumentKinds?: readonly NonNullable<SecuritySummary["instrumentKind"]>[];
 }) {
   const search = useSymbolSearch();
   const listId = useId();
@@ -31,10 +39,19 @@ export function SymbolAutocomplete({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [unknownError, setUnknownError] = useState<string | null>(null);
+  const results = useMemo(() => {
+    if (!allowedInstrumentKinds) return search.results;
+    const allowed = new Set(allowedInstrumentKinds);
+    return search.results.filter((row) => allowed.has(row.instrumentKind ?? "STOCK"));
+  }, [allowedInstrumentKinds, search.results]);
+
+  useEffect(() => {
+    if (queryValue !== undefined) search.setQuery(queryValue);
+  }, [queryValue, search.setQuery]);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [search.results]);
+  }, [results]);
 
   function commit(row: SecuritySummary) {
     setUnknownError(null);
@@ -54,7 +71,7 @@ export function SymbolAutocomplete({
   function tryCommitTyped() {
     const q = search.query.trim().toUpperCase();
     if (!q) return;
-    const exactMatches = search.results.filter((r) => r.symbol.toUpperCase() === q);
+    const exactMatches = results.filter((r) => r.symbol.toUpperCase() === q);
     if (exactMatches.length === 1) {
       commit(exactMatches[0]!);
       return;
@@ -64,8 +81,8 @@ export function SymbolAutocomplete({
       setOpen(true);
       return;
     }
-    if (search.results.length === 1) {
-      commit(search.results[0]!);
+    if (results.length === 1) {
+      commit(results[0]!);
       return;
     }
     setUnknownError(`Unknown ticker “${search.query.trim()}”`);
@@ -117,20 +134,21 @@ export function SymbolAutocomplete({
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
-          value={search.query}
+          value={queryValue ?? search.query}
           placeholder="Symbol or company"
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={
-            showList && search.results[activeIndex]
-              ? `${listId}-opt-${search.results[activeIndex]!.instrumentKind ?? "STOCK"}-${search.results[activeIndex]!.symbol}`
+            showList && results[activeIndex]
+              ? `${listId}-opt-${results[activeIndex]!.instrumentKind ?? "STOCK"}-${results[activeIndex]!.symbol}`
               : undefined
           }
           onChange={(e) => {
             setUnknownError(null);
             search.setQuery(e.target.value);
+            onQueryChange?.(e.target.value);
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
@@ -142,6 +160,7 @@ export function SymbolAutocomplete({
             if (e.key === "Escape") {
               e.stopPropagation();
               search.clear();
+              onQueryChange?.("");
               setOpen(false);
               setUnknownError(null);
               return;
@@ -150,7 +169,7 @@ export function SymbolAutocomplete({
               e.preventDefault();
               setOpen(true);
               setActiveIndex((i) =>
-                search.results.length === 0 ? 0 : Math.min(i + 1, search.results.length - 1),
+                results.length === 0 ? 0 : Math.min(i + 1, results.length - 1),
               );
               return;
             }
@@ -161,7 +180,7 @@ export function SymbolAutocomplete({
             }
             if (e.key === "Enter") {
               e.preventDefault();
-              const row = search.results[activeIndex];
+              const row = results[activeIndex];
               if (row) {
                 commit(row);
               } else {
@@ -171,7 +190,7 @@ export function SymbolAutocomplete({
           }}
           className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] py-2.5 pl-10 pr-10 text-[15px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)]"
         />
-        {search.query ? (
+        {(queryValue ?? search.query) ? (
           <button
             type="button"
             className="absolute right-1 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center text-[var(--terminal-muted)]"
@@ -179,6 +198,7 @@ export function SymbolAutocomplete({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               search.clear();
+              onQueryChange?.("");
               setUnknownError(null);
             }}
           >
@@ -193,12 +213,12 @@ export function SymbolAutocomplete({
             aria-label="Matching securities"
             className="surface-content-enter absolute left-0 right-0 top-[calc(100%+4px)] z-20 max-h-56 overflow-y-auto overscroll-contain rounded-md border border-[var(--terminal-border)] bg-[var(--menu-surface)] shadow-lg"
           >
-            {search.results.length === 0 ? (
+            {results.length === 0 ? (
               <li className="px-3 py-4 text-center text-[13px] text-[var(--terminal-muted)]">
                 No symbols match “{search.query.trim()}”.
               </li>
             ) : (
-              search.results.map((row, index) => (
+              results.map((row, index) => (
                 <li
                   key={`${row.instrumentKind ?? "STOCK"}-${row.symbol}`}
                   role="option"

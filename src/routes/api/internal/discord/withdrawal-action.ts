@@ -56,12 +56,24 @@ export const Route = createFileRoute("/api/internal/discord/withdrawal-action")(
         } catch (error) {
           const message = error instanceof Error ? error.message : "WITHDRAWAL_ACTION_FAILED";
           const status = message === "FORBIDDEN" ? 403
-            : message.includes("NOT_FOUND") ? 404
-              : message.includes("ALREADY") || message.includes("REQUIRES_REVIEW") ? 409
-                : message.includes("NOT_CONFIGURED") ? 503
-                : message.startsWith("BAD_REQUEST:") || message.startsWith("INVALID_") ? 400
-                  : 500;
-          return json({ error: message.startsWith("BAD_REQUEST:") ? message.slice("BAD_REQUEST:".length) : message }, status);
+            : message === "BUSINESS_FIRM_NOT_FOUND" ? 409
+              : message.includes("NOT_FOUND") ? 404
+                : message.includes("ALREADY") || message.includes("REQUIRES_REVIEW") || message.includes("REQUIRES_TREASURY") || message.includes("FIRM_REQUIRED") ? 409
+                  : message.includes("NOT_CONFIGURED") ? 503
+                    : message.startsWith("BAD_REQUEST:") || message.startsWith("INVALID_") ? 400
+                      : 500;
+          const userMessage = message === "BUSINESS_FIRM_REQUIRED"
+            ? "Set an in-game firm name in Business Account settings before retrying."
+            : message === "BUSINESS_FIRM_NOT_FOUND"
+              ? "Treasury could not find that in-game firm. Check the name in Business Account settings and retry."
+              : message === "WITHDRAWAL_REQUIRES_TREASURY"
+                ? "Business in-game withdrawals must use the Send button."
+                : message === "WITHDRAWAL_REQUIRES_REVIEW"
+                  ? "This older business withdrawal needs staff review before it can be sent safely."
+                  : message.startsWith("BAD_REQUEST:")
+                    ? message.slice("BAD_REQUEST:".length)
+                    : message;
+          return json({ error: userMessage }, status);
         }
       },
     },

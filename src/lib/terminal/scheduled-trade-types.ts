@@ -35,7 +35,7 @@ export type ScheduledTradeFailureCategory =
   | "requote_required"
   | "other";
 
-export type ScheduledTradeInstrumentKind = "STOCK" | "CRYPTO";
+export type ScheduledTradeInstrumentKind = "STOCK" | "BOND" | "FUTURES" | "CRYPTO";
 export type ScheduledTradeSizingMode = "QUANTITY" | "FLORIN_AMOUNT";
 
 export type CreateScheduledTradeInput = {

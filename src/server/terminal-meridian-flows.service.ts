@@ -23,6 +23,8 @@ import {
   formatDollarCents,
 } from "@/server/terminal-cash-management.service";
 import {
+  fetchTreasuryFirmIdentity,
+  transferBusinessFundsToFirm,
   transferBusinessFundsToPlayer,
   transferPersonalFundsToFirm,
   isTreasuryDepositRoutingConfigured,
@@ -150,6 +152,7 @@ async function completeWithdrawalPayout(requestId: string, payoutMethod: string)
         portfolioId: true,
         amount: true,
         status: true,
+        payoutFirmName: true,
         payoutStage: true,
         payoutInitiatedByDiscordId: true,
         payoutChannelId: true,
@@ -193,7 +196,8 @@ async function completeWithdrawalPayout(requestId: string, payoutMethod: string)
 
     const cents = amountCents(request.amount);
     const ledgerKey = `withdrawal-resolution:${request.id}:paid`;
-    const description = `Withdrawal paid via ${payoutMethod}`;
+    const payoutLabel = payoutMethod === "treasury_firm" ? "in-game firm" : payoutMethod;
+    const description = `Withdrawal paid via ${payoutLabel}`;
     await tx.terminalCashLedgerEntry.create({
       data: {
         portfolioId: request.portfolioId,
@@ -234,7 +238,9 @@ async function completeWithdrawalPayout(requestId: string, payoutMethod: string)
       action: "TERMINAL_WITHDRAWAL_PAID",
       entityType: "USER",
       entityId: request.id,
-      description: `Paid a ${formatDollarCents(cents)} withdrawal from ${request.portfolio.name} via ${payoutMethod}`,
+      description: request.payoutFirmName
+        ? `Paid a ${formatDollarCents(cents)} withdrawal from ${request.portfolio.name} to ${request.payoutFirmName} via Treasury`
+        : `Paid a ${formatDollarCents(cents)} withdrawal from ${request.portfolio.name} via ${payoutMethod}`,
       metadata: {
         source: payoutMethod === "meridian" ? "MERIDIAN" : "DISCORD_BOT",
         severity: "action",
@@ -248,6 +254,9 @@ async function completeWithdrawalPayout(requestId: string, payoutMethod: string)
         currency: "FLORIN",
         reason: request.payoutReason,
         payoutMethod,
+        ...(request.payoutFirmName
+          ? { payoutRecipientType: "IN_GAME_FIRM", payoutRecipientName: request.payoutFirmName }
+          : {}),
       },
     };
     const { writeAuditLogInTransaction } = await import("@/server/audit.service");
@@ -323,7 +332,9 @@ async function revalidateMeridianPlayer(request: {
 }
 
 function treasuryFailure(error: unknown): "unknown" | "rejected" {
-  return error instanceof TreasuryRoutingApiError ? error.kind : "unknown";
+  return error instanceof TreasuryRoutingApiError && error.kind === "rejected"
+    ? "rejected"
+    : "unknown";
 }
 
 async function failWithdrawalStage(
@@ -459,12 +470,12 @@ async function processRegularBankWithdrawal(requestId: string): Promise<{
     }
   }
 
-  request = await prisma.terminalWithdrawalRequest.findUniqueOrThrow({
+  const latestRequest = await prisma.terminalWithdrawalRequest.findUniqueOrThrow({
     where: { id: requestId },
     select: { status: true, payoutStage: true },
   });
-  if (request.payoutStage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION") return { status: "pending" };
-  if (request.payoutStage === "RECONCILIATION") throw new Error("WITHDRAWAL_REQUIRES_REVIEW");
+  if (latestRequest.payoutStage === "WAITING_PERSONAL_MERIDIAN_TRANSACTION") return { status: "pending" };
+  if (latestRequest.payoutStage === "RECONCILIATION") throw new Error("WITHDRAWAL_REQUIRES_REVIEW");
   throw new Error("WITHDRAWAL_ALREADY_PROCESSING");
 }
 
@@ -548,6 +559,7 @@ export async function processWithdrawalPayoutFromDiscord(input: {
       portfolioId: true,
       amount: true,
       minecraftUsername: true,
+      payoutFirmName: true,
       destination: true,
       meridianAccountNumberEncrypted: true,
       meridianAccountNumberLast4: true,
@@ -557,7 +569,13 @@ export async function processWithdrawalPayoutFromDiscord(input: {
       payoutRoute: true,
       payoutInitiatedAt: true,
       user: { select: { discordId: true, discordUsername: true } },
-      portfolio: { select: { name: true } },
+      portfolio: {
+        select: {
+          name: true,
+          ownerType: true,
+          businessAccount: { select: { minecraftFirmName: true } },
+        },
+      },
     },
   });
   if (!request || request.status !== "PENDING") throw new Error("WITHDRAWAL_NOT_FOUND");
@@ -565,6 +583,11 @@ export async function processWithdrawalPayoutFromDiscord(input: {
   if (request.payoutStage === "RECONCILIATION") throw new Error("WITHDRAWAL_REQUIRES_REVIEW");
 
   const route = input.action === "send" ? "TREASURY" : "MERIDIAN";
+  const businessInGameWithdrawal =
+    request.destination === "PLAYER" && request.portfolio.ownerType === "BUSINESS";
+  if (businessInGameWithdrawal && route === "MERIDIAN") {
+    throw new Error("WITHDRAWAL_REQUIRES_TREASURY");
+  }
   if (route === "MERIDIAN" && !isMeridianBusinessApiConfigured()) {
     throw new Error("MERIDIAN_NOT_CONFIGURED");
   }
@@ -580,6 +603,33 @@ export async function processWithdrawalPayoutFromDiscord(input: {
       throw new Error("MERIDIAN_RECIPIENT_NOT_LINKED");
     }
     await revalidateMeridianRecipient(request);
+  }
+
+  let businessFirmName: string | null = null;
+  if (businessInGameWithdrawal && route === "TREASURY") {
+    if (!request.payoutFirmName && request.payoutStage !== "READY") {
+      await markWithdrawalReconciliation(request.id, "business_firm_recipient_missing_during_inflight_withdrawal");
+      throw new Error("WITHDRAWAL_REQUIRES_REVIEW");
+    }
+    const configuredFirmName =
+      request.payoutFirmName ?? request.portfolio.businessAccount?.minecraftFirmName?.trim() ?? "";
+    if (!configuredFirmName) throw new Error("BUSINESS_FIRM_REQUIRED");
+    let firm: Awaited<ReturnType<typeof fetchTreasuryFirmIdentity>>;
+    try {
+      firm = await fetchTreasuryFirmIdentity(configuredFirmName);
+    } catch (error) {
+      if (error instanceof TreasuryRoutingApiError && error.kind === "rejected") {
+        throw new Error("BUSINESS_FIRM_NOT_FOUND");
+      }
+      throw error;
+    }
+    businessFirmName = firm.displayName;
+    if (request.payoutFirmName !== businessFirmName) {
+      await prisma.terminalWithdrawalRequest.updateMany({
+        where: { id: request.id, status: "PENDING", payoutFirmName: request.payoutFirmName },
+        data: { payoutFirmName: businessFirmName },
+      });
+    }
   }
 
   if (route === "TREASURY" && request.destination === "MERIDIAN") {
@@ -674,12 +724,19 @@ export async function processWithdrawalPayoutFromDiscord(input: {
   try {
     if (route === "TREASURY" && playerPayout) {
       const accountId = await resolveRmaTreasuryAccountId();
-      const payout = await transferBusinessFundsToPlayer({
-        fromAccountId: accountId,
-        toPlayerName: request.minecraftUsername,
-        amount: formatDollarCents(amountCents(request.amount)),
-        idempotencyKey: withdrawalIdempotency(request.id, "business-player"),
-      });
+      const payout = businessFirmName
+        ? await transferBusinessFundsToFirm({
+            fromAccountId: accountId,
+            toFirm: businessFirmName,
+            amount: formatDollarCents(amountCents(request.amount)),
+            idempotencyKey: withdrawalIdempotency(request.id, "business-firm"),
+          })
+        : await transferBusinessFundsToPlayer({
+            fromAccountId: accountId,
+            toPlayerName: request.minecraftUsername,
+            amount: formatDollarCents(amountCents(request.amount)),
+            idempotencyKey: withdrawalIdempotency(request.id, "business-player"),
+          });
       payoutTransactionId = payout.transactionId;
     } else if (route === "MERIDIAN" && playerPayout) {
       await revalidateMeridianPlayer({ userId: request.userId, minecraftUsername: request.minecraftUsername });
@@ -717,7 +774,9 @@ export async function processWithdrawalPayoutFromDiscord(input: {
   }
 
   const payoutMethod = route === "TREASURY"
-    ? "treasury_player"
+    ? businessFirmName
+      ? "treasury_firm"
+      : "treasury_player"
     : playerPayout
       ? "meridian_player"
       : "meridian_bank";

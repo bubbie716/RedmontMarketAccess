@@ -129,15 +129,10 @@ export const fetchTerminalWithdrawalOptionsFn = createServerFn({ method: "GET" }
   .validator((input: { portfolioId: string }) => input)
   .handler(async ({ data }) => {
     const user = await requireCashManagementUser();
-    const { getMeridianLinkForPortfolio } = await import(
-      "@/server/meridian-account-link.service"
+    const { getTerminalWithdrawalOptions } = await import(
+      "@/server/terminal-cash-management.service"
     );
-    const linked = await getMeridianLinkForPortfolio(user.id, data.portfolioId);
-    return {
-      meridianAvailable: linked.destination === "MERIDIAN",
-      meridianLast4: linked.last4,
-      meridianRecipientName: linked.recipientName,
-    };
+    return getTerminalWithdrawalOptions(user, data.portfolioId);
   });
 
 export const transferTerminalCashFn = createServerFn({ method: "POST" })

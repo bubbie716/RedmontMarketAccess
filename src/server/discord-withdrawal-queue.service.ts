@@ -14,6 +14,7 @@ export async function postWithdrawalQueueMessage(input: {
   discordId: string;
   discordUsername: string;
   minecraftUsername: string;
+  payoutFirmName?: string | null;
   destination: "PLAYER" | "MERIDIAN";
   meridianAccountNumberLast4: string | null;
   portfolioName: string;
@@ -30,11 +31,13 @@ export async function postWithdrawalQueueMessage(input: {
     "**RMA withdrawal request · PENDING**",
     "Request: `" + input.requestId + "`",
     "Account: " + escapeDiscordText(input.discordUsername) + " · Discord ID `" + input.discordId + "`",
-    "Minecraft: `" + escapeDiscordText(input.minecraftUsername) + "`",
+    "Minecraft account: `" + escapeDiscordText(input.minecraftUsername) + "`",
     "Portfolio: " + escapeDiscordText(input.portfolioName),
     input.destination === "MERIDIAN"
       ? "Destination: Meridian account · ending in " + (input.meridianAccountNumberLast4 ?? "????")
-      : "Destination: Minecraft account",
+      : input.payoutFirmName
+        ? "Destination: in-game firm · " + escapeDiscordText(input.payoutFirmName)
+        : "Destination: Minecraft account",
     "Amount: $" + input.amount + " FLORIN",
     "Received: " + input.createdAt,
   ].join("\n");
@@ -62,12 +65,14 @@ export async function postWithdrawalQueueMessage(input: {
                   label: "Send",
                   custom_id: "rma-wd:" + input.requestId + ":send",
                 },
-                {
-                  type: 2,
-                  style: 1,
-                  label: "Send with Meridian",
-                  custom_id: "rma-wd:" + input.requestId + ":send-meridian",
-                },
+                ...(input.destination === "PLAYER" && input.payoutFirmName
+                  ? []
+                  : [{
+                      type: 2,
+                      style: 1,
+                      label: "Send with Meridian",
+                      custom_id: "rma-wd:" + input.requestId + ":send-meridian",
+                    }]),
                 {
                   type: 2,
                   style: 4,

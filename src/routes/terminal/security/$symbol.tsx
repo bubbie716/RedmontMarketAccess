@@ -499,7 +499,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
 
       <aside className="hidden lg:sticky lg:top-20 lg:block space-y-2">
         <OrderTicket {...ticketProps} />
-        {data.kind === "stocks" && portfolioId && !blockedReason ? (
+        {(data.kind === "stocks" || data.kind === "bonds" || data.kind === "cfuts") && portfolioId && !blockedReason ? (
           <button
             type="button"
             className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] px-3 text-[13px] text-[var(--terminal-muted)] hover:text-[var(--terminal-text)]"
@@ -529,6 +529,8 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           portfolioId={portfolioId}
           portfolioName={data.selectedPortfolio.name}
           symbol={security.symbol}
+          instrumentKind={security.instrumentKind === "BOND" || security.instrumentKind === "FUTURES" ? security.instrumentKind : "STOCK"}
+          instrumentDateLimit={security.instrumentKind === "BOND" ? security.bond?.maturityDate : security.instrumentKind === "FUTURES" ? security.futures?.expirationDate : null}
           onCreated={() => {
             void refreshMutationRouteData(router, "terminal");
           }}

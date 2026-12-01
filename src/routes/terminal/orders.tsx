@@ -463,6 +463,7 @@ function ScheduledTradesList({
             <div className="font-medium">
               {row.side.toUpperCase()}{" "}
               {row.quantity}{" "}
+              {row.instrumentKind === "FUTURES" ? "contracts" : row.instrumentKind === "BOND" ? "bond units" : "shares"}{" "}
               {row.symbol}
             </div>
             <div className="text-[var(--terminal-muted)] capitalize">

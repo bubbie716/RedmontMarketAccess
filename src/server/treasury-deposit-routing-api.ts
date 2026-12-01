@@ -249,6 +249,40 @@ export async function transferBusinessFundsToPlayer(input: {
   return normalizeTransferResult(result, 200);
 }
 
+export async function transferBusinessFundsToFirm(input: {
+  fromAccountId: bigint;
+  toFirm: string;
+  amount: string;
+  idempotencyKey: string;
+}): Promise<TreasuryTransferResult> {
+  const fromAccountId = Number(input.fromAccountId);
+  if (!Number.isSafeInteger(fromAccountId)) {
+    throw new TreasuryRoutingApiError(
+      "The RMA business Treasury account ID is outside the supported range.",
+      "rejected",
+    );
+  }
+  const toFirm = input.toFirm.trim();
+  if (!toFirm) {
+    throw new TreasuryRoutingApiError("A destination firm is required.", "rejected");
+  }
+  const result = await requestJson<{
+    txnId?: number | string | null;
+    settledAt?: string | null;
+  }>({
+    scope: "business",
+    path: "transfers/to-firm",
+    method: "POST",
+    idempotencyKey: input.idempotencyKey,
+    body: {
+      fromAccountId,
+      toFirm,
+      amount: input.amount,
+    },
+  });
+  return normalizeTransferResult(result, 200);
+}
+
 export async function transferPersonalFundsToFirm(input: {
   toFirm: string;
   amount: string;

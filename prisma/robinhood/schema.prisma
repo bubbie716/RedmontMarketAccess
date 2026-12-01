@@ -734,6 +734,8 @@ model TerminalBusinessAccount {
   id                       String                @id @default(cuid())
   ownerUserId              String
   legalName                String
+  /// Optional for legacy business accounts; required when opening a new account.
+  minecraftFirmName        String?
   /// Nullable for business accounts created before the type field was introduced.
   businessType             TerminalBusinessType?
   companyDocketUrl         String?
@@ -819,6 +821,8 @@ model TerminalWithdrawalRequest {
   portfolioId                          String
   amount                               Decimal                          @db.Decimal(18, 2)
   minecraftUsername                    String
+  /// Snapshot of the destination firm's name for business in-game withdrawals.
+  payoutFirmName                       String?
   destination                          TerminalWithdrawalDestination    @default(PLAYER)
   meridianAccountNumberEncrypted       String?
   meridianAccountNumberLast4           String?                          @db.VarChar(4)

@@ -77,6 +77,7 @@ export type FuturesContractSummary = {
   futuresId: string;
   symbol: string;
   name: string;
+  expirationDate: string | null;
   status: SecurityTradingStatus;
   contractSize: number | null;
   tickSize: number | null;

@@ -26,6 +26,7 @@ import type {
 } from "@/lib/terminal/scheduled-trade-types";
 import { isTerminalCryptoSymbol } from "@/lib/terminal/crypto/crypto-instrument";
 import { validateOrderPreview } from "@/lib/terminal/order-validation";
+import { getScheduledTradeInstrumentDate } from "@/lib/terminal/scheduled-trade-instrument-date";
 import { prisma } from "@/server/db";
 import { getRmaDiscordBotConfig } from "@/server/discord-bot-config";
 
@@ -47,9 +48,12 @@ function decimalToNumber(value: { toString(): string } | null | undefined): numb
 function resolveInstrumentKind(
   input: Pick<CreateScheduledTradeInput, "symbol" | "instrumentKind">,
 ): ScheduledTradeInstrumentKind {
-  if (input.instrumentKind === "CRYPTO" || input.instrumentKind === "STOCK") {
-    return input.instrumentKind;
-  }
+  if (
+    input.instrumentKind === "CRYPTO"
+    || input.instrumentKind === "STOCK"
+    || input.instrumentKind === "BOND"
+    || input.instrumentKind === "FUTURES"
+  ) return input.instrumentKind;
   return isTerminalCryptoSymbol(input.symbol) ? "CRYPTO" : "STOCK";
 }
 
@@ -205,10 +209,13 @@ function validateCreateInput(input: CreateScheduledTradeInput, now: Date) {
       errors.push("Max price impact must be a positive number.");
     }
   } else {
+    const quantityLabel = instrumentKind === "FUTURES"
+      ? "contract"
+      : instrumentKind === "BOND" ? "bond unit" : "share";
     if (!(input.quantity > 0) || !Number.isFinite(input.quantity)) {
-      errors.push("Enter a valid share quantity.");
+      errors.push(`Enter a valid ${quantityLabel} quantity.`);
     } else if (!Number.isInteger(input.quantity)) {
-      errors.push("Share quantity must be a whole number.");
+      errors.push(`${quantityLabel[0]!.toUpperCase()}${quantityLabel.slice(1)} quantity must be a whole number.`);
     }
   }
 
@@ -283,7 +290,7 @@ function mapInstructionRow(
     side: row.side === "BUY" ? "buy" : "sell",
     quantity: decimalToNumber(row.quantity),
     florinAmount: row.florinAmount != null ? decimalToNumber(row.florinAmount) : null,
-    instrumentKind: row.instrumentKind === "CRYPTO" ? "CRYPTO" : "STOCK",
+    instrumentKind: row.instrumentKind,
     sizingMode: row.sizingMode === "FLORIN_AMOUNT" ? "FLORIN_AMOUNT" : "QUANTITY",
     maxPriceImpactPercent: decimalToNumber(row.maxPriceImpactPercent) || DEFAULT_CRYPTO_MAX_PRICE_IMPACT,
     scheduleType: mapScheduleType(row.scheduleType),
@@ -379,12 +386,15 @@ export async function previewCreateScheduledTrade(
   const { getLocalPortfolioSnapshot } = await import("@/lib/terminal/terminal-local.service");
   const client = getTseClient({ userId: user.id });
   const [security, marketStatus, snapshot] = await Promise.all([
-    client.getSecurity(symbol),
+    client.getSecurity(symbol, instrumentKind),
     client.getMarketStatus(),
     getLocalPortfolioSnapshot(input.portfolioId),
   ]);
 
-  const holding = snapshot.holdings.find((h) => h.symbol === symbol) ?? null;
+  const holding = snapshot.holdings.find((h) =>
+    h.symbol === symbol && (h.instrumentKind ?? "STOCK") === instrumentKind,
+  ) ?? null;
+  let effectiveEndAt = endAt;
   // Creation uses indicative quotes only. Market session, buying power, and holdings
   // are revalidated at each occurrence — surface them as warnings, not hard blocks.
   // When TSE is unavailable, still allow creating the instruction (authorization to attempt later).
@@ -392,6 +402,26 @@ export async function previewCreateScheduledTrade(
   let estimatedPlatformFee: number | null = null;
   let estimatedMarketFee: number | null = null;
   let estimatedFees: number | null = null;
+
+  if (instrumentKind !== "STOCK" && !security) {
+    errors.push("TSE contract details are unavailable, so this schedule cannot be checked against its maturity or expiration date.");
+  }
+
+  const instrumentDate = getScheduledTradeInstrumentDate(instrumentKind, security);
+  if (instrumentDate && Number.isNaN(instrumentDate.date.getTime())) {
+    errors.push(`TSE returned an invalid ${instrumentDate.label} for this instrument.`);
+  } else if (instrumentDate) {
+    const cutoff = instrumentDate.date;
+    if (startAt.getTime() > cutoff.getTime()) {
+      errors.push(`The scheduled start must be on or before this instrument’s ${instrumentDate.label} (${instrumentDate.raw.slice(0, 10)}).`);
+    }
+    if (endAt && endAt.getTime() > cutoff.getTime()) {
+      errors.push(`The schedule must end on or before this instrument’s ${instrumentDate.label} (${instrumentDate.raw.slice(0, 10)}).`);
+    } else if (input.scheduleType === "recurring" && !endAt) {
+      effectiveEndAt = cutoff;
+      warnings.push(`This recurring schedule will end on the instrument’s ${instrumentDate.label} (${instrumentDate.raw.slice(0, 10)}).`);
+    }
+  }
 
   if (client.mode === "unavailable") {
     warnings.push(
@@ -404,6 +434,7 @@ export async function previewCreateScheduledTrade(
       order: {
         portfolioId: input.portfolioId,
         symbol,
+        instrumentKind,
         side: input.side,
         type: "market",
         quantity: input.quantity,
@@ -416,7 +447,7 @@ export async function previewCreateScheduledTrade(
     const orderQuotePreview = await client.previewOrder({
       portfolioId: input.portfolioId,
       symbol,
-      instrumentKind: "STOCK",
+      instrumentKind,
       side: "buy",
       type: "market",
       quantity: input.quantity,
@@ -429,7 +460,7 @@ export async function previewCreateScheduledTrade(
     const estimate = hasCurrentOrderQuote ? orderQuotePreview! : preview;
 
     const hardError = (msg: string) =>
-      /halted|valid share quantity|whole number|portfolio is required|unknown symbol/i.test(msg);
+      /halted|valid .* quantity|whole number|portfolio is required|unknown symbol/i.test(msg);
 
     const previewErrors = preview.errors.filter((message) =>
       message !== "Insufficient buying power for this order"
@@ -440,7 +471,7 @@ export async function previewCreateScheduledTrade(
       if (hardError(err)) errors.push(err);
       else
         warnings.push(
-          `${err} Checked again at each attempt — dollars and shares are not reserved now.`,
+          `${err} Checked again at each attempt — funds are not reserved now.`,
         );
     }
     warnings.push(...preview.warnings);
@@ -460,13 +491,13 @@ export async function previewCreateScheduledTrade(
     side: input.side,
     quantity: input.quantity,
     florinAmount: null,
-    instrumentKind: "STOCK",
+    instrumentKind,
     sizingMode: "QUANTITY",
     maxPriceImpactPercent: DEFAULT_CRYPTO_MAX_PRICE_IMPACT,
     scheduleType: input.scheduleType,
     frequency: input.frequency ?? null,
     startAt: startAt.toISOString(),
-    endAt: endAt?.toISOString() ?? null,
+    endAt: effectiveEndAt?.toISOString() ?? null,
     nextRunAt: startAt.toISOString(),
     estimatedValue,
     estimatedPlatformFee,
@@ -595,8 +626,9 @@ export async function createScheduledTrade(
   if (!preview.ok) badRequest(preview.errors[0] ?? "Unable to create scheduled trade.");
 
   const now = new Date();
-  const { startAt, endAt, instrumentKind, sizingMode, maxPriceImpactPercent } =
+  const { startAt, instrumentKind, sizingMode, maxPriceImpactPercent } =
     validateCreateInput(input, now);
+  const endAt = preview.endAt ? new Date(preview.endAt) : null;
   const symbol = input.symbol.trim().toUpperCase();
 
   const portfolio = await (
@@ -613,7 +645,7 @@ export async function createScheduledTrade(
   const sizeLabel =
     instrumentKind === "CRYPTO" && sizingMode === "FLORIN_AMOUNT"
       ? `$${florinAmount}`
-      : String(quantity);
+      : `${quantity} ${instrumentKind === "FUTURES" ? "contracts" : instrumentKind === "BOND" ? "bond units" : "shares"}`;
   const result = await prisma.$transaction(async (tx) => {
     const row = await tx.terminalScheduledTradeInstruction.create({
       data: {
@@ -622,7 +654,7 @@ export async function createScheduledTrade(
         symbol,
         side: input.side === "buy" ? "BUY" : "SELL",
         orderType: "MARKET",
-        instrumentKind: instrumentKind === "CRYPTO" ? "CRYPTO" : "STOCK",
+        instrumentKind,
         executionVenue: instrumentKind === "CRYPTO" ? "ROBINHOOD_CRYPTO" : "TSE",
         sizingMode: sizingMode === "FLORIN_AMOUNT" ? "FLORIN_AMOUNT" : "QUANTITY",
         quantity,

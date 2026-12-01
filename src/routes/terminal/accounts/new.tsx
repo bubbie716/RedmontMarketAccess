@@ -14,11 +14,13 @@ function OpenBusinessAccountPage() {
   const navigate = useNavigate();
   const createAccount = useServerFn(createTerminalBusinessAccountFn);
   const legalNameId = useId();
+  const minecraftFirmNameId = useId();
   const businessTypeId = useId();
   const companyDocketUrlId = useId();
   const descriptionId = useId();
   const authorizationId = useId();
   const [legalName, setLegalName] = useState("");
+  const [minecraftFirmName, setMinecraftFirmName] = useState("");
   const [businessType, setBusinessType] = useState<TerminalBusinessTypeCode | "">("");
   const [companyDocketUrl, setCompanyDocketUrl] = useState("");
   const [description, setDescription] = useState("");
@@ -35,6 +37,7 @@ function OpenBusinessAccountPage() {
       await createAccount({
         data: {
           legalName,
+          minecraftFirmName,
           businessType: businessType as TerminalBusinessTypeCode,
           companyDocketUrl,
           description,
@@ -92,6 +95,26 @@ function OpenBusinessAccountPage() {
             disabled={busy}
             className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
           />
+        </label>
+
+        <label htmlFor={minecraftFirmNameId} className="block space-y-2.5">
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--terminal-muted)]">
+            In-game firm name
+          </span>
+          <input
+            id={minecraftFirmNameId}
+            required
+            maxLength={120}
+            autoComplete="organization"
+            value={minecraftFirmName}
+            onChange={(event) => setMinecraftFirmName(event.target.value)}
+            disabled={busy}
+            placeholder="Exact firm name in DemocracyCraft"
+            className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-[14px] text-[var(--terminal-text)] outline-none placeholder:text-[var(--terminal-muted)] focus:border-[var(--terminal-green)] disabled:opacity-60"
+          />
+          <span className="block text-[12px] leading-relaxed text-[var(--terminal-muted)]">
+            In-game withdrawals from this Business Account will be sent to this firm.
+          </span>
         </label>
 
         <label htmlFor={businessTypeId} className="block space-y-2.5">
@@ -197,6 +220,7 @@ function OpenBusinessAccountPage() {
             disabled={
               busy ||
               !legalName.trim() ||
+              !minecraftFirmName.trim() ||
               !businessType ||
               !description.trim() ||
               !authorizationConfirmed

@@ -1117,6 +1117,37 @@ export async function cancelTerminalDepositInstruction(
   return { instructionId, status: "CANCELLED" as const };
 }
 
+export async function getTerminalWithdrawalOptions(
+  user: RobinhoodUser,
+  portfolioId: string,
+): Promise<{
+  meridianAvailable: boolean;
+  meridianLast4: string | null;
+  meridianRecipientName: string | null;
+  inGameFirmName: string | null;
+}> {
+  requireDatabase();
+  const portfolio = await getOwnedTerminalPortfolioForUser(user, portfolioId);
+  const [meridianLink, portfolioDetails] = await Promise.all([
+    getMeridianLinkForPortfolio(user.id, portfolio.id),
+    prisma.terminalPortfolio.findFirst({
+      where: { id: portfolio.id, ownerUserId: user.id, status: "ACTIVE" },
+      select: {
+        ownerType: true,
+        businessAccount: { select: { minecraftFirmName: true } },
+      },
+    }),
+  ]);
+  return {
+    meridianAvailable: meridianLink.destination === "MERIDIAN",
+    meridianLast4: meridianLink.last4,
+    meridianRecipientName: meridianLink.recipientName,
+    inGameFirmName: portfolioDetails?.ownerType === "BUSINESS"
+      ? portfolioDetails.businessAccount?.minecraftFirmName ?? null
+      : null,
+  };
+}
+
 export async function createManualWithdrawalRequest(
   user: RobinhoodUser,
   input: { portfolioId: string; amount: string; destination?: "PLAYER" | "MERIDIAN" },
@@ -1173,10 +1204,26 @@ export async function createManualWithdrawalRequest(
       });
       const portfolio = await tx.terminalPortfolio.findUnique({
         where: { id: portfolioId },
-        select: { id: true, name: true, ownerUserId: true, status: true },
+        select: {
+          id: true,
+          name: true,
+          ownerUserId: true,
+          ownerType: true,
+          status: true,
+          businessAccount: { select: { minecraftFirmName: true } },
+        },
       });
       if (!portfolio || portfolio.ownerUserId !== user.id || portfolio.status !== "ACTIVE") {
         throw new CashManagementError("That portfolio is unavailable.", "PORTFOLIO_UNAVAILABLE");
+      }
+      const payoutFirmName = destination === "PLAYER" && portfolio.ownerType === "BUSINESS"
+        ? portfolio.businessAccount?.minecraftFirmName?.trim() ?? ""
+        : "";
+      if (destination === "PLAYER" && portfolio.ownerType === "BUSINESS" && !payoutFirmName) {
+        throw new CashManagementError(
+          "Set an in-game firm name in Business Account settings before requesting an in-game withdrawal.",
+          "BUSINESS_FIRM_REQUIRED",
+        );
       }
       const withdrawal = await tx.terminalWithdrawalRequest.create({
         data: {
@@ -1184,6 +1231,7 @@ export async function createManualWithdrawalRequest(
           portfolioId,
           amount,
           minecraftUsername: user.minecraftUsername!,
+          ...(payoutFirmName ? { payoutFirmName } : {}),
           destination,
           ...(destination === "MERIDIAN" && meridianLink
             ? {
@@ -1242,6 +1290,7 @@ export async function createManualWithdrawalRequest(
       discordId: user.discordId,
       discordUsername: user.discordUsername,
       minecraftUsername: result.request.minecraftUsername,
+      payoutFirmName: result.request.payoutFirmName,
       destination,
       meridianAccountNumberLast4: result.request.meridianAccountNumberLast4,
       portfolioName: result.portfolioName,
@@ -1273,6 +1322,7 @@ export async function createManualWithdrawalRequest(
       id: result.request.id,
       amountCents,
       minecraftUsername: result.request.minecraftUsername,
+      payoutFirmName: result.request.payoutFirmName,
       destination,
       meridianLast4: result.request.meridianAccountNumberLast4,
       status: result.request.status,
@@ -2065,7 +2115,7 @@ async function processTreasuryTransaction(
         });
         if (currentFlow) return null;
 
-        let instruction = await tx.terminalDepositInstruction.findFirst({
+        const instruction = await tx.terminalDepositInstruction.findFirst({
           where: {
             userId: linkedUser.id,
             status: "PENDING",

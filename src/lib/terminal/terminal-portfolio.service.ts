@@ -241,6 +241,7 @@ export async function getTerminalDepositPreferenceSettings(
   defaultDepositPortfolioId: string | null;
   meridianAccountNumberLast4: string | null;
   meridianRecipientName: string | null;
+  minecraftFirmName: string | null;
   autoAddPurchasedStocksToWatchlist: boolean;
 }> {
   const prisma = await requirePrisma();
@@ -251,6 +252,7 @@ export async function getTerminalDepositPreferenceSettings(
         select: {
           id: true,
           legalName: true,
+          minecraftFirmName: true,
           defaultDepositPortfolioId: true,
           meridianAccountNumberLast4: true,
           meridianRecipientName: true,
@@ -275,6 +277,7 @@ export async function getTerminalDepositPreferenceSettings(
             : null,
           meridianAccountNumberLast4: account.meridianAccountNumberLast4,
           meridianRecipientName: account.meridianRecipientName,
+          minecraftFirmName: account.minecraftFirmName,
           autoAddPurchasedStocksToWatchlist: account.autoAddPurchasedStocksToWatchlist,
         };
       }
@@ -313,9 +316,37 @@ export async function getTerminalDepositPreferenceSettings(
         : null,
       meridianAccountNumberLast4: settings?.meridianAccountNumberLast4 ?? null,
       meridianRecipientName: settings?.meridianRecipientName ?? null,
+      minecraftFirmName: null,
       autoAddPurchasedStocksToWatchlist: settings?.autoAddPurchasedStocksToWatchlist ?? true,
     };
   } catch (error) {
+    mapDbError(error);
+  }
+}
+
+export async function setTerminalBusinessFirmName(
+  user: RobinhoodUser,
+  firmNameInput: string,
+  businessAccountId: string | null,
+): Promise<void> {
+  const firmName = firmNameInput.trim();
+  if (!businessAccountId) {
+    throw new TerminalPortfolioAccessError("Select a Business Account to set its in-game firm name.");
+  }
+  if (!firmName) throw new Error("In-game firm name is required.");
+  if (firmName.length > 120) throw new Error("In-game firm name must be 120 characters or fewer.");
+
+  const prisma = await requirePrisma();
+  try {
+    const updated = await prisma.terminalBusinessAccount.updateMany({
+      where: { id: businessAccountId, ownerUserId: user.id },
+      data: { minecraftFirmName: firmName },
+    });
+    if (updated.count !== 1) {
+      throw new TerminalPortfolioAccessError("Business account not found or access denied.");
+    }
+  } catch (error) {
+    if (error instanceof TerminalPortfolioAccessError) throw error;
     mapDbError(error);
   }
 }
@@ -425,6 +456,7 @@ export async function createTerminalBusinessAccount(
   user: RobinhoodUser,
   input: {
     legalName: string;
+    minecraftFirmName: string;
     businessType: TerminalBusinessTypeCode;
     companyDocketUrl?: string;
     description: string;
@@ -432,6 +464,7 @@ export async function createTerminalBusinessAccount(
   },
 ): Promise<TerminalBusinessAccountSummary> {
   const legalName = input.legalName.trim();
+  const minecraftFirmName = input.minecraftFirmName.trim();
   const description = input.description.trim();
   const businessType = input.businessType;
   const companyDocketUrl = input.companyDocketUrl?.trim() ?? "";
@@ -441,6 +474,8 @@ export async function createTerminalBusinessAccount(
   }
   if (!legalName) throw new Error("Legal business name is required.");
   if (legalName.length > 160) throw new Error("Legal business name must be 160 characters or fewer.");
+  if (!minecraftFirmName) throw new Error("In-game firm name is required.");
+  if (minecraftFirmName.length > 120) throw new Error("In-game firm name must be 120 characters or fewer.");
   if (!["LLC", "CORPORATION", "SOLE_PROPRIETORSHIP"].includes(businessType)) {
     throw new Error("Select a business type.");
   }
@@ -478,6 +513,7 @@ export async function createTerminalBusinessAccount(
         data: {
           ownerUserId: user.id,
           legalName,
+          minecraftFirmName,
           businessType,
           companyDocketUrl: requiresCompanyDocket ? companyDocketUrl : null,
           authorizationConfirmedAt,
@@ -515,6 +551,7 @@ export async function createTerminalBusinessAccount(
           outcome: "SUCCEEDED",
           businessAccountId: account.id,
           legalBusinessName: account.legalName,
+          minecraftFirmName: account.minecraftFirmName,
           businessType: account.businessType,
           authorizationStatement,
           authorizationConfirmedAt: authorizationConfirmedAt.toISOString(),

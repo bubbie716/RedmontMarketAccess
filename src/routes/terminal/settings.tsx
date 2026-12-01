@@ -1,15 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowDownToLine, Clock3, Eye } from "lucide-react";
+import { ArrowDownToLine, Building2, Clock3, Eye } from "lucide-react";
 import {
   fetchTerminalCurrentAccountSettingsFn,
   setTerminalAutoAddPurchasedStocksToWatchlistFn,
+  setTerminalBusinessFirmNameFn,
   setTerminalDefaultDepositPortfolioFn,
 } from "@/lib/terminal/business-account.functions";
 
 const OLDEST_ACTIVE_PORTFOLIO = "__oldest_active_portfolio__";
 const SETTINGS_SECTIONS = [
   { id: "deposits", label: "Deposits", icon: ArrowDownToLine },
+  { id: "withdrawals", label: "Withdrawals", icon: Building2 },
   { id: "watchlist", label: "Watchlist", icon: Eye },
 ] as const;
 
@@ -23,6 +25,7 @@ type CurrentAccountSettings = {
   defaultDepositPortfolioId: string | null;
   meridianAccountNumberLast4: string | null;
   meridianRecipientName: string | null;
+  minecraftFirmName: string | null;
   autoAddPurchasedStocksToWatchlist: boolean;
 };
 
@@ -47,6 +50,9 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
   const [autoAddStocks, setAutoAddStocks] = useState(settings.autoAddPurchasedStocksToWatchlist);
   const [savingWatchlist, setSavingWatchlist] = useState(false);
   const [watchlistSaveState, setWatchlistSaveState] = useState<"idle" | "saved" | "error">("idle");
+  const [businessFirmName, setBusinessFirmName] = useState(settings.minecraftFirmName ?? "");
+  const [savingFirmName, setSavingFirmName] = useState(false);
+  const [firmNameSaveState, setFirmNameSaveState] = useState<"idle" | "saved" | "error">("idle");
 
   const updateDefaultPortfolio = async (value: string) => {
     const previousValue = selectedPortfolioId;
@@ -84,6 +90,21 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
     }
   };
 
+  const saveBusinessFirmName = async () => {
+    if (savingFirmName || !businessFirmName.trim()) return;
+    setSavingFirmName(true);
+    setFirmNameSaveState("idle");
+    try {
+      await setTerminalBusinessFirmNameFn({ data: { firmName: businessFirmName } });
+      setBusinessFirmName(businessFirmName.trim());
+      setFirmNameSaveState("saved");
+    } catch {
+      setFirmNameSaveState("error");
+    } finally {
+      setSavingFirmName(false);
+    }
+  };
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 py-8 sm:py-10">
       <header className="space-y-2">
@@ -99,7 +120,7 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
           className="h-fit rounded-2xl border border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-3 shadow-sm"
         >
           <ul className="space-y-1">
-            {SETTINGS_SECTIONS.map((section) => {
+            {SETTINGS_SECTIONS.filter((section) => section.id !== "withdrawals" || settings.accountType === "Business").map((section) => {
               const selected = activeSection === section.id;
               const SectionIcon = section.icon;
               return (
@@ -290,6 +311,56 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                         : "Could not save this setting. Please try again."}
                   </p>
                 ) : null}
+              </div>
+            </div>
+          ) : null}
+          {activeSection === "withdrawals" && settings.accountType === "Business" ? (
+            <div>
+              <header className="mb-6 space-y-1.5">
+                <h2 className="text-[20px] font-medium tracking-tight sm:text-[22px]">Withdrawals</h2>
+                <p className="text-[13px] text-[var(--terminal-muted)] sm:text-[14px]">
+                  Set the in-game firm that receives withdrawals from this Business Account.
+                </p>
+              </header>
+
+              <div className="max-w-3xl rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-bg)] p-4 sm:p-5">
+                <label htmlFor="business-in-game-firm-name" className="block space-y-1.5">
+                  <span className="text-[12px] font-medium text-[var(--terminal-text)]">In-game firm name</span>
+                  <span className="block text-[12px] leading-5 text-[var(--terminal-muted)]">
+                    Enter the exact DemocracyCraft firm name. In-game withdrawal requests from this account will be sent to this firm.
+                  </span>
+                  <input
+                    id="business-in-game-firm-name"
+                    value={businessFirmName}
+                    onChange={(event) => {
+                      setBusinessFirmName(event.target.value);
+                      setFirmNameSaveState("idle");
+                    }}
+                    maxLength={120}
+                    autoComplete="organization"
+                    disabled={savingFirmName}
+                    className="min-h-10 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-surface)] px-3 py-2 text-[13px] text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)] disabled:opacity-60"
+                  />
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void saveBusinessFirmName()}
+                    disabled={savingFirmName || !businessFirmName.trim()}
+                    className="min-h-9 rounded-full bg-[var(--terminal-green-fill)] px-4 text-[12px] font-medium text-[var(--terminal-green-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingFirmName ? "Saving…" : "Save firm name"}
+                  </button>
+                  {firmNameSaveState !== "idle" ? (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className={`text-[11px] ${firmNameSaveState === "error" ? "text-[var(--terminal-red)]" : "text-[var(--terminal-muted)]"}`}
+                    >
+                      {firmNameSaveState === "saved" ? "Saved for this Business Account." : "Could not save this setting. Please try again."}
+                    </p>
+                  ) : null}
+                </div>
               </div>
             </div>
           ) : null}

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/sheet";
 import { AnimatedSegmentedControl } from "@/components/terminal/animated-segmented-control";
 import { MoneyValue } from "@/components/terminal/money-value";
+import { SymbolAutocomplete } from "@/components/terminal/symbol-autocomplete";
 import { TERMINAL_TRADING_FEE_LABEL } from "@/lib/terminal/trading-fees";
 import {
   TERMINAL_PROCESS_MOTION,
@@ -39,11 +40,14 @@ import type {
   ScheduledTradeDetail,
   ScheduledTradeFrequency,
   ScheduledTradePreviewResult,
+  ScheduledTradeInstrumentKind,
 } from "@/lib/terminal/scheduled-trade-types";
+import type { SecuritySummary } from "@/lib/terminal/types";
 import { focusDialogCloseButton } from "@/lib/ui/focus-dialog-close";
 import { cn } from "@/lib/utils";
 
 type Step = "details" | "review" | "submitting" | "success" | "error";
+const SCHEDULED_TRADE_ALLOWED_INSTRUMENTS = ["STOCK", "BOND", "FUTURES"] as const;
 
 const inputClass =
   "mt-1 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2 text-sm min-h-11";
@@ -61,12 +65,19 @@ function defaultStartLocalUtc(): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
+function dateInputMaxForInstrument(raw: string | null | undefined): string | undefined {
+  const date = raw?.slice(0, 10);
+  return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T23:59` : undefined;
+}
+
 export function ScheduleTradeSheet({
   open,
   onOpenChange,
   portfolioId,
   portfolioName,
   symbol: symbolProp,
+  instrumentKind = "STOCK",
+  instrumentDateLimit = null,
   allowSymbolEdit = false,
   defaultQuantity,
   onCreated,
@@ -77,6 +88,8 @@ export function ScheduleTradeSheet({
   portfolioId: string;
   portfolioName: string;
   symbol: string;
+  instrumentKind?: ScheduledTradeInstrumentKind;
+  instrumentDateLimit?: string | null;
   allowSymbolEdit?: boolean;
   defaultQuantity?: number;
   onCreated?: (detail: ScheduledTradeDetail) => void;
@@ -89,6 +102,7 @@ export function ScheduleTradeSheet({
 
   const [step, setStep] = useState<Step>("details");
   const [symbol, setSymbol] = useState(symbolProp);
+  const [selectedSecurity, setSelectedSecurity] = useState<SecuritySummary | null>(null);
   const [quantity, setQuantity] = useState(defaultQuantity ?? 1);
   const [scheduleType, setScheduleType] = useState<"one_time" | "recurring">("one_time");
   const [frequency, setFrequency] = useState<ScheduledTradeFrequency>("weekly");
@@ -109,13 +123,28 @@ export function ScheduleTradeSheet({
   useEffect(() => {
     if (!open) return;
     setSymbol(symbolProp);
+    setSelectedSecurity(null);
     setQuantity(defaultQuantity ?? 1);
   }, [open, symbolProp, defaultQuantity]);
+
+  const effectiveInstrumentKind: ScheduledTradeInstrumentKind =
+    selectedSecurity?.instrumentKind === "BOND" || selectedSecurity?.instrumentKind === "FUTURES"
+      ? selectedSecurity.instrumentKind
+      : instrumentKind;
+  const instrumentDateLimitValue = effectiveInstrumentKind === "BOND"
+    ? selectedSecurity?.bond?.maturityDate ?? instrumentDateLimit
+    : effectiveInstrumentKind === "FUTURES"
+      ? selectedSecurity?.futures?.expirationDate ?? instrumentDateLimit
+      : null;
+  const instrumentDateInputMax = dateInputMaxForInstrument(instrumentDateLimitValue);
 
   const payload = useMemo((): CreateScheduledTradeInput => {
     return {
       portfolioId,
       symbol,
+      instrumentKind: selectedSecurity?.instrumentKind === "BOND" || selectedSecurity?.instrumentKind === "FUTURES"
+        ? selectedSecurity.instrumentKind
+        : instrumentKind,
       side: "buy",
       quantity,
       florinAmount: null,
@@ -127,6 +156,8 @@ export function ScheduleTradeSheet({
   }, [
     portfolioId,
     symbol,
+    instrumentKind,
+    selectedSecurity,
     quantity,
     scheduleType,
     frequency,
@@ -148,6 +179,10 @@ export function ScheduleTradeSheet({
 
   async function runPreview() {
     if (disabled) return;
+    if (allowSymbolEdit && !selectedSecurity) {
+      setError("Choose a stock, bond, or futures instrument from the symbol suggestions first.");
+      return;
+    }
     setError(null);
     try {
       const nextPreview = await previewFn({ data: payload });
@@ -187,7 +222,7 @@ export function ScheduleTradeSheet({
     }
   }
 
-  const sizeLabel = `${quantity} sh`;
+  const sizeLabel = `${quantity} ${effectiveInstrumentKind === "FUTURES" ? "contracts" : effectiveInstrumentKind === "BOND" ? "bond units" : "shares"}`;
 
   const body = (
     <div className="space-y-4 text-[13px]">
@@ -200,18 +235,30 @@ export function ScheduleTradeSheet({
       {!disabled && step === "details" ? (
         <>
           {allowSymbolEdit ? (
-            <label className="block">
-              <span className="text-[var(--terminal-muted)]">Symbol</span>
-              <input
-                className={cn(inputClass, "uppercase")}
-                value={symbol}
-                onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-                autoCapitalize="characters"
-              />
-            </label>
+            <SymbolAutocomplete
+              selected={selectedSecurity}
+              queryValue={selectedSecurity ? undefined : symbol}
+              onQueryChange={(value) => {
+                setSymbol(value.toUpperCase());
+                setSelectedSecurity(null);
+                setError(null);
+              }}
+              onSelect={(row) => {
+                setSelectedSecurity(row);
+                setSymbol(row.symbol);
+                setError(null);
+              }}
+              onClear={() => {
+                setSelectedSecurity(null);
+                setSymbol("");
+              }}
+              allowedInstrumentKinds={SCHEDULED_TRADE_ALLOWED_INSTRUMENTS}
+            />
           ) : null}
           <label className="block">
-            <span className="text-[var(--terminal-muted)]">Whole shares</span>
+            <span className="text-[var(--terminal-muted)]">
+              Whole {effectiveInstrumentKind === "FUTURES" ? "contracts" : effectiveInstrumentKind === "BOND" ? "bond units" : "shares"}
+            </span>
             <input
               type="number"
               min={1}
@@ -260,6 +307,7 @@ export function ScheduleTradeSheet({
               type="datetime-local"
               className={inputClass}
               value={startLocal}
+              max={instrumentDateInputMax}
               onChange={(e) => setStartLocal(e.target.value)}
             />
           </label>
@@ -275,6 +323,7 @@ export function ScheduleTradeSheet({
                   type="datetime-local"
                   className={inputClass}
                   value={endLocal}
+                  max={instrumentDateInputMax}
                   disabled={scheduleType !== "recurring"}
                   tabIndex={scheduleType === "recurring" ? 0 : -1}
                   onChange={(e) => setEndLocal(e.target.value)}
@@ -285,6 +334,11 @@ export function ScheduleTradeSheet({
           <p className="text-[11px] leading-relaxed text-[var(--terminal-muted)]">
             {TERMINAL_SCHEDULED_TRADE_UTC_HELP}
           </p>
+          {instrumentDateLimitValue ? (
+            <p className="text-[11px] leading-relaxed text-[var(--terminal-muted)]">
+              This {effectiveInstrumentKind === "BOND" ? "bond" : "futures contract"} cannot be scheduled after its {effectiveInstrumentKind === "BOND" ? "maturity" : "expiration"} date ({instrumentDateLimitValue.slice(0, 10)}). Recurring schedules end by that date.
+            </p>
+          ) : null}
           {error ? <p className="text-[var(--terminal-red)]">{error}</p> : null}
           <button
             type="button"
@@ -302,7 +356,7 @@ export function ScheduleTradeSheet({
             <div>
               <dt className="text-[11px] text-[var(--terminal-muted)]">Order</dt>
               <dd>
-                Market · {preview.side.toUpperCase()} {preview.quantity} {preview.symbol}
+                Market · {preview.side.toUpperCase()} {preview.quantity} {effectiveInstrumentKind === "FUTURES" ? "contracts" : effectiveInstrumentKind === "BOND" ? "bond units" : "shares"} {preview.symbol}
               </dd>
             </div>
             <div>
@@ -319,7 +373,7 @@ export function ScheduleTradeSheet({
             </div>
             <div>
               <dt className="text-[11px] text-[var(--terminal-muted)]">
-                Est. price/share
+                Est. price/unit
               </dt>
               <dd>
                 <MoneyValue
