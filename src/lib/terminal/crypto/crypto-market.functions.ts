@@ -463,12 +463,19 @@ export const fetchTerminalCryptoSecurityPage = createServerFn({ method: "GET" })
       getPortfolioCryptoSummary,
       getCryptoPriceHistory,
     } = await import("@/lib/terminal/crypto/crypto-market-read.service");
+    const [{ getTerminalAccountSwitcherContext }, { isPaperTradingEnabled }] = await Promise.all([
+      import("@/lib/terminal/terminal-portfolio.service"),
+      import("@/server/paper-trading-mode.service"),
+    ]);
+    const businessAccountId = isPaperTradingEnabled()
+      ? null
+      : (await getTerminalAccountSwitcherContext(user)).activeBusinessAccountId;
 
     try {
       const client = getTseClient({ userId: user.id });
       const listed = await listAccessibleTerminalPortfolios(user);
       const portfolioId = await resolveTerminalPortfolioId(user, data.portfolioId);
-      const onWatchlist = await isSymbolOnWatchlist(user.id, symbol);
+      const onWatchlist = await isSymbolOnWatchlist(user.id, symbol, businessAccountId);
 
       let held = false;
       if (portfolioId) {

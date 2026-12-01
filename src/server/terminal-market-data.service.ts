@@ -92,20 +92,62 @@ export async function valueLocalPortfolio(
       },
       _sum: { amount: true },
     }),
+    // Count futures notional when a fill opens exposure; closing fills don't
+    // add to invested basis, while a reversal counts only its newly opened side.
     prisma.$queryRaw<Array<{
       symbol: string;
-      instrumentKind: "STOCK" | "BOND";
+      instrumentKind: "STOCK" | "BOND" | "FUTURES";
       totalInvested: Prisma.Decimal;
     }>>`
-      SELECT o."symbol", o."instrumentKind",
-        SUM(f."quantity" * f."price" + f."fee") AS "totalInvested"
-      FROM "TerminalOrderFill" f
-      INNER JOIN "TerminalOrder" o ON o."id" = f."orderId"
-      WHERE o."portfolioId" = ${portfolio.portfolioId}
-        AND o."executionVenue" = 'TSE'
-        AND o."instrumentKind" IN ('STOCK', 'BOND')
-        AND o."side" = 'BUY'
-      GROUP BY o."symbol", o."instrumentKind"
+      WITH ordered_fills AS (
+        SELECT
+          o."symbol",
+          o."instrumentKind",
+          o."side",
+          COALESCE(o."contractSize", 1) AS "contractSize",
+          f."quantity",
+          f."price",
+          f."fee",
+          COALESCE(
+            SUM(CASE WHEN o."side" = 'BUY' THEN f."quantity" ELSE -f."quantity" END)
+              OVER (
+                PARTITION BY o."instrumentKind", o."symbol"
+                ORDER BY f."executedAt", f."createdAt", f."id"
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+              ),
+            0
+          ) AS "positionBefore"
+        FROM "TerminalOrderFill" f
+        INNER JOIN "TerminalOrder" o ON o."id" = f."orderId"
+        WHERE o."portfolioId" = ${portfolio.portfolioId}
+          AND o."executionVenue" = 'TSE'
+          AND o."instrumentKind" IN ('STOCK', 'BOND', 'FUTURES')
+      ), basis_fills AS (
+        SELECT *,
+          CASE
+            WHEN "instrumentKind" = 'FUTURES' THEN
+              "quantity" - CASE
+                WHEN "positionBefore" * CASE WHEN "side" = 'BUY' THEN 1 ELSE -1 END < 0
+                  THEN LEAST(ABS("positionBefore"), "quantity")
+                ELSE 0
+              END
+            WHEN "side" = 'BUY' THEN "quantity"
+            ELSE 0
+          END AS "basisQuantity"
+        FROM ordered_fills
+      )
+      SELECT "symbol", "instrumentKind",
+        SUM(
+          CASE WHEN "instrumentKind" = 'FUTURES'
+            THEN "basisQuantity" * "price" * "contractSize"
+              + "fee" * "basisQuantity" / NULLIF("quantity", 0)
+            ELSE "basisQuantity" * "price"
+              + "fee" * "basisQuantity" / NULLIF("quantity", 0)
+          END
+        ) AS "totalInvested"
+      FROM basis_fills
+      WHERE "basisQuantity" > 0
+      GROUP BY "symbol", "instrumentKind"
     `,
   ]);
 

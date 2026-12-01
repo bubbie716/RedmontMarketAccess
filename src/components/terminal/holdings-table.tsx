@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 
 function holdingDisplayValue(holding: Holding): number | null {
   if (holding.instrumentKind === "FUTURES") {
-    return Math.abs(holding.quantity) * holding.averageCost * (holding.contractSize ?? 1);
+    if (holding.lastPrice == null) return null;
+    return Math.abs(holding.quantity) * holding.lastPrice * (holding.contractSize ?? 1);
   }
   return holding.marketValue;
 }

@@ -44,7 +44,7 @@ async function maybeAddPurchasedStock(
     const { addPurchasedStockToDefaultWatchlist } = await import(
       "@/lib/terminal/terminal-local.service"
     );
-    await addPurchasedStockToDefaultWatchlist(userId, symbol);
+    await addPurchasedStockToDefaultWatchlist(userId, symbol, businessAccountId);
   } catch (error) {
     // A watchlist write must never interrupt settlement of a successful fill.
     console.warn("Could not auto-add purchased stock to the watchlist", { userId, symbol, error });

@@ -296,7 +296,7 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                   </button>
                 </div>
                 <p className="mt-4 border-t border-[var(--terminal-border)] pt-3 text-[11px] leading-4 text-[var(--terminal-muted)]">
-                  This setting applies to purchases from this account. Your watchlist is shared across accounts.
+                  This setting applies to purchases from this account. Each account has its own watchlist.
                 </p>
                 {savingWatchlist || watchlistSaveState !== "idle" ? (
                   <p

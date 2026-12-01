@@ -356,20 +356,32 @@ export async function listLocalPortfolioActivity(
   }
 }
 
-/** Ensure a default empty watchlist exists for the user (no seeded symbols). */
-export async function ensureDefaultWatchlist(userId: string): Promise<string> {
+/** Ensure a default empty watchlist exists for the selected personal or business account. */
+export async function ensureDefaultWatchlist(
+  userId: string,
+  businessAccountId: string | null = null,
+): Promise<string> {
   const prisma = await requirePrisma();
+  const accountScopeKey = businessAccountId ? `business:${businessAccountId}` : "personal";
   try {
+    if (businessAccountId) {
+      const ownedAccount = await prisma.terminalBusinessAccount.findFirst({
+        where: { id: businessAccountId, ownerUserId: userId },
+        select: { id: true },
+      });
+      if (!ownedAccount) throw new Error("Business account not found or access denied.");
+    }
+
     const existingDefault = await prisma.terminalWatchlist.findFirst({
-      where: { userId, isDefault: true },
+      where: { userId, accountScopeKey, isDefault: true },
       select: { id: true },
       orderBy: { createdAt: "asc" },
     });
     if (existingDefault) return existingDefault.id;
 
-    // Prefer an existing "Watchlist" row (unique on userId+name) over creating a duplicate.
+    // Prefer an existing named row over creating a duplicate.
     const existingNamed = await prisma.terminalWatchlist.findUnique({
-      where: { userId_name: { userId, name: "Watchlist" } },
+      where: { userId_accountScopeKey_name: { userId, accountScopeKey, name: "Watchlist" } },
       select: { id: true, isDefault: true },
     });
     if (existingNamed) {
@@ -386,6 +398,8 @@ export async function ensureDefaultWatchlist(userId: string): Promise<string> {
       const created = await prisma.terminalWatchlist.create({
         data: {
           userId,
+          businessAccountId,
+          accountScopeKey,
           name: "Watchlist",
           isDefault: true,
         },
@@ -400,7 +414,11 @@ export async function ensureDefaultWatchlist(userId: string): Promise<string> {
         (error as { code?: string }).code === "P2002"
       ) {
         const raced = await prisma.terminalWatchlist.findFirst({
-          where: { userId, OR: [{ isDefault: true }, { name: "Watchlist" }] },
+          where: {
+            userId,
+            accountScopeKey,
+            OR: [{ isDefault: true }, { name: "Watchlist" }],
+          },
           select: { id: true },
           orderBy: { createdAt: "asc" },
         });
@@ -413,10 +431,13 @@ export async function ensureDefaultWatchlist(userId: string): Promise<string> {
   }
 }
 
-export async function listLocalWatchlistItems(userId: string): Promise<WatchlistItem[]> {
+export async function listLocalWatchlistItems(
+  userId: string,
+  businessAccountId: string | null = null,
+): Promise<WatchlistItem[]> {
   const prisma = await requirePrisma();
   try {
-    const watchlistId = await ensureDefaultWatchlist(userId);
+    const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     const items = await prisma.terminalWatchlistItem.findMany({
       where: { watchlistId },
       orderBy: [{ createdAt: "asc" }],
@@ -507,6 +528,7 @@ export async function addLocalWatchlistSymbol(
   userId: string,
   symbol: string,
   options: { validated: boolean },
+  businessAccountId: string | null = null,
 ): Promise<WatchlistItem[]> {
   if (!options.validated) {
     throw new Error("Cannot add watchlist symbols until the market directory is available");
@@ -516,7 +538,7 @@ export async function addLocalWatchlistSymbol(
 
   const prisma = await requirePrisma();
   try {
-    const watchlistId = await ensureDefaultWatchlist(userId);
+    const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.upsert({
       where: {
         watchlistId_symbol: { watchlistId, symbol: normalized },
@@ -524,7 +546,7 @@ export async function addLocalWatchlistSymbol(
       create: { watchlistId, symbol: normalized },
       update: {},
     });
-    return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId));
+    return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId, businessAccountId));
   } catch (error) {
     mapDbError(error);
   }
@@ -534,13 +556,14 @@ export async function addLocalWatchlistSymbol(
 export async function addPurchasedStockToDefaultWatchlist(
   userId: string,
   symbol: string,
+  businessAccountId: string | null = null,
 ): Promise<void> {
   const normalized = normalizeTerminalSymbol(symbol);
   if (!normalized) return;
 
   const prisma = await requirePrisma();
   try {
-    const watchlistId = await ensureDefaultWatchlist(userId);
+    const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.upsert({
       where: { watchlistId_symbol: { watchlistId, symbol: normalized } },
       create: { watchlistId, symbol: normalized },
@@ -554,22 +577,27 @@ export async function addPurchasedStockToDefaultWatchlist(
 export async function removeLocalWatchlistSymbol(
   userId: string,
   symbol: string,
+  businessAccountId: string | null = null,
 ): Promise<WatchlistItem[]> {
   const normalized = normalizeTerminalSymbol(symbol);
   const prisma = await requirePrisma();
   try {
-    const watchlistId = await ensureDefaultWatchlist(userId);
+    const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.deleteMany({
       where: { watchlistId, symbol: normalized },
     });
-    return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId));
+    return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId, businessAccountId));
   } catch (error) {
     mapDbError(error);
   }
 }
 
-export async function isSymbolOnWatchlist(userId: string, symbol: string): Promise<boolean> {
+export async function isSymbolOnWatchlist(
+  userId: string,
+  symbol: string,
+  businessAccountId: string | null = null,
+): Promise<boolean> {
   const normalized = normalizeTerminalSymbol(symbol);
-  const items = await listLocalWatchlistItems(userId);
+  const items = await listLocalWatchlistItems(userId, businessAccountId);
   return items.some((item) => item.symbol === normalized);
 }

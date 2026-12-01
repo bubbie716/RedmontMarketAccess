@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { RobinhoodUser } from "@/lib/auth/types";
 import type {
   OrderPreviewInput,
   OrderRecord,
@@ -45,6 +46,16 @@ async function isUiLab(): Promise<boolean> {
 async function isPaperTradingMode(): Promise<boolean> {
   const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
   return isPaperTradingEnabled();
+}
+
+async function getCurrentTerminalWatchlistBusinessAccountId(
+  user: RobinhoodUser,
+): Promise<string | null> {
+  if (await isPaperTradingMode()) return null;
+  const { getTerminalAccountSwitcherContext } = await import(
+    "@/lib/terminal/terminal-portfolio.service"
+  );
+  return (await getTerminalAccountSwitcherContext(user)).activeBusinessAccountId;
 }
 
 async function recordTerminalOrderAudit(input: {
@@ -163,6 +174,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
   const { getHomeCashManagementOverview } = await import(
     "@/server/terminal-cash-management.service"
   );
+  const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
 
   try {
     const portfolios = await listAccessibleTerminalPortfolios(user);
@@ -173,7 +185,7 @@ export const fetchTerminalHome = createServerFn({ method: "GET" }).handler(async
     const [marketStatus, securities, rawWatchlist, rawOrders, cashOverview] = await Promise.all([
       client.getMarketStatus(),
       client.listSecurities(),
-      listLocalWatchlistItems(user.id),
+      listLocalWatchlistItems(user.id, businessAccountId),
       listLocalOrdersForPortfolios(portfolioIds),
       getHomeCashManagementOverview(user.id, portfolioIds),
     ]);
@@ -428,6 +440,8 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
       );
     }
 
+    const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
+
     const {
       listAccessibleTerminalPortfolios,
       resolveTerminalPortfolioId,
@@ -474,7 +488,7 @@ export const fetchTerminalSecurity = createServerFn({ method: "GET" })
       await Promise.all(ranges.map(async (range) => [range, await client.getPriceHistory(symbol, range, instrumentKind)])),
     ) as Record<(typeof ranges)[number], Awaited<ReturnType<typeof client.getPriceHistory>>>;
     const marketStatus = await client.getMarketStatus();
-    const watchlist = await listLocalWatchlistItems(user.id);
+    const watchlist = await listLocalWatchlistItems(user.id, businessAccountId);
 
     if (!portfolioId) {
       return {
@@ -704,12 +718,13 @@ export const fetchTerminalWatchlist = createServerFn({ method: "GET" }).handler(
       securities: securities.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
     };
   }
+  const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
   const { getTseClient } = await import("@/lib/terminal/tse-client");
   const { listLocalWatchlistItems } = await import("@/lib/terminal/terminal-local.service");
   const { quoteWatchlistItems } = await import("@/server/terminal-market-data.service");
   const client = getTseClient({ userId: user.id });
   const [rawWatchlist, securities] = await Promise.all([
-    listLocalWatchlistItems(user.id),
+    listLocalWatchlistItems(user.id, businessAccountId),
     client.listSecurities(),
   ]);
   return {
@@ -736,6 +751,7 @@ export const addTerminalWatchlistSymbol = createServerFn({ method: "POST" })
       );
       return getUiLabDemonstrationClient(user.id).addToWatchlist(normalized);
     }
+    const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
     const { getTseClient } = await import("@/lib/terminal/tse-client");
     const { addLocalWatchlistSymbol } = await import("@/lib/terminal/terminal-local.service");
     const client = getTseClient({ userId: user.id });
@@ -744,7 +760,7 @@ export const addTerminalWatchlistSymbol = createServerFn({ method: "POST" })
     if (!security) {
       throw new Error("Cannot add watchlist symbols until the market directory is available");
     }
-    return addLocalWatchlistSymbol(user.id, normalized, { validated: true });
+    return addLocalWatchlistSymbol(user.id, normalized, { validated: true }, businessAccountId);
   });
 
 export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
@@ -757,8 +773,9 @@ export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
       );
       return getUiLabDemonstrationClient(user.id).removeFromWatchlist(symbol);
     }
+    const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
     const { removeLocalWatchlistSymbol } = await import("@/lib/terminal/terminal-local.service");
-    return removeLocalWatchlistSymbol(user.id, symbol);
+    return removeLocalWatchlistSymbol(user.id, symbol, businessAccountId);
   });
 
 export const fetchTerminalOrders = createServerFn({ method: "GET" })

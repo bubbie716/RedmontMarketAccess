@@ -746,6 +746,7 @@ model TerminalBusinessAccount {
 
   owner      User                   @relation("TerminalBusinessAccountOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   portfolios TerminalPortfolio[]
+  watchlists TerminalWatchlist[]
   selectedBy UserTerminalSettings[]
   defaultDepositPortfolioId String?                 @unique
   defaultDepositPortfolio   TerminalPortfolio?      @relation("BusinessDefaultDepositPortfolio", fields: [defaultDepositPortfolioId], references: [id], onDelete: SetNull)
@@ -1217,18 +1218,22 @@ model TerminalScheduledTradeOccurrence {
 }
 
 model TerminalWatchlist {
-  id        String   @id @default(cuid())
-  userId    String
-  name      String   @default("Watchlist")
-  isDefault Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String   @id @default(cuid())
+  userId            String
+  businessAccountId String?
+  accountScopeKey   String   @default("personal")
+  name              String   @default("Watchlist")
+  isDefault         Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  user  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items TerminalWatchlistItem[]
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessAccount TerminalBusinessAccount? @relation(fields: [businessAccountId], references: [id], onDelete: Cascade)
+  items           TerminalWatchlistItem[]
 
-  @@unique([userId, name])
-  @@index([userId, isDefault])
+  @@unique([userId, accountScopeKey, name])
+  @@index([userId, accountScopeKey, isDefault])
+  @@index([businessAccountId])
 }
 
 model TerminalWatchlistItem {
