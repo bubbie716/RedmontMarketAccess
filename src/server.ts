@@ -84,7 +84,7 @@ export default {
     const pathname = new URL(request.url).pathname;
     startLocalTreasuryPoller();
     try {
-      const response = await withRequestPrismaClient(env, async () => {
+      const response = await withRequestPrismaClient(env, async (connectionString) => {
         if (pathname === "/api/cron/terminal-db-probe") {
           if (request.method !== "POST") {
             return new Response("Not found", {
@@ -92,7 +92,7 @@ export default {
               headers: { "Cache-Control": "no-store" },
             });
           }
-          return handlePostgresProbe(request);
+          return handlePostgresProbe(request, connectionString);
         }
 
         const handler = await getServerEntry();

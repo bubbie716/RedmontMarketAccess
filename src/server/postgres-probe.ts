@@ -1,6 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
-import { getRequestHyperdriveConnectionString } from "./db";
 
 type PgErrorDetails = {
   name?: unknown;
@@ -36,7 +35,10 @@ function safeErrorDetails(error: unknown): PgErrorDetails {
   };
 }
 
-export async function handlePostgresProbe(request: Request): Promise<Response> {
+export async function handlePostgresProbe(
+  request: Request,
+  connectionString?: string,
+): Promise<Response> {
   const expectedToken = process.env.DB_PROBE_TOKEN?.trim();
   const suppliedToken = request.headers.get("x-db-probe-token") ?? "";
 
@@ -52,7 +54,9 @@ export async function handlePostgresProbe(request: Request): Promise<Response> {
   let ok = false;
 
   try {
-    const connectionString = getRequestHyperdriveConnectionString();
+    if (!connectionString) {
+      throw new Error("[db-probe] Hyperdrive connection string is unavailable.");
+    }
     pool = new Pool({
       connectionString,
       max: 1,
