@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient | undefined };
+const globalForPrisma = globalThis as typeof globalThis & { __rmaPrismaClient?: PrismaClient };
 
 function resolveDatabaseUrl(): string | undefined {
   let url = process.env.ROBINHOOD_DATABASE_URL?.trim();
@@ -11,24 +12,42 @@ function resolveDatabaseUrl(): string | undefined {
     .replace(/\?&/, "?")
     .replace(/[?&]$/, "");
 
-  if (url.includes("connection_limit=")) return url;
-
-  const joiner = url.includes("?") ? "&" : "?";
-  return `${url}${joiner}connection_limit=5&pool_timeout=20&connect_timeout=30`;
+  return url;
 }
 
-const databaseUrl = resolveDatabaseUrl();
+function getPrismaClient(): PrismaClient {
+  if (globalForPrisma.__rmaPrismaClient) return globalForPrisma.__rmaPrismaClient;
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
+  // Worker secrets are only available during a request. Resolve the connection string
+  // lazily, when server code first uses Prisma, instead of when the Worker module loads.
+  const databaseUrl =
+    resolveDatabaseUrl() ?? "postgresql://unconfigured:unconfigured@127.0.0.1:1/unconfigured";
+
+  globalForPrisma.__rmaPrismaClient = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: databaseUrl,
+      max: 5,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 30_000,
+    }),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
-    ...(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : {}),
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  return globalForPrisma.__rmaPrismaClient;
 }
+
+// Keep the existing `prisma.model.*` call sites while deferring both the Worker
+// secret lookup and the database pool creation until the first request uses Prisma.
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, property, client) as unknown;
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+  set(_target, property, value) {
+    return Reflect.set(getPrismaClient(), property, value);
+  },
+});
 
 export function isDatabaseConfigured(): boolean {
   return Boolean(process.env.ROBINHOOD_DATABASE_URL?.trim());

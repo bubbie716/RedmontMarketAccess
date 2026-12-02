@@ -6,10 +6,13 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+const isVercelBuild = process.env.NITRO_PRESET === "vercel";
+
 export default defineConfig({
-  // Required for Vercel (and other self-hosted deploys outside Lovable sandbox).
-  // Without this, `vite build` skips Nitro and Vercel serves static files only → 404 on routes.
-  nitro: { preset: "vercel" },
+  // Keep Vercel available during the migration; regular builds target Cloudflare Workers.
+  nitro: isVercelBuild
+    ? { preset: "vercel" }
+    : { preset: "cloudflare_module", cloudflare: { nodeCompat: true, deployConfig: false } },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
