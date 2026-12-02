@@ -15,8 +15,6 @@ type CloudflareDatabaseEnv = {
 
 type RequestPrismaOptions = {
   requireHyperdrive?: boolean;
-  nativeHyperdriveAvailable?: boolean;
-  resolvedProbeTokenAvailable?: boolean;
 };
 
 function normalizeDatabaseUrl(connectionString: string | undefined): string | undefined {
@@ -62,16 +60,6 @@ export async function withRequestPrismaClient<T>(
 
   const connectionString = normalizeDatabaseUrl(env?.HYPERDRIVE?.connectionString);
   if (!connectionString) {
-    const fallbackDatabaseUrl = isCloudflareRequest ? undefined : resolveDatabaseUrl();
-    console.info("[runtime-diagnostic]", {
-      nativeHyperdrive: options.nativeHyperdriveAvailable ?? Boolean(env?.HYPERDRIVE),
-      resolvedProbeToken: options.resolvedProbeTokenAvailable ?? false,
-      selectedDatabaseConnectionSource: fallbackDatabaseUrl
-        ? "environment_url_fallback"
-        : "unavailable",
-      requestScopedPrismaClientInitialized: false,
-    });
-
     if (isCloudflareRequest || globalForPrisma.__rmaCloudflareRuntime) {
       throw new Error("[database] Cloudflare request is missing its Hyperdrive connection.");
     }
@@ -80,12 +68,6 @@ export async function withRequestPrismaClient<T>(
   globalForPrisma.__rmaCloudflareRuntime = true;
 
   const client = createPrismaClient(connectionString);
-  console.info("[runtime-diagnostic]", {
-    nativeHyperdrive: options.nativeHyperdriveAvailable ?? Boolean(env?.HYPERDRIVE),
-    resolvedProbeToken: options.resolvedProbeTokenAvailable ?? false,
-    selectedDatabaseConnectionSource: "hyperdrive",
-    requestScopedPrismaClientInitialized: true,
-  });
   try {
     return await requestPrisma.run(client, () => callback(connectionString));
   } finally {

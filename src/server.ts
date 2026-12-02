@@ -3,15 +3,13 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { withRequestPrismaClient } from "./server/db";
-import { handlePostgresProbe } from "./server/postgres-probe";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
 };
 
-type ProbeWorkerEnv = {
+type CloudflareRequestEnv = {
   HYPERDRIVE?: { connectionString?: string };
-  DB_PROBE_TOKEN?: string;
 };
 
 function isCloudflareWorkersRuntime(request: Request): boolean {
@@ -103,44 +101,29 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     const isCloudflareRuntime = isCloudflareWorkersRuntime(request);
-    let requestEnv: ProbeWorkerEnv | undefined =
-      env && typeof env === "object" ? (env as ProbeWorkerEnv) : undefined;
+    let requestEnv: CloudflareRequestEnv | undefined =
+      env && typeof env === "object" ? (env as CloudflareRequestEnv) : undefined;
 
     if (isCloudflareRuntime) {
       try {
         const cloudflareWorkers = await import("cloudflare:workers");
-        requestEnv = cloudflareWorkers.env as ProbeWorkerEnv;
+        requestEnv = cloudflareWorkers.env as CloudflareRequestEnv;
       } catch {
         // Keep Cloudflare requests fail-closed if the native bindings module is unavailable.
         requestEnv = undefined;
       }
     }
 
-    const probeToken = requestEnv?.DB_PROBE_TOKEN;
-
-    const pathname = new URL(request.url).pathname;
     startLocalTreasuryPoller();
     try {
       const response = await withRequestPrismaClient(
         requestEnv,
-        async (connectionString) => {
-          if (pathname === "/api/cron/terminal-db-probe") {
-            if (request.method !== "POST") {
-              return new Response("Not found", {
-                status: 404,
-                headers: { "Cache-Control": "no-store" },
-              });
-            }
-            return handlePostgresProbe(request, connectionString, probeToken);
-          }
-
+        async () => {
           const handler = await getServerEntry();
           return handler.fetch(request, env, ctx);
         },
         {
           requireHyperdrive: isCloudflareRuntime,
-          nativeHyperdriveAvailable: isCloudflareRuntime && Boolean(requestEnv?.HYPERDRIVE),
-          resolvedProbeTokenAvailable: Boolean(probeToken?.trim()),
         },
       );
       return await normalizeCatastrophicSsrResponse(response);
