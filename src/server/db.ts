@@ -2,11 +2,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
-const globalForPrisma = globalThis as typeof globalThis & { __rmaPrismaClient?: PrismaClient };
+const globalForPrisma = globalThis as typeof globalThis & {
+  __rmaPrismaClient?: PrismaClient;
+  __rmaCloudflareRuntime?: boolean;
+  __rmaHyperdriveSelectionLogged?: boolean;
+};
 const requestPrisma = new AsyncLocalStorage<PrismaClient>();
 
 type CloudflareDatabaseEnv = {
   HYPERDRIVE?: { connectionString?: string };
+  ASSETS?: unknown;
 };
 
 function normalizeDatabaseUrl(connectionString: string | undefined): string | undefined {
@@ -41,10 +46,24 @@ export async function withRequestPrismaClient<T>(
   workerEnv: unknown,
   callback: () => T | Promise<T>,
 ): Promise<T> {
-  const connectionString = normalizeDatabaseUrl(
-    (workerEnv as CloudflareDatabaseEnv | null)?.HYPERDRIVE?.connectionString,
-  );
-  if (!connectionString) return callback();
+  const env =
+    workerEnv && typeof workerEnv === "object" ? (workerEnv as CloudflareDatabaseEnv) : undefined;
+  if (env && ("HYPERDRIVE" in env || "ASSETS" in env)) {
+    globalForPrisma.__rmaCloudflareRuntime = true;
+  }
+
+  const connectionString = normalizeDatabaseUrl(env?.HYPERDRIVE?.connectionString);
+  if (!connectionString) {
+    if (globalForPrisma.__rmaCloudflareRuntime) {
+      throw new Error("[database] Cloudflare request is missing its Hyperdrive connection.");
+    }
+    return callback();
+  }
+  globalForPrisma.__rmaCloudflareRuntime = true;
+  if (!globalForPrisma.__rmaHyperdriveSelectionLogged) {
+    console.info("[database] Using the request-scoped Hyperdrive binding.");
+    globalForPrisma.__rmaHyperdriveSelectionLogged = true;
+  }
 
   const client = createPrismaClient(connectionString);
   try {
@@ -61,6 +80,9 @@ export async function withRequestPrismaClient<T>(
 function getPrismaClient(): PrismaClient {
   const requestScopedClient = requestPrisma.getStore();
   if (requestScopedClient) return requestScopedClient;
+  if (globalForPrisma.__rmaCloudflareRuntime) {
+    throw new Error("[database] Prisma was accessed outside the request-scoped Hyperdrive context.");
+  }
   if (globalForPrisma.__rmaPrismaClient) return globalForPrisma.__rmaPrismaClient;
 
   // Worker secrets are only available during a request. Resolve the connection string
@@ -87,5 +109,9 @@ export const prisma = new Proxy({} as PrismaClient, {
 });
 
 export function isDatabaseConfigured(): boolean {
-  return Boolean(requestPrisma.getStore() || process.env.ROBINHOOD_DATABASE_URL?.trim());
+  if (requestPrisma.getStore()) return true;
+  if (globalForPrisma.__rmaCloudflareRuntime) {
+    throw new Error("[database] Database access requires the request-scoped Hyperdrive context.");
+  }
+  return Boolean(process.env.ROBINHOOD_DATABASE_URL?.trim());
 }
