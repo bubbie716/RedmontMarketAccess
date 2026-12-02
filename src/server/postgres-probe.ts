@@ -44,6 +44,12 @@ export async function handlePostgresProbe(
   const suppliedToken = request.headers.get("x-db-probe-token") ?? "";
 
   if (!expectedToken || !matchesSecret(suppliedToken, expectedToken)) {
+    console.warn("[db-probe] rejected request", {
+      tokenConfigured: Boolean(expectedToken),
+      expectedTokenLength: expectedToken?.length ?? 0,
+      suppliedTokenLength: suppliedToken.length,
+      rayId: request.headers.get("cf-ray"),
+    });
     return new Response("Not found", {
       status: 404,
       headers: { "Cache-Control": "no-store" },
