@@ -4,6 +4,25 @@
   "main": ".output/server/index.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "persist": true
+    },
+    "issues": {
+      "enabled": true
+    }
+  },
+  "keep_vars": true,
   "workers_dev": true,
   "no_bundle": true,
   "rules": [
