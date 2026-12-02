@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { withRequestPrismaClient } from "./server/db";
+import { handlePostgresProbe } from "./server/postgres-probe";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -80,6 +81,17 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/cron/terminal-db-probe") {
+      if (request.method !== "POST") {
+        return new Response("Not found", {
+          status: 404,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+      return handlePostgresProbe(request, env);
+    }
+
     startLocalTreasuryPoller();
     try {
       const handler = await getServerEntry();
