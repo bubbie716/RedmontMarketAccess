@@ -85,6 +85,25 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    let cloudflareEnv:
+      | { HYPERDRIVE?: unknown; DB_PROBE_TOKEN?: unknown }
+      | undefined;
+    try {
+      const cloudflareWorkers = await import("cloudflare:workers");
+      cloudflareEnv = cloudflareWorkers.env;
+    } catch {
+      // This Cloudflare-only module is unavailable in local Node.js and Vercel runtimes.
+    }
+
+    const passedEnv = env as { HYPERDRIVE?: unknown; DB_PROBE_TOKEN?: unknown } | null;
+    console.info("[runtime-diagnostic]", {
+      nativeHyperdrive: Boolean(cloudflareEnv?.HYPERDRIVE),
+      nativeProbeToken: Boolean(cloudflareEnv?.DB_PROBE_TOKEN),
+      passedHyperdrive: Boolean(passedEnv?.HYPERDRIVE),
+      passedProbeToken: Boolean(passedEnv?.DB_PROBE_TOKEN),
+      processProbeToken: Boolean(process.env.DB_PROBE_TOKEN),
+    });
+
     const pathname = new URL(request.url).pathname;
     startLocalTreasuryPoller();
     try {
