@@ -5,8 +5,27 @@
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import type { Plugin } from "vite";
 
 const isVercelBuild = process.env.NITRO_PRESET === "vercel";
+
+// Nitro's Cloudflare preset wraps ordinary `.wasm` imports as JS glue. Prisma's
+// worker loader expects Cloudflare to provide the compiled WebAssembly.Module,
+// so mark this one import as a module before Nitro's `unwasm` plugin processes it.
+const cloudflarePrismaWasmLoader: Plugin = {
+  name: "rma-cloudflare-prisma-wasm-loader",
+  enforce: "pre",
+  transform(code, id) {
+    if (!id.endsWith("wasm-worker-loader.mjs")) return null;
+    const workerWasmImport = "import('./query_compiler_bg.wasm')";
+    if (!code.includes(workerWasmImport)) return null;
+
+    return {
+      code: code.replace(workerWasmImport, "import('./query_compiler_bg.wasm?module')"),
+      map: null,
+    };
+  },
+};
 
 export default defineConfig({
   // Keep Vercel available during the migration; regular builds target Cloudflare Workers.
@@ -19,6 +38,7 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    plugins: isVercelBuild ? [] : [cloudflarePrismaWasmLoader],
     server: {
       port: 3000,
       strictPort: true,
