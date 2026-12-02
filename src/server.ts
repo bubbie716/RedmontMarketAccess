@@ -9,6 +9,10 @@ type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
 };
 
+type ProbeWorkerEnv = {
+  DB_PROBE_TOKEN?: string;
+};
+
 let serverEntryPromise: Promise<ServerEntry> | undefined;
 
 const LOCAL_TREASURY_POLL_INTERVAL_MS = 20_000;
@@ -92,7 +96,11 @@ export default {
               headers: { "Cache-Control": "no-store" },
             });
           }
-          return handlePostgresProbe(request, connectionString);
+          const probeToken =
+            env && typeof env === "object"
+              ? (env as ProbeWorkerEnv).DB_PROBE_TOKEN
+              : undefined;
+          return handlePostgresProbe(request, connectionString, probeToken);
         }
 
         const handler = await getServerEntry();

@@ -38,8 +38,9 @@ function safeErrorDetails(error: unknown): PgErrorDetails {
 export async function handlePostgresProbe(
   request: Request,
   connectionString?: string,
+  probeToken?: string,
 ): Promise<Response> {
-  const expectedToken = process.env.DB_PROBE_TOKEN?.trim();
+  const expectedToken = probeToken?.trim();
   const suppliedToken = request.headers.get("x-db-probe-token") ?? "";
 
   if (!expectedToken || !matchesSecret(suppliedToken, expectedToken)) {
