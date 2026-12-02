@@ -8,6 +8,7 @@ const globalForPrisma = globalThis as typeof globalThis & {
   __rmaHyperdriveSelectionLogged?: boolean;
 };
 const requestPrisma = new AsyncLocalStorage<PrismaClient>();
+const requestHyperdriveConnectionString = new AsyncLocalStorage<string>();
 
 type CloudflareDatabaseEnv = {
   HYPERDRIVE?: { connectionString?: string };
@@ -24,6 +25,14 @@ function normalizeDatabaseUrl(connectionString: string | undefined): string | un
     .replace(/[?&]$/, "");
 
   return url;
+}
+
+export function getRequestHyperdriveConnectionString(): string {
+  const connectionString = requestHyperdriveConnectionString.getStore();
+  if (!connectionString) {
+    throw new Error("[database] Hyperdrive connection is unavailable outside a scoped request.");
+  }
+  return connectionString;
 }
 
 function resolveDatabaseUrl(): string | undefined {
@@ -67,7 +76,9 @@ export async function withRequestPrismaClient<T>(
 
   const client = createPrismaClient(connectionString);
   try {
-    return await requestPrisma.run(client, callback);
+    return await requestHyperdriveConnectionString.run(connectionString, () =>
+      requestPrisma.run(client, callback),
+    );
   } finally {
     try {
       await client.$disconnect();

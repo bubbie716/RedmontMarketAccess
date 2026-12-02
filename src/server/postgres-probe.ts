@@ -1,9 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
-
-type HyperdriveEnv = {
-  HYPERDRIVE?: { connectionString?: string };
-};
+import { getRequestHyperdriveConnectionString } from "./db";
 
 type PgErrorDetails = {
   name?: unknown;
@@ -39,7 +36,7 @@ function safeErrorDetails(error: unknown): PgErrorDetails {
   };
 }
 
-export async function handlePostgresProbe(request: Request, workerEnv: unknown): Promise<Response> {
+export async function handlePostgresProbe(request: Request): Promise<Response> {
   const expectedToken = process.env.DB_PROBE_TOKEN?.trim();
   const suppliedToken = request.headers.get("x-db-probe-token") ?? "";
 
@@ -50,18 +47,12 @@ export async function handlePostgresProbe(request: Request, workerEnv: unknown):
     });
   }
 
-  const env =
-    workerEnv && typeof workerEnv === "object" ? (workerEnv as HyperdriveEnv) : undefined;
-  const connectionString = env?.HYPERDRIVE?.connectionString?.trim();
   const startedAt = Date.now();
   let pool: Pool | undefined;
   let ok = false;
 
   try {
-    if (!connectionString) {
-      throw new Error("Request is missing the Hyperdrive connection string.");
-    }
-
+    const connectionString = getRequestHyperdriveConnectionString();
     pool = new Pool({
       connectionString,
       max: 1,

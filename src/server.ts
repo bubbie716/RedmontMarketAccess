@@ -82,20 +82,22 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     const pathname = new URL(request.url).pathname;
-    if (pathname === "/api/cron/terminal-db-probe") {
-      if (request.method !== "POST") {
-        return new Response("Not found", {
-          status: 404,
-          headers: { "Cache-Control": "no-store" },
-        });
-      }
-      return handlePostgresProbe(request, env);
-    }
-
     startLocalTreasuryPoller();
     try {
-      const handler = await getServerEntry();
-      const response = await withRequestPrismaClient(env, () => handler.fetch(request, env, ctx));
+      const response = await withRequestPrismaClient(env, async () => {
+        if (pathname === "/api/cron/terminal-db-probe") {
+          if (request.method !== "POST") {
+            return new Response("Not found", {
+              status: 404,
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
+          return handlePostgresProbe(request);
+        }
+
+        const handler = await getServerEntry();
+        return handler.fetch(request, env, ctx);
+      });
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {
       console.error(error);
