@@ -26,7 +26,9 @@ function getPrismaClient(): PrismaClient {
   globalForPrisma.__rmaPrismaClient = new PrismaClient({
     adapter: new PrismaPg({
       connectionString: databaseUrl,
-      max: 5,
+      // Each Cloudflare Worker isolate has its own pool. Keep this small for
+      // Supabase's transaction pooler to avoid multiplying connections at the edge.
+      max: 1,
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 30_000,
     }),
