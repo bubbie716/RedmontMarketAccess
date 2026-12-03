@@ -64,6 +64,46 @@ function maxAffordableShareQuantity(buyingPower: number, price: number): number 
   return quantity;
 }
 
+/** Convert an all-in dollar budget to whole shares, units, or contracts. */
+function maxAffordableOrderQuantity(
+  budget: number,
+  price: number,
+  isFutures: boolean,
+  contractSize: number,
+  position: Holding | null,
+  side: OrderSide,
+): number {
+  return isFutures
+    ? maxAffordableFuturesQuantity(budget, price, contractSize, position, side)
+    : maxAffordableShareQuantity(budget, price);
+}
+
+function estimatedWholeOrderBudget(
+  quantity: number,
+  price: number,
+  isFutures: boolean,
+  contractSize: number,
+  position: Holding | null,
+  side: OrderSide,
+): number {
+  if (!Number.isInteger(quantity) || quantity <= 0 || !Number.isFinite(price) || price <= 0) {
+    return 0;
+  }
+  const multiplier = isFutures ? contractSize : 1;
+  if (!Number.isFinite(multiplier) || multiplier <= 0) return 0;
+  const estimatedValue = Number((quantity * price * multiplier).toFixed(2));
+  const fee = estimateTerminalTradingFee(estimatedValue);
+  if (!isFutures) return Number((estimatedValue + fee).toFixed(2));
+
+  const currentQuantity = position?.quantity ?? 0;
+  const direction = side === "buy" ? 1 : -1;
+  const isClosingSide = currentQuantity !== 0 && Math.sign(currentQuantity) !== direction;
+  const closed = isClosingSide ? Math.min(Math.abs(currentQuantity), quantity) : 0;
+  const added = quantity - closed;
+  const collateral = added * price * multiplier;
+  return Number((collateral + fee).toFixed(2));
+}
+
 function maxAffordableFuturesQuantity(
   buyingPower: number,
   price: number,
@@ -71,7 +111,13 @@ function maxAffordableFuturesQuantity(
   position: Holding | null,
   side: OrderSide,
 ): number {
-  if (price <= 0 || contractSize <= 0 || !Number.isFinite(price * contractSize)) return 0;
+  if (
+    !Number.isFinite(buyingPower) ||
+    buyingPower <= 0 ||
+    price <= 0 ||
+    contractSize <= 0 ||
+    !Number.isFinite(price * contractSize)
+  ) return 0;
   const current = position?.quantity ?? 0;
   const currentMagnitude = Math.abs(current);
   const direction = side === "buy" ? 1 : -1;
@@ -160,6 +206,8 @@ export function OrderTicket({
   const [localSide, setLocalSide] = useState<OrderSide>("buy");
   const [localType, setLocalType] = useState<OrderType>("market");
   const [localQuantity, setLocalQuantity] = useState("1");
+  const [quantityEntryMode, setQuantityEntryMode] = useState<"quantity" | "dollars">("quantity");
+  const [dollarAmount, setDollarAmount] = useState("");
   const [localLimitPrice, setLocalLimitPrice] = useState(() =>
     security ? String(security.lastPrice) : "",
   );
@@ -238,7 +286,22 @@ export function OrderTicket({
     missingPortfolio ||
     !canTradeSelected;
 
-  const qty = Number(quantity);
+  const canEnterDollarAmount = side === "buy";
+  const isDollarEntry = canEnterDollarAmount && quantityEntryMode === "dollars";
+  const dollarReferencePrice = type === "limit"
+    ? Number(limitPrice) || 0
+    : security?.lastPrice ?? 0;
+  const futuresContractSize = security?.futures?.contractSize ?? 0;
+  const qty = isDollarEntry
+    ? maxAffordableOrderQuantity(
+        Number(dollarAmount),
+        dollarReferencePrice,
+        isFutures,
+        futuresContractSize,
+        position,
+        side,
+      )
+    : Number(quantity);
   const marketEstimateInput = useMemo(() => {
     if (
       type !== "market" ||
@@ -354,6 +417,61 @@ export function OrderTicket({
   const maxDisabled = disabled || checkingMaxQuantity || (isFutures
     ? maxFuturesQuantity < 1
     : side === "buy" ? maxBuyQuantity < 1 : !position || position.quantity < 1);
+  const dollarEstimateHint = !security || dollarReferencePrice <= 0
+    ? `Select a security to estimate whole ${unitLabel}.`
+    : !dollarAmount.trim()
+      ? (
+        <>
+          Enter an amount to estimate whole {unitLabel} at ${dollarReferencePrice.toFixed(2)} per {isFutures ? "contract" : isBond ? "unit" : "share"}. No fractional quantities.
+        </>
+      )
+      : qty > 0
+        ? (
+          <>
+            Estimated order: <span className="font-medium text-[var(--terminal-text)]">{qty} whole {unitLabel}</span> at ${dollarReferencePrice.toFixed(2)} per {isFutures ? "contract" : isBond ? "unit" : "share"}. {isFutures ? "Includes estimated collateral and fees; remainder stays in buying power." : "Includes estimated fees; remainder stays in buying power."}
+          </>
+        )
+        : isFutures
+          ? <>That amount does not cover one whole contract's estimated collateral and fees.</>
+          : <>That amount is below the cost of one whole {isBond ? "unit" : "share"} at ${dollarReferencePrice.toFixed(2)}, including fees.</>;
+
+  function changeQuantityEntryMode(nextMode: "quantity" | "dollars") {
+    if (nextMode === "dollars") {
+      setDollarAmount(Number.isInteger(qty) && qty > 0 && dollarReferencePrice > 0
+        ? estimatedWholeOrderBudget(
+            qty,
+            dollarReferencePrice,
+            isFutures,
+            futuresContractSize,
+            position,
+            side,
+          ).toFixed(2)
+        : "");
+    } else {
+      setQuantity(String(qty));
+    }
+    setQuantityEntryMode(nextMode);
+  }
+
+  function handleSideChange(nextSide: OrderSide) {
+    if (nextSide === "sell" && quantityEntryMode === "dollars") {
+      setQuantity(String(qty));
+      setQuantityEntryMode("quantity");
+    }
+    setSide(nextSide);
+  }
+
+  function handleDollarAmountChange(value: string) {
+    setDollarAmount(value);
+    setQuantity(String(maxAffordableOrderQuantity(
+      Number(value),
+      dollarReferencePrice,
+      isFutures,
+      futuresContractSize,
+      position,
+      side,
+    )));
+  }
 
   const clientValidation = useMemo(() => {
     if (mode === "unavailable") {
@@ -430,6 +548,18 @@ export function OrderTicket({
 
   async function handleMaxQuantity() {
     setError(null);
+    if (isDollarEntry) {
+      setDollarAmount(buyingPower.toFixed(2));
+      setQuantity(String(maxAffordableOrderQuantity(
+        buyingPower,
+        dollarReferencePrice,
+        isFutures,
+        futuresContractSize,
+        position,
+        side,
+      )));
+      return;
+    }
     if (isFutures) {
       setQuantity(String(maxFuturesQuantity));
       return;
@@ -727,7 +857,7 @@ export function OrderTicket({
           },
         ]}
         value={side}
-        onValueChange={setSide}
+        onValueChange={handleSideChange}
       />
 
       <AnimatedSegmentedControl
@@ -744,12 +874,36 @@ export function OrderTicket({
 
       <div className="mt-4">
         <div className="flex items-center justify-between text-[12px] text-[var(--terminal-muted)]">
-          <span>{isFutures ? "Contracts" : isBond ? "Units" : "Shares"}</span>
+          {canEnterDollarAmount ? (
+            <AnimatedSegmentedControl
+              ariaLabel="Order quantity entry mode"
+              className="w-36 rounded-full bg-[var(--terminal-surface-2)]"
+              indicatorClassName="bg-[var(--terminal-bg)]"
+              options={[
+                {
+                  value: "quantity",
+                  label: isFutures ? "Contracts" : isBond ? "Units" : "Shares",
+                  activeTextClassName: "text-[var(--terminal-text)]",
+                },
+                {
+                  value: "dollars",
+                  label: "Dollars",
+                  activeTextClassName: "text-[var(--terminal-text)]",
+                },
+              ]}
+              value={quantityEntryMode}
+              onValueChange={changeQuantityEntryMode}
+            />
+          ) : (
+            <span>{isFutures ? "Contracts" : isBond ? "Units" : "Shares"}</span>
+          )}
           <button
             type="button"
             disabled={maxDisabled}
             onClick={() => void handleMaxQuantity()}
-            aria-label={side === "buy"
+            aria-label={isDollarEntry
+              ? "Set maximum affordable dollar amount"
+              : side === "buy"
               ? `Set maximum affordable ${isFutures ? "contracts" : isBond ? "bond units" : "shares"}`
               : isFutures
                 ? "Set maximum affordable short position"
@@ -759,16 +913,42 @@ export function OrderTicket({
             {checkingMaxQuantity ? "Checking…" : "Max"}
           </button>
         </div>
-        <input
-          type="number"
-          min={1}
-          step={1}
-          inputMode="numeric"
-          value={quantity}
-          aria-label={isFutures ? "Contracts" : isBond ? "Units" : "Shares"}
-          onChange={(e) => setQuantity(e.target.value)}
-          className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[15px] tabular-nums text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
-        />
+        {isDollarEntry ? (
+          <>
+            <div className="relative mt-1.5">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] text-[var(--terminal-muted)]">
+                $
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                inputMode="decimal"
+                value={dollarAmount}
+                aria-label="Dollar amount"
+                onChange={(event) => handleDollarAmountChange(event.target.value)}
+                className="min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] py-2.5 pl-7 pr-3 text-[15px] tabular-nums text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
+              />
+            </div>
+            <p
+              className="mt-1.5 text-[11px] leading-relaxed text-[var(--terminal-muted)]"
+              aria-live="polite"
+            >
+              {dollarEstimateHint}
+            </p>
+          </>
+        ) : (
+          <input
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            value={quantity}
+            aria-label={isFutures ? "Contracts" : isBond ? "Units" : "Shares"}
+            onChange={(e) => setQuantity(e.target.value)}
+            className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--terminal-border)] bg-[var(--terminal-bg)] px-3 py-2.5 text-[15px] tabular-nums text-[var(--terminal-text)] outline-none focus:border-[var(--terminal-green)]"
+          />
+        )}
       </div>
 
       <div
