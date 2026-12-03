@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { fetchCurrentDiscordGuildMembership } from "@/lib/auth/discord-membership.functions";
+import { DiscordIcon } from "@/components/auth/auth-gate";
 import {
   Dialog,
   DialogContent,
@@ -137,37 +139,48 @@ export function DiscordInvitePrompt({ userId }: { userId: string }) {
         else setOpen(nextOpen);
       }}
     >
-      <DialogContent className="border-[var(--terminal-border)] bg-[var(--terminal-surface)] text-[var(--terminal-text)] sm:rounded-2xl">
-        <DialogHeader className="text-left">
-          <DialogTitle className="text-xl font-medium tracking-tight sm:text-2xl">
-            Join the RMA Discord?
-          </DialogTitle>
-          <DialogDescription className="text-[var(--terminal-muted)]">
-            Join our official server for account support and service updates.
-          </DialogDescription>
+      <DialogContent className="max-w-md gap-6 rounded-2xl border-[var(--terminal-border)] bg-[var(--terminal-surface)] p-7 text-[var(--terminal-text)] shadow-2xl sm:rounded-2xl sm:p-8">
+        <DialogHeader className="gap-4 pr-7 text-left">
+          <div className="flex size-12 items-center justify-center rounded-xl border border-[var(--terminal-border)] bg-[var(--terminal-surface-2)]">
+            <DiscordIcon className="size-6 text-[#5865F2]" />
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--terminal-green)]">
+              RMA Community
+            </p>
+            <DialogTitle className="text-xl font-semibold tracking-tight sm:text-2xl">
+              Join the RMA Discord?
+            </DialogTitle>
+            <DialogDescription className="text-sm leading-relaxed text-[var(--terminal-muted)]">
+              Get account support and service updates in our official Discord.
+            </DialogDescription>
+          </div>
         </DialogHeader>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-          <button
-            type="button"
-            onClick={stopAsking}
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--terminal-border)] px-5 text-sm font-medium text-[var(--terminal-text)] transition-colors hover:bg-[var(--terminal-surface-2)]"
-          >
-            Don't ask again
-          </button>
-          <button
-            type="button"
-            onClick={snoozeForOneDay}
-            className="inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-medium text-[var(--terminal-text)] transition-colors hover:bg-[var(--terminal-surface-2)]"
-          >
-            Not now
-          </button>
+        <div className="grid gap-2.5">
           <button
             type="button"
             onClick={joinDiscord}
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--terminal-green-fill)] px-5 text-sm font-semibold text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-85"
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--terminal-green-fill)] px-5 text-sm font-semibold text-[var(--terminal-green-foreground)] transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--terminal-green-fill)] focus-visible:ring-offset-2"
           >
             Join Discord
+            <ArrowUpRight aria-hidden="true" className="size-4" />
           </button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={stopAsking}
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--terminal-border)] px-2 text-xs font-medium text-[var(--terminal-text)] transition-colors hover:bg-[var(--terminal-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--terminal-green-fill)] focus-visible:ring-offset-2 sm:px-3 sm:text-sm"
+            >
+              Don't ask again
+            </button>
+            <button
+              type="button"
+              onClick={snoozeForOneDay}
+              className="inline-flex min-h-11 items-center justify-center rounded-full px-2 text-xs font-medium text-[var(--terminal-muted)] transition-colors hover:bg-[var(--terminal-surface-2)] hover:text-[var(--terminal-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--terminal-green-fill)] focus-visible:ring-offset-2 sm:px-3 sm:text-sm"
+            >
+              Maybe later
+            </button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
