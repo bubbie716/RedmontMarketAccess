@@ -399,7 +399,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           seriesByRange={liveHistoryByRange}
           range={range}
           onRangeChange={setChartRange}
-          positive={security.dayChange >= 0}
+          currentValue={security.lastPrice}
           className="max-[359px]:space-y-1"
           formatValue={formatTerminalPrice}
           formatDelta={formatTerminalPrice}

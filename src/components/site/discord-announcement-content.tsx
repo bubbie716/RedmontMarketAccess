@@ -104,9 +104,19 @@ function isListStart(line: string): boolean {
   return /^\s*(?:[-*+]\s+|\d+\.\s+)/.test(line);
 }
 
+function isSmallTextStart(line: string): boolean {
+  return /^\s*-#\s+\S/.test(line);
+}
+
 function isSpecialStart(lines: string[], index: number): boolean {
   const line = lines[index] ?? "";
-  return /^\s*```/.test(line) || /^#{1,3}\s+/.test(line) || /^>\s?/.test(line) || isListStart(line);
+  return (
+    /^\s*```/.test(line) ||
+    /^#{1,3}\s+/.test(line) ||
+    /^>\s?/.test(line) ||
+    isSmallTextStart(line) ||
+    isListStart(line)
+  );
 }
 
 export function DiscordAnnouncementContent({ text }: { text: string }) {
@@ -155,6 +165,25 @@ export function DiscordAnnouncementContent({ text }: { text: string }) {
         </blockquote>,
       );
       break;
+    }
+
+    if (isSmallTextStart(line)) {
+      const smallTextLines: string[] = [];
+      while (index < lines.length && isSmallTextStart(lines[index] ?? "")) {
+        smallTextLines.push((lines[index] ?? "").replace(/^\s*-#\s+/, ""));
+        index++;
+      }
+      blocks.push(
+        <p key={key} className="text-sm leading-6 text-[var(--terminal-muted)]">
+          {smallTextLines.map((smallTextLine, lineIndex) => (
+            <span key={`${key}-small-${lineIndex}`}>
+              {lineIndex ? <br /> : null}
+              {renderInline(smallTextLine, `${key}-small-${lineIndex}`)}
+            </span>
+          ))}
+        </p>,
+      );
+      continue;
     }
 
     const heading = /^(#{1,3})\s+(.+)$/.exec(line);

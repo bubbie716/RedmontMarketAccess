@@ -318,20 +318,22 @@ export function PortfolioChart({
 
 export function SecurityChart({
   seriesByRange,
-  positive,
   className,
   range,
   onRangeChange,
   formatValue,
   formatDelta,
+  currentValue,
+  cryptoSymbol,
   /** @deprecated Prefer controlled `range` + `onRangeChange` (URL-synced). */
   initialRange = "1D",
 }: {
   seriesByRange: Record<TerminalChartRange, PricePoint[]>;
-  positive: boolean;
   className?: string;
   range?: TerminalChartRange;
   onRangeChange?: (range: TerminalChartRange) => void;
+  currentValue?: number | null;
+  cryptoSymbol?: string | null;
   /** Price level formatter (hover absolute). Defaults to portfolio dollars at 2 decimals. */
   formatValue?: (value: number) => string;
   /** Price-change formatter (hover delta + drag selection). Defaults to formatValue. */
@@ -342,14 +344,49 @@ export function SecurityChart({
   const activeRange = range ?? localRange;
   const setRange = onRangeChange ?? setLocalRange;
   const data = useMemo(() => seriesByRange[activeRange] ?? [], [activeRange, seriesByRange]);
+  const chartNow = useMemo(() => new Date(), [activeRange, currentValue, data]);
+  const datedData = useMemo(() => toDatedSeries(data), [data]);
+  const chartBuckets = useMemo(
+    () =>
+      buildChartBucketsForRange(
+        datedData,
+        activeRange as PortfolioTimeRange,
+        chartNow,
+        currentValue ?? undefined,
+      ),
+    [activeRange, chartNow, currentValue, datedData],
+  );
+  const rangeChange = useMemo(() => {
+    const startValue = chartBuckets[0]?.v;
+    const endValue = chartBuckets[chartBuckets.length - 1]?.v;
+    if (startValue == null || endValue == null) return { amount: null, percent: null };
+    return {
+      amount: endValue - startValue,
+      percent: computePeriodChangePercent(startValue, endValue),
+    };
+  }, [chartBuckets]);
+  const positive = (rangeChange.amount ?? 0) >= 0;
 
   return (
     <section className={cn("min-w-0 space-y-3", className)} aria-label="Price history">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] text-[var(--terminal-muted)]">Selected period</p>
+          <div className="mt-1">
+            <PriceChange
+              amount={rangeChange.amount}
+              percent={rangeChange.percent}
+              compact
+              cryptoSymbol={cryptoSymbol}
+              metricLabel="Selected period change"
+            />
+          </div>
+        </div>
         <RangeSelector value={activeRange} onChange={setRange} />
       </div>
       <InteractiveTerminalChart
         data={data}
+        buckets={chartBuckets}
         range={activeRange}
         positive={positive}
         heightClass="max-[359px]:h-[max(120px,min(148px,calc(100svh-29rem)))] h-[148px] min-[360px]:h-[188px] min-[375px]:h-[220px] sm:h-[320px]"

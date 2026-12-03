@@ -330,7 +330,6 @@ function StockSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           seriesByRange={data.historyByRange}
           range={range}
           onRangeChange={setChartRange}
-          positive={security.dayChange >= 0}
           className="max-[359px]:space-y-1"
           formatValue={formatTerminalPrice}
           formatDelta={formatTerminalPrice}
@@ -628,7 +627,8 @@ function CryptoSecurityPage({ data }: { data: CryptoSecurityLoaderData }) {
           seriesByRange={historyByRange}
           range={range}
           onRangeChange={setChartRange}
-          positive={(dayChange ?? 0) >= 0}
+          currentValue={lastPrice}
+          cryptoSymbol={asset.symbol}
           className="max-[359px]:space-y-1"
           formatValue={(value) => formatCryptoPrice(value, asset.symbol)}
           formatDelta={(value) =>

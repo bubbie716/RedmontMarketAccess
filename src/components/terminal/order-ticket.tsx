@@ -225,9 +225,16 @@ export function OrderTicket({
   const [error, setError] = useState<string | null>(null);
   const [marketEstimate, setMarketEstimate] = useState<{
     key: string;
+    contextKey: string;
+    quotedQuantity: number;
     status: "loading" | "ready" | "unavailable";
     value: number | null;
     reserveAmount: number | null;
+  } | null>(null);
+  const [marketDollarQuantityCeiling, setMarketDollarQuantityCeiling] = useState<{
+    contextKey: string;
+    budget: number;
+    quantity: number;
   } | null>(null);
   const [checkingMaxQuantity, setCheckingMaxQuantity] = useState(false);
   const maxRequestContextRef = useRef<{
@@ -288,11 +295,37 @@ export function OrderTicket({
 
   const canEnterDollarAmount = side === "buy";
   const isDollarEntry = canEnterDollarAmount && quantityEntryMode === "dollars";
+  const futuresContractSize = security?.futures?.contractSize ?? 0;
+  const marketEstimateContextKey = type === "market" && portfolioId && security?.symbol
+    && mode !== "unavailable" && canTradeSelected
+    ? JSON.stringify({
+        portfolioId,
+        symbol: security.symbol,
+        instrumentKind: instrumentKindFor(security),
+        contractSize: futuresContractSize,
+        positionQuantity: position?.quantity ?? 0,
+        side,
+        mode,
+        securityStatus: security.tradingStatus,
+        sessionStatus,
+      })
+    : null;
+  const dollarBudgetKey = isDollarEntry && marketEstimateContextKey
+    ? `${marketEstimateContextKey}:${Number(dollarAmount).toFixed(2)}`
+    : null;
+  useEffect(() => {
+    setMarketDollarQuantityCeiling(null);
+  }, [dollarBudgetKey, marketEstimateContextKey]);
+  const liveEstimatedBuyPrice = marketEstimateContextKey
+    && marketEstimate?.contextKey === marketEstimateContextKey
+    && marketEstimate.quotedQuantity > 0
+    && marketEstimate.value != null
+    ? marketEstimate.value / marketEstimate.quotedQuantity / (isFutures ? futuresContractSize || 1 : 1)
+    : null;
   const dollarReferencePrice = type === "limit"
     ? Number(limitPrice) || 0
-    : security?.lastPrice ?? 0;
-  const futuresContractSize = security?.futures?.contractSize ?? 0;
-  const qty = isDollarEntry
+    : liveEstimatedBuyPrice ?? security?.lastPrice ?? 0;
+  const dollarBasedQuantity = isDollarEntry
     ? maxAffordableOrderQuantity(
         Number(dollarAmount),
         dollarReferencePrice,
@@ -301,7 +334,17 @@ export function OrderTicket({
         position,
         side,
       )
-    : Number(quantity);
+    : null;
+  const matchingMarketDollarCeiling = isDollarEntry
+    && marketDollarQuantityCeiling?.contextKey === marketEstimateContextKey
+    && marketDollarQuantityCeiling.budget === Number(dollarAmount)
+    ? marketDollarQuantityCeiling.quantity
+    : null;
+  const qty = dollarBasedQuantity == null
+    ? Number(quantity)
+    : matchingMarketDollarCeiling == null
+      ? dollarBasedQuantity
+      : Math.min(dollarBasedQuantity, matchingMarketDollarCeiling);
   const marketEstimateInput = useMemo(() => {
     if (
       type !== "market" ||
@@ -336,19 +379,36 @@ export function OrderTicket({
   const marketEstimateKey = marketEstimateInput
     ? JSON.stringify({
         ...marketEstimateInput,
+        mode,
         securityStatus: security?.tradingStatus,
         sessionStatus,
       })
     : null;
+  const dollarEstimatePending = isDollarEntry && type === "market" && qty > 0
+    && (!marketEstimateKey
+      || marketEstimate?.key !== marketEstimateKey
+      || marketEstimate?.contextKey !== marketEstimateContextKey
+      || marketEstimate?.status === "loading");
 
   // Market-order estimates must use the same current TSE quote as order review.
   // Debounce quantity edits so typing does not send one request per keystroke.
   useEffect(() => {
-    if (!marketEstimateInput || !marketEstimateKey) return;
+    if (!marketEstimateInput || !marketEstimateKey || !marketEstimateContextKey) return;
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      setMarketEstimate({ key: marketEstimateKey, status: "loading", value: null, reserveAmount: null });
+      setMarketEstimate((previous) => {
+        const keepPreviousQuote = previous?.contextKey === marketEstimateContextKey
+          && previous.value != null;
+        return {
+          key: marketEstimateKey,
+          contextKey: marketEstimateContextKey,
+          quotedQuantity: keepPreviousQuote ? previous.quotedQuantity : marketEstimateInput.quantity,
+          status: "loading",
+          value: keepPreviousQuote ? previous.value : null,
+          reserveAmount: keepPreviousQuote ? previous.reserveAmount : null,
+        };
+      });
       void previewFn({
         data: {
           ...marketEstimateInput,
@@ -360,18 +420,62 @@ export function OrderTicket({
           const quoteUnavailable = next.errors.some((message) =>
             /current TSE order quote is unavailable|no available market liquidity/i.test(message),
           );
-          setMarketEstimate({
-            key: marketEstimateKey,
-            status: quoteUnavailable ? "unavailable" : "ready",
-            value: quoteUnavailable ? null : next.estimatedValue,
-            reserveAmount: quoteUnavailable
-              ? null
-              : next.reserveAmount ?? next.estimatedValue + next.estimatedFees,
+          const estimatedReserve = next.reserveAmount ?? next.estimatedValue + next.estimatedFees;
+          const dollarBudget = Number(dollarAmount);
+          if (
+            !quoteUnavailable &&
+            dollarBudgetKey != null &&
+            Number.isFinite(dollarBudget) &&
+            estimatedReserve > dollarBudget
+          ) {
+            setMarketDollarQuantityCeiling((previous) => {
+              const observedMaximum = Math.max(0, marketEstimateInput.quantity - 1);
+              return previous?.contextKey === marketEstimateContextKey
+                && previous.budget === dollarBudget
+                ? { ...previous, quantity: Math.min(previous.quantity, observedMaximum) }
+                : {
+                    contextKey: marketEstimateContextKey,
+                    budget: dollarBudget,
+                    quantity: observedMaximum,
+                  };
+            });
+          }
+          setMarketEstimate((previous) => {
+            const keepPreviousQuote = quoteUnavailable
+              && previous?.contextKey === marketEstimateContextKey
+              && previous.value != null;
+            return {
+              key: marketEstimateKey,
+              contextKey: marketEstimateContextKey,
+              quotedQuantity: keepPreviousQuote
+                ? previous.quotedQuantity
+                : marketEstimateInput.quantity,
+              status: quoteUnavailable ? "unavailable" : "ready",
+              value: quoteUnavailable
+                ? keepPreviousQuote ? previous.value : null
+                : next.estimatedValue,
+              reserveAmount: quoteUnavailable
+                ? keepPreviousQuote ? previous.reserveAmount : null
+                : next.reserveAmount ?? next.estimatedValue + next.estimatedFees,
+            };
           });
         })
         .catch(() => {
           if (cancelled) return;
-          setMarketEstimate({ key: marketEstimateKey, status: "unavailable", value: null, reserveAmount: null });
+          setMarketEstimate((previous) => {
+            const keepPreviousQuote = previous?.contextKey === marketEstimateContextKey
+              && previous.value != null;
+            return {
+              key: marketEstimateKey,
+              contextKey: marketEstimateContextKey,
+              quotedQuantity: keepPreviousQuote
+                ? previous.quotedQuantity
+                : marketEstimateInput.quantity,
+              status: "unavailable",
+              value: keepPreviousQuote ? previous.value : null,
+              reserveAmount: keepPreviousQuote ? previous.reserveAmount : null,
+            };
+          });
         });
     }, 250);
 
@@ -379,7 +483,14 @@ export function OrderTicket({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [marketEstimateInput, marketEstimateKey, previewFn]);
+  }, [
+    marketEstimateInput,
+    marketEstimateKey,
+    marketEstimateContextKey,
+    dollarBudgetKey,
+    dollarAmount,
+    previewFn,
+  ]);
 
   const estimateValue = useMemo(() => {
     if (!Number.isInteger(qty) || qty <= 0 || !security) return null;
@@ -388,10 +499,20 @@ export function OrderTicket({
       return Number((qty * price * (isFutures ? security.futures?.contractSize ?? 1 : 1)).toFixed(2));
     }
     return marketEstimateKey && marketEstimate?.key === marketEstimateKey
+      && marketEstimate?.contextKey === marketEstimateContextKey
       && marketEstimate.status === "ready"
       ? marketEstimate.value
       : null;
-  }, [qty, security, type, limitPrice, marketEstimateKey, marketEstimate, isFutures]);
+  }, [
+    qty,
+    security,
+    type,
+    limitPrice,
+    marketEstimateKey,
+    marketEstimateContextKey,
+    marketEstimate,
+    isFutures,
+  ]);
   const estimatePrice = estimateValue == null || !Number.isInteger(qty) || qty <= 0
     ? null
     : type === "limit"
@@ -404,6 +525,7 @@ export function OrderTicket({
     && qty > 0
     && marketEstimateKey
     && marketEstimate?.key === marketEstimateKey
+    && marketEstimate?.contextKey === marketEstimateContextKey
     && marketEstimate.status === "ready"
     && marketEstimate.reserveAmount != null
     ? marketEstimate.reserveAmount / qty
@@ -417,6 +539,11 @@ export function OrderTicket({
   const maxDisabled = disabled || checkingMaxQuantity || (isFutures
     ? maxFuturesQuantity < 1
     : side === "buy" ? maxBuyQuantity < 1 : !position || position.quantity < 1);
+  const dollarPriceBasisLabel = type === "limit"
+    ? "your limit price"
+    : liveEstimatedBuyPrice != null
+      ? "the estimated buy price"
+      : "the last trade while the live estimate loads";
   const dollarEstimateHint = !security || dollarReferencePrice <= 0
     ? `Select a security to estimate whole ${unitLabel}.`
     : !dollarAmount.trim()
@@ -428,7 +555,7 @@ export function OrderTicket({
       : qty > 0
         ? (
           <>
-            Estimated order: <span className="font-medium text-[var(--terminal-text)]">{qty} whole {unitLabel}</span> at ${dollarReferencePrice.toFixed(2)} per {isFutures ? "contract" : isBond ? "unit" : "share"}. {isFutures ? "Includes estimated collateral and fees; remainder stays in buying power." : "Includes estimated fees; remainder stays in buying power."}
+            Estimated order: <span className="font-medium text-[var(--terminal-text)]">{qty} whole {unitLabel}</span> at ${dollarReferencePrice.toFixed(2)} per {isFutures ? "contract" : isBond ? "unit" : "share"}, based on {dollarPriceBasisLabel}. {isFutures ? "Includes estimated collateral and fees; remainder stays in buying power." : "Includes estimated fees; remainder stays in buying power."}
           </>
         )
         : isFutures
@@ -530,7 +657,7 @@ export function OrderTicket({
     position,
   ]);
 
-  const reviewBlocked = disabled || !clientValidation.ok;
+  const reviewBlocked = disabled || !clientValidation.ok || dollarEstimatePending;
   const inlineValidationError =
     !clientValidation.ok &&
     portfolioId &&
@@ -936,6 +1063,11 @@ export function OrderTicket({
             >
               {dollarEstimateHint}
             </p>
+            {dollarEstimatePending ? (
+              <p className="mt-1 text-[11px] text-[var(--terminal-muted)]" aria-live="polite">
+                Checking the live buy estimate before review…
+              </p>
+            ) : null}
           </>
         ) : (
           <input
