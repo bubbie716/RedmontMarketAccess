@@ -203,7 +203,7 @@ function RootComponent() {
           ) : null}
           {user && !termsAcceptance.required ? <TerminalAnnouncementDialog key={user.id} /> : null}
           {user && normalizedPathname === "/terminal" && !termsAcceptance.required ? (
-            <DiscordInvitePrompt userId={user.id} />
+            <DiscordInvitePrompt key={user.id} userId={user.id} />
           ) : null}
           {!isFooterExcludedPage ? (
             <footer

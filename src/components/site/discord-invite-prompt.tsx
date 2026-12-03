@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fetchCurrentDiscordGuildMembership } from "@/lib/auth/discord-membership.functions";
 import {
   Dialog,
   DialogContent,
@@ -46,11 +47,31 @@ function writePreference(key: string, preference: PromptPreference) {
 
 export function DiscordInvitePrompt({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false);
+  const [membership, setMembership] = useState<"checking" | "member" | "not_member" | "unknown">(
+    "checking",
+  );
   const [scheduleVersion, setScheduleVersion] = useState(0);
   const [memoryPreference, setMemoryPreference] = useState<PromptPreference>({});
   const storageKey = `${STORAGE_PREFIX}:${userId}`;
 
   useEffect(() => {
+    let active = true;
+    void fetchCurrentDiscordGuildMembership()
+      .then((nextMembership) => {
+        if (active) setMembership(nextMembership);
+      })
+      .catch(() => {
+        if (active) setMembership("unknown");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (membership !== "not_member") return;
+
     const savedPreference = readPreference(storageKey);
     const preference = { ...savedPreference, ...memoryPreference };
     if (preference.dontAskAgain) return;
@@ -85,7 +106,7 @@ export function DiscordInvitePrompt({ userId }: { userId: string }) {
       window.clearTimeout(timer);
       observer?.disconnect();
     };
-  }, [memoryPreference, scheduleVersion, storageKey]);
+  }, [memoryPreference, membership, scheduleVersion, storageKey]);
 
   function snoozeForOneDay() {
     const preference = { snoozeUntil: Date.now() + SNOOZE_MS };

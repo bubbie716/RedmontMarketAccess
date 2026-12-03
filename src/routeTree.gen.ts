@@ -9,45 +9,40 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TermsRouteImport } from './routes/terms'
-import { Route as SupportRouteImport } from './routes/support'
-import { Route as MaintenanceRouteImport } from './routes/maintenance'
-import { Route as TerminalRouteRouteImport } from './routes/terminal/route'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as TerminalIndexRouteImport } from './routes/terminal/index'
+import { Route as MaintenanceRouteImport } from './routes/maintenance'
+import { Route as SupportRouteImport } from './routes/support'
+import { Route as TerminalRouteRouteImport } from './routes/terminal/route'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as LegalIndexRouteImport } from './routes/legal/index'
-import { Route as TerminalWatchlistRouteImport } from './routes/terminal/watchlist'
-import { Route as TerminalTradeRouteImport } from './routes/terminal/trade'
-import { Route as TerminalSettingsRouteImport } from './routes/terminal/settings'
-import { Route as TerminalResearchRouteImport } from './routes/terminal/research'
-import { Route as TerminalPortfolioRouteImport } from './routes/terminal/portfolio'
-import { Route as TerminalOrdersRouteImport } from './routes/terminal/orders'
-import { Route as TerminalNewsRouteImport } from './routes/terminal/news'
-import { Route as TerminalMarketsRouteImport } from './routes/terminal/markets'
-import { Route as TerminalLeaderboardRouteImport } from './routes/terminal/leaderboard'
-import { Route as TerminalIpoRouteImport } from './routes/terminal/ipo'
 import { Route as LegalDocIdRouteImport } from './routes/legal/$docId'
-import { Route as TerminalPortfolioIndexRouteImport } from './routes/terminal/portfolio/index'
-import { Route as TerminalSecuritySymbolRouteImport } from './routes/terminal/security/$symbol'
-import { Route as TerminalPortfolioPortfolioIdRouteImport } from './routes/terminal/portfolio/$portfolioId'
-import { Route as TerminalAccountsNewRouteImport } from './routes/terminal/accounts/new'
-import { Route as ApiCronTerminalTreasuryDepositsRouteImport } from './routes/api/cron/terminal-treasury-deposits'
-import { Route as ApiCronTerminalScheduledTradesRouteImport } from './routes/api/cron/terminal-scheduled-trades'
-import { Route as ApiCronTerminalCryptoReconciliationRouteImport } from './routes/api/cron/terminal-crypto-reconciliation'
-import { Route as ApiCronTerminalCryptoCandleRollupRouteImport } from './routes/api/cron/terminal-crypto-candle-rollup'
+import { Route as TerminalIndexRouteImport } from './routes/terminal/index'
+import { Route as TerminalIpoRouteImport } from './routes/terminal/ipo'
+import { Route as TerminalLeaderboardRouteImport } from './routes/terminal/leaderboard'
+import { Route as TerminalMarketsRouteImport } from './routes/terminal/markets'
+import { Route as TerminalNewsRouteImport } from './routes/terminal/news'
+import { Route as TerminalOrdersRouteImport } from './routes/terminal/orders'
+import { Route as TerminalPortfolioRouteImport } from './routes/terminal/portfolio'
+import { Route as TerminalResearchRouteImport } from './routes/terminal/research'
+import { Route as TerminalSettingsRouteImport } from './routes/terminal/settings'
+import { Route as TerminalTradeRouteImport } from './routes/terminal/trade'
+import { Route as TerminalWatchlistRouteImport } from './routes/terminal/watchlist'
 import { Route as ApiAuthDiscordRouteImport } from './routes/api/auth/discord'
-import { Route as TerminalOrdersScheduledInstructionIdRouteImport } from './routes/terminal/orders/scheduled.$instructionId'
-import { Route as ApiInternalDiscordWithdrawalActionRouteImport } from './routes/api/internal/discord/withdrawal-action'
+import { Route as ApiCronTerminalCryptoCandleRollupRouteImport } from './routes/api/cron/terminal-crypto-candle-rollup'
+import { Route as ApiCronTerminalCryptoReconciliationRouteImport } from './routes/api/cron/terminal-crypto-reconciliation'
+import { Route as ApiCronTerminalScheduledTradesRouteImport } from './routes/api/cron/terminal-scheduled-trades'
+import { Route as ApiCronTerminalTreasuryDepositsRouteImport } from './routes/api/cron/terminal-treasury-deposits'
+import { Route as TerminalAccountsNewRouteImport } from './routes/terminal/accounts/new'
+import { Route as TerminalPortfolioIndexRouteImport } from './routes/terminal/portfolio/index'
+import { Route as TerminalPortfolioPortfolioIdRouteImport } from './routes/terminal/portfolio/$portfolioId'
+import { Route as TerminalSecuritySymbolRouteImport } from './routes/terminal/security/$symbol'
 import { Route as ApiAuthDiscordCallbackRouteImport } from './routes/api/auth/discord/callback'
+import { Route as ApiInternalDiscordWithdrawalActionRouteImport } from './routes/api/internal/discord/withdrawal-action'
+import { Route as TerminalOrdersScheduledInstructionIdRouteImport } from './routes/terminal/orders/scheduled.$instructionId'
 
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SupportRoute = SupportRouteImport.update({
-  id: '/support',
-  path: '/support',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MaintenanceRoute = MaintenanceRouteImport.update({
@@ -55,14 +50,29 @@ const MaintenanceRoute = MaintenanceRouteImport.update({
   path: '/maintenance',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TerminalRouteRoute = TerminalRouteRouteImport.update({
   id: '/terminal',
   path: '/terminal',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalIndexRoute = LegalIndexRouteImport.update({
+  id: '/legal/',
+  path: '/legal/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalDocIdRoute = LegalDocIdRouteImport.update({
+  id: '/legal/$docId',
+  path: '/legal/$docId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TerminalIndexRoute = TerminalIndexRouteImport.update({
@@ -70,49 +80,9 @@ const TerminalIndexRoute = TerminalIndexRouteImport.update({
   path: '/',
   getParentRoute: () => TerminalRouteRoute,
 } as any)
-const LegalIndexRoute = LegalIndexRouteImport.update({
-  id: '/legal/',
-  path: '/legal/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TerminalWatchlistRoute = TerminalWatchlistRouteImport.update({
-  id: '/watchlist',
-  path: '/watchlist',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalTradeRoute = TerminalTradeRouteImport.update({
-  id: '/trade',
-  path: '/trade',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalSettingsRoute = TerminalSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalResearchRoute = TerminalResearchRouteImport.update({
-  id: '/research',
-  path: '/research',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalPortfolioRoute = TerminalPortfolioRouteImport.update({
-  id: '/portfolio',
-  path: '/portfolio',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalOrdersRoute = TerminalOrdersRouteImport.update({
-  id: '/orders',
-  path: '/orders',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalNewsRoute = TerminalNewsRouteImport.update({
-  id: '/news',
-  path: '/news',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalMarketsRoute = TerminalMarketsRouteImport.update({
-  id: '/markets',
-  path: '/markets',
+const TerminalIpoRoute = TerminalIpoRouteImport.update({
+  id: '/ipo',
+  path: '/ipo',
   getParentRoute: () => TerminalRouteRoute,
 } as any)
 const TerminalLeaderboardRoute = TerminalLeaderboardRouteImport.update({
@@ -120,47 +90,55 @@ const TerminalLeaderboardRoute = TerminalLeaderboardRouteImport.update({
   path: '/leaderboard',
   getParentRoute: () => TerminalRouteRoute,
 } as any)
-const TerminalIpoRoute = TerminalIpoRouteImport.update({
-  id: '/ipo',
-  path: '/ipo',
+const TerminalMarketsRoute = TerminalMarketsRouteImport.update({
+  id: '/markets',
+  path: '/markets',
   getParentRoute: () => TerminalRouteRoute,
 } as any)
-const LegalDocIdRoute = LegalDocIdRouteImport.update({
-  id: '/legal/$docId',
-  path: '/legal/$docId',
+const TerminalNewsRoute = TerminalNewsRouteImport.update({
+  id: '/news',
+  path: '/news',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalOrdersRoute = TerminalOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalPortfolioRoute = TerminalPortfolioRouteImport.update({
+  id: '/portfolio',
+  path: '/portfolio',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalResearchRoute = TerminalResearchRouteImport.update({
+  id: '/research',
+  path: '/research',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalSettingsRoute = TerminalSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalTradeRoute = TerminalTradeRouteImport.update({
+  id: '/trade',
+  path: '/trade',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalWatchlistRoute = TerminalWatchlistRouteImport.update({
+  id: '/watchlist',
+  path: '/watchlist',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const ApiAuthDiscordRoute = ApiAuthDiscordRouteImport.update({
+  id: '/api/auth/discord',
+  path: '/api/auth/discord',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TerminalPortfolioIndexRoute = TerminalPortfolioIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => TerminalPortfolioRoute,
-} as any)
-const TerminalSecuritySymbolRoute = TerminalSecuritySymbolRouteImport.update({
-  id: '/security/$symbol',
-  path: '/security/$symbol',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const TerminalPortfolioPortfolioIdRoute =
-  TerminalPortfolioPortfolioIdRouteImport.update({
-    id: '/$portfolioId',
-    path: '/$portfolioId',
-    getParentRoute: () => TerminalPortfolioRoute,
-  } as any)
-const TerminalAccountsNewRoute = TerminalAccountsNewRouteImport.update({
-  id: '/accounts/new',
-  path: '/accounts/new',
-  getParentRoute: () => TerminalRouteRoute,
-} as any)
-const ApiCronTerminalTreasuryDepositsRoute =
-  ApiCronTerminalTreasuryDepositsRouteImport.update({
-    id: '/api/cron/terminal-treasury-deposits',
-    path: '/api/cron/terminal-treasury-deposits',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiCronTerminalScheduledTradesRoute =
-  ApiCronTerminalScheduledTradesRouteImport.update({
-    id: '/api/cron/terminal-scheduled-trades',
-    path: '/api/cron/terminal-scheduled-trades',
+const ApiCronTerminalCryptoCandleRollupRoute =
+  ApiCronTerminalCryptoCandleRollupRouteImport.update({
+    id: '/api/cron/terminal-crypto-candle-rollup',
+    path: '/api/cron/terminal-crypto-candle-rollup',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiCronTerminalCryptoReconciliationRoute =
@@ -169,34 +147,56 @@ const ApiCronTerminalCryptoReconciliationRoute =
     path: '/api/cron/terminal-crypto-reconciliation',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiCronTerminalCryptoCandleRollupRoute =
-  ApiCronTerminalCryptoCandleRollupRouteImport.update({
-    id: '/api/cron/terminal-crypto-candle-rollup',
-    path: '/api/cron/terminal-crypto-candle-rollup',
+const ApiCronTerminalScheduledTradesRoute =
+  ApiCronTerminalScheduledTradesRouteImport.update({
+    id: '/api/cron/terminal-scheduled-trades',
+    path: '/api/cron/terminal-scheduled-trades',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiAuthDiscordRoute = ApiAuthDiscordRouteImport.update({
-  id: '/api/auth/discord',
-  path: '/api/auth/discord',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TerminalOrdersScheduledInstructionIdRoute =
-  TerminalOrdersScheduledInstructionIdRouteImport.update({
-    id: '/scheduled/$instructionId',
-    path: '/scheduled/$instructionId',
-    getParentRoute: () => TerminalOrdersRoute,
+const ApiCronTerminalTreasuryDepositsRoute =
+  ApiCronTerminalTreasuryDepositsRouteImport.update({
+    id: '/api/cron/terminal-treasury-deposits',
+    path: '/api/cron/terminal-treasury-deposits',
+    getParentRoute: () => rootRouteImport,
   } as any)
+const TerminalAccountsNewRoute = TerminalAccountsNewRouteImport.update({
+  id: '/accounts/new',
+  path: '/accounts/new',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const TerminalPortfolioIndexRoute = TerminalPortfolioIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => TerminalPortfolioRoute,
+} as any)
+const TerminalPortfolioPortfolioIdRoute =
+  TerminalPortfolioPortfolioIdRouteImport.update({
+    id: '/$portfolioId',
+    path: '/$portfolioId',
+    getParentRoute: () => TerminalPortfolioRoute,
+  } as any)
+const TerminalSecuritySymbolRoute = TerminalSecuritySymbolRouteImport.update({
+  id: '/security/$symbol',
+  path: '/security/$symbol',
+  getParentRoute: () => TerminalRouteRoute,
+} as any)
+const ApiAuthDiscordCallbackRoute = ApiAuthDiscordCallbackRouteImport.update({
+  id: '/callback',
+  path: '/callback',
+  getParentRoute: () => ApiAuthDiscordRoute,
+} as any)
 const ApiInternalDiscordWithdrawalActionRoute =
   ApiInternalDiscordWithdrawalActionRouteImport.update({
     id: '/api/internal/discord/withdrawal-action',
     path: '/api/internal/discord/withdrawal-action',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiAuthDiscordCallbackRoute = ApiAuthDiscordCallbackRouteImport.update({
-  id: '/callback',
-  path: '/callback',
-  getParentRoute: () => ApiAuthDiscordRoute,
-} as any)
+const TerminalOrdersScheduledInstructionIdRoute =
+  TerminalOrdersScheduledInstructionIdRouteImport.update({
+    id: '/scheduled/$instructionId',
+    path: '/scheduled/$instructionId',
+    getParentRoute: () => TerminalOrdersRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -408,18 +408,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/support': {
-      id: '/support'
-      path: '/support'
-      fullPath: '/support'
-      preLoaderRoute: typeof SupportRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/maintenance': {
@@ -429,6 +422,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MaintenanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terminal': {
       id: '/terminal'
       path: '/terminal'
@@ -436,11 +436,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TerminalRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/': {
+      id: '/legal/'
+      path: '/legal'
+      fullPath: '/legal/'
+      preLoaderRoute: typeof LegalIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/$docId': {
+      id: '/legal/$docId'
+      path: '/legal/$docId'
+      fullPath: '/legal/$docId'
+      preLoaderRoute: typeof LegalDocIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terminal/': {
@@ -450,67 +464,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TerminalIndexRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
-    '/legal/': {
-      id: '/legal/'
-      path: '/legal'
-      fullPath: '/legal/'
-      preLoaderRoute: typeof LegalIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/terminal/watchlist': {
-      id: '/terminal/watchlist'
-      path: '/watchlist'
-      fullPath: '/terminal/watchlist'
-      preLoaderRoute: typeof TerminalWatchlistRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/trade': {
-      id: '/terminal/trade'
-      path: '/trade'
-      fullPath: '/terminal/trade'
-      preLoaderRoute: typeof TerminalTradeRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/settings': {
-      id: '/terminal/settings'
-      path: '/settings'
-      fullPath: '/terminal/settings'
-      preLoaderRoute: typeof TerminalSettingsRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/research': {
-      id: '/terminal/research'
-      path: '/research'
-      fullPath: '/terminal/research'
-      preLoaderRoute: typeof TerminalResearchRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/portfolio': {
-      id: '/terminal/portfolio'
-      path: '/portfolio'
-      fullPath: '/terminal/portfolio'
-      preLoaderRoute: typeof TerminalPortfolioRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/orders': {
-      id: '/terminal/orders'
-      path: '/orders'
-      fullPath: '/terminal/orders'
-      preLoaderRoute: typeof TerminalOrdersRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/news': {
-      id: '/terminal/news'
-      path: '/news'
-      fullPath: '/terminal/news'
-      preLoaderRoute: typeof TerminalNewsRouteImport
-      parentRoute: typeof TerminalRouteRoute
-    }
-    '/terminal/markets': {
-      id: '/terminal/markets'
-      path: '/markets'
-      fullPath: '/terminal/markets'
-      preLoaderRoute: typeof TerminalMarketsRouteImport
+    '/terminal/ipo': {
+      id: '/terminal/ipo'
+      path: '/ipo'
+      fullPath: '/terminal/ipo'
+      preLoaderRoute: typeof TerminalIpoRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
     '/terminal/leaderboard': {
@@ -520,67 +478,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TerminalLeaderboardRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
-    '/terminal/ipo': {
-      id: '/terminal/ipo'
-      path: '/ipo'
-      fullPath: '/terminal/ipo'
-      preLoaderRoute: typeof TerminalIpoRouteImport
+    '/terminal/markets': {
+      id: '/terminal/markets'
+      path: '/markets'
+      fullPath: '/terminal/markets'
+      preLoaderRoute: typeof TerminalMarketsRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
-    '/legal/$docId': {
-      id: '/legal/$docId'
-      path: '/legal/$docId'
-      fullPath: '/legal/$docId'
-      preLoaderRoute: typeof LegalDocIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/terminal/portfolio/': {
-      id: '/terminal/portfolio/'
-      path: '/'
-      fullPath: '/terminal/portfolio/'
-      preLoaderRoute: typeof TerminalPortfolioIndexRouteImport
-      parentRoute: typeof TerminalPortfolioRoute
-    }
-    '/terminal/security/$symbol': {
-      id: '/terminal/security/$symbol'
-      path: '/security/$symbol'
-      fullPath: '/terminal/security/$symbol'
-      preLoaderRoute: typeof TerminalSecuritySymbolRouteImport
+    '/terminal/news': {
+      id: '/terminal/news'
+      path: '/news'
+      fullPath: '/terminal/news'
+      preLoaderRoute: typeof TerminalNewsRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
-    '/terminal/portfolio/$portfolioId': {
-      id: '/terminal/portfolio/$portfolioId'
-      path: '/$portfolioId'
-      fullPath: '/terminal/portfolio/$portfolioId'
-      preLoaderRoute: typeof TerminalPortfolioPortfolioIdRouteImport
-      parentRoute: typeof TerminalPortfolioRoute
-    }
-    '/terminal/accounts/new': {
-      id: '/terminal/accounts/new'
-      path: '/accounts/new'
-      fullPath: '/terminal/accounts/new'
-      preLoaderRoute: typeof TerminalAccountsNewRouteImport
+    '/terminal/orders': {
+      id: '/terminal/orders'
+      path: '/orders'
+      fullPath: '/terminal/orders'
+      preLoaderRoute: typeof TerminalOrdersRouteImport
       parentRoute: typeof TerminalRouteRoute
     }
-    '/api/cron/terminal-treasury-deposits': {
-      id: '/api/cron/terminal-treasury-deposits'
-      path: '/api/cron/terminal-treasury-deposits'
-      fullPath: '/api/cron/terminal-treasury-deposits'
-      preLoaderRoute: typeof ApiCronTerminalTreasuryDepositsRouteImport
-      parentRoute: typeof rootRouteImport
+    '/terminal/portfolio': {
+      id: '/terminal/portfolio'
+      path: '/portfolio'
+      fullPath: '/terminal/portfolio'
+      preLoaderRoute: typeof TerminalPortfolioRouteImport
+      parentRoute: typeof TerminalRouteRoute
     }
-    '/api/cron/terminal-scheduled-trades': {
-      id: '/api/cron/terminal-scheduled-trades'
-      path: '/api/cron/terminal-scheduled-trades'
-      fullPath: '/api/cron/terminal-scheduled-trades'
-      preLoaderRoute: typeof ApiCronTerminalScheduledTradesRouteImport
-      parentRoute: typeof rootRouteImport
+    '/terminal/research': {
+      id: '/terminal/research'
+      path: '/research'
+      fullPath: '/terminal/research'
+      preLoaderRoute: typeof TerminalResearchRouteImport
+      parentRoute: typeof TerminalRouteRoute
     }
-    '/api/cron/terminal-crypto-reconciliation': {
-      id: '/api/cron/terminal-crypto-reconciliation'
-      path: '/api/cron/terminal-crypto-reconciliation'
-      fullPath: '/api/cron/terminal-crypto-reconciliation'
-      preLoaderRoute: typeof ApiCronTerminalCryptoReconciliationRouteImport
+    '/terminal/settings': {
+      id: '/terminal/settings'
+      path: '/settings'
+      fullPath: '/terminal/settings'
+      preLoaderRoute: typeof TerminalSettingsRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/terminal/trade': {
+      id: '/terminal/trade'
+      path: '/trade'
+      fullPath: '/terminal/trade'
+      preLoaderRoute: typeof TerminalTradeRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/terminal/watchlist': {
+      id: '/terminal/watchlist'
+      path: '/watchlist'
+      fullPath: '/terminal/watchlist'
+      preLoaderRoute: typeof TerminalWatchlistRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/api/auth/discord': {
+      id: '/api/auth/discord'
+      path: '/api/auth/discord'
+      fullPath: '/api/auth/discord'
+      preLoaderRoute: typeof ApiAuthDiscordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cron/terminal-crypto-candle-rollup': {
@@ -590,19 +548,61 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronTerminalCryptoCandleRollupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/auth/discord': {
-      id: '/api/auth/discord'
-      path: '/api/auth/discord'
-      fullPath: '/api/auth/discord'
-      preLoaderRoute: typeof ApiAuthDiscordRouteImport
+    '/api/cron/terminal-crypto-reconciliation': {
+      id: '/api/cron/terminal-crypto-reconciliation'
+      path: '/api/cron/terminal-crypto-reconciliation'
+      fullPath: '/api/cron/terminal-crypto-reconciliation'
+      preLoaderRoute: typeof ApiCronTerminalCryptoReconciliationRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/terminal/orders/scheduled/$instructionId': {
-      id: '/terminal/orders/scheduled/$instructionId'
-      path: '/scheduled/$instructionId'
-      fullPath: '/terminal/orders/scheduled/$instructionId'
-      preLoaderRoute: typeof TerminalOrdersScheduledInstructionIdRouteImport
-      parentRoute: typeof TerminalOrdersRoute
+    '/api/cron/terminal-scheduled-trades': {
+      id: '/api/cron/terminal-scheduled-trades'
+      path: '/api/cron/terminal-scheduled-trades'
+      fullPath: '/api/cron/terminal-scheduled-trades'
+      preLoaderRoute: typeof ApiCronTerminalScheduledTradesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/terminal-treasury-deposits': {
+      id: '/api/cron/terminal-treasury-deposits'
+      path: '/api/cron/terminal-treasury-deposits'
+      fullPath: '/api/cron/terminal-treasury-deposits'
+      preLoaderRoute: typeof ApiCronTerminalTreasuryDepositsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terminal/accounts/new': {
+      id: '/terminal/accounts/new'
+      path: '/accounts/new'
+      fullPath: '/terminal/accounts/new'
+      preLoaderRoute: typeof TerminalAccountsNewRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/terminal/portfolio/': {
+      id: '/terminal/portfolio/'
+      path: '/'
+      fullPath: '/terminal/portfolio/'
+      preLoaderRoute: typeof TerminalPortfolioIndexRouteImport
+      parentRoute: typeof TerminalPortfolioRoute
+    }
+    '/terminal/portfolio/$portfolioId': {
+      id: '/terminal/portfolio/$portfolioId'
+      path: '/$portfolioId'
+      fullPath: '/terminal/portfolio/$portfolioId'
+      preLoaderRoute: typeof TerminalPortfolioPortfolioIdRouteImport
+      parentRoute: typeof TerminalPortfolioRoute
+    }
+    '/terminal/security/$symbol': {
+      id: '/terminal/security/$symbol'
+      path: '/security/$symbol'
+      fullPath: '/terminal/security/$symbol'
+      preLoaderRoute: typeof TerminalSecuritySymbolRouteImport
+      parentRoute: typeof TerminalRouteRoute
+    }
+    '/api/auth/discord/callback': {
+      id: '/api/auth/discord/callback'
+      path: '/callback'
+      fullPath: '/api/auth/discord/callback'
+      preLoaderRoute: typeof ApiAuthDiscordCallbackRouteImport
+      parentRoute: typeof ApiAuthDiscordRoute
     }
     '/api/internal/discord/withdrawal-action': {
       id: '/api/internal/discord/withdrawal-action'
@@ -611,12 +611,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalDiscordWithdrawalActionRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/auth/discord/callback': {
-      id: '/api/auth/discord/callback'
-      path: '/callback'
-      fullPath: '/api/auth/discord/callback'
-      preLoaderRoute: typeof ApiAuthDiscordCallbackRouteImport
-      parentRoute: typeof ApiAuthDiscordRoute
+    '/terminal/orders/scheduled/$instructionId': {
+      id: '/terminal/orders/scheduled/$instructionId'
+      path: '/scheduled/$instructionId'
+      fullPath: '/terminal/orders/scheduled/$instructionId'
+      preLoaderRoute: typeof TerminalOrdersScheduledInstructionIdRouteImport
+      parentRoute: typeof TerminalOrdersRoute
     }
   }
 }
