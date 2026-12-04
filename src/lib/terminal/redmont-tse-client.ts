@@ -326,7 +326,16 @@ function mapFuturesContract(value: unknown): FuturesContractSummary | null {
     initialMarginPercent: percentage(field(row, "initial_margin_rate", "initialMarginRate")),
     maintenanceMarginPercent: percentage(field(row, "maint_margin_rate", "maintenance_margin_rate", "maintenanceMarginRate")),
     settlementPrice: numeric(field(row, "settlement_price", "settlementPrice")),
-    markPrice: numeric(field(row, "mark_price", "markPrice", "last_price", "lastPrice", "current_price", "currentPrice")),
+    lastPrice: numeric(field(
+      row,
+      "last_trade_price",
+      "lastTradePrice",
+      "last_price",
+      "lastPrice",
+      "current_price",
+      "currentPrice",
+    )),
+    markPrice: numeric(field(row, "mark_price", "markPrice")),
   };
 }
 
@@ -359,7 +368,8 @@ function futuresBookPrices(book: JsonObject | null): { bid: number | null; ask: 
 
 function mapFuturesSummary(contract: FuturesContractSummary, raw: JsonObject, book: JsonObject | null): SecuritySummary | null {
   const { bid, ask } = futuresBookPrices(book);
-  const lastPrice = contract.markPrice
+  const lastPrice = contract.lastPrice
+    ?? contract.markPrice
     ?? (bid != null && ask != null ? (bid + ask) / 2 : bid ?? ask)
     ?? contract.settlementPrice;
   if (lastPrice == null || lastPrice <= 0) return null;

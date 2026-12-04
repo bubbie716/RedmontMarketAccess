@@ -84,6 +84,7 @@ export type FuturesContractSummary = {
   initialMarginPercent: number | null;
   maintenanceMarginPercent: number | null;
   settlementPrice: number | null;
+  lastPrice?: number | null;
   markPrice?: number | null;
 };
 
