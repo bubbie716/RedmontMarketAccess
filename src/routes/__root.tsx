@@ -86,16 +86,6 @@ export const Route = createRootRouteWithContext<{
     if (isRobinhoodApi)
       return { user, maintenanceStaff, site: robinhoodSite, maintenanceScopes, termsAcceptance };
 
-    const isTerminalWorkspace = pathname === "/terminal" || pathname.startsWith("/terminal/");
-    if (
-      termsAcceptance.required &&
-      !isTerminalWorkspace &&
-      !isTermsPage &&
-      !(isMaintenancePage && maintenanceActive)
-    ) {
-      throw redirect({ to: "/terminal", replace: true });
-    }
-
     if (isMaintenancePage) {
       if (!maintenanceActive) {
         throw redirect({ to: user ? "/terminal" : "/", replace: true });

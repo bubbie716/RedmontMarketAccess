@@ -29,7 +29,6 @@ export function TermsAcceptanceDialog({ updatedTerms }: { updatedTerms: boolean 
       await acceptTermsAndPrivacyNoticeFn();
       invalidateRootSessionCache();
       await router.invalidate();
-      await router.navigate({ to: "/terminal" });
     } catch {
       setError("We couldn’t save your acceptance. Please try again.");
     } finally {

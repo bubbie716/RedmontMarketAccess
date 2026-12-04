@@ -197,9 +197,14 @@ function mapSummary(stock: JsonObject, market: JsonObject | null): SecuritySumma
     ?? numeric(field(stock, "currentPrice", "current_price", "lastPrice", "last_price", "ipo_price"));
   if (lastPrice == null || lastPrice <= 0) return null;
 
-  const dayChange = numeric(field(market, "change", "day_change")) ?? 0;
-  const directPercent = numeric(field(market, "changePercent", "change_percent", "day_change_percent"));
-  const previousClose = lastPrice - dayChange > 0 ? lastPrice - dayChange : lastPrice;
+  const dayChange = numeric(field(market, "change", "day_change"))
+    ?? numeric(field(stock, "change", "dayChange", "day_change"))
+    ?? 0;
+  const directPercent = numeric(field(market, "changePercent", "change_percent", "day_change_percent"))
+    ?? numeric(field(stock, "changePercent", "dayChangePercent", "day_change_percent"));
+  const previousClose = numeric(field(market, "previousClose", "previous_close", "prevClose", "prev_close"))
+    ?? numeric(field(stock, "previousClose", "previous_close", "prevClose", "prev_close"))
+    ?? (lastPrice - dayChange > 0 ? lastPrice - dayChange : lastPrice);
   const dayChangePercent = directPercent ?? (previousClose > 0 ? (dayChange / previousClose) * 100 : 0);
   const name = text(field(market, "name", "companyName", "company_name"))
     ?? text(field(stock, "companyName", "company_name", "name"))
@@ -371,6 +376,27 @@ function mapFuturesSummary(contract: FuturesContractSummary, raw: JsonObject, bo
     sparkline: [],
     instrumentKind: "FUTURES",
     futures: contract,
+  };
+}
+
+/** Use the same 2 AM session baseline as the security chart's 1D range. */
+function applySessionChange(summary: SecuritySummary, history: PricePoint[]): SecuritySummary {
+  if (history.length === 0) return summary;
+  const sessionStart = tseTradingDayStart().getTime();
+  let baseline: PricePoint | undefined;
+  for (const point of history) {
+    if (point.t > sessionStart) break;
+    baseline = point;
+  }
+  baseline ??= history[0];
+  if (!baseline || !Number.isFinite(baseline.v) || baseline.v <= 0) return summary;
+
+  const dayChange = summary.lastPrice - baseline.v;
+  return {
+    ...summary,
+    previousClose: baseline.v,
+    dayChange,
+    dayChangePercent: (dayChange / baseline.v) * 100,
   };
 }
 
@@ -617,9 +643,12 @@ export class RedmontTseClient implements TseClient {
   async getSecurity(symbol: string, instrumentKind: "STOCK" | "BOND" | "FUTURES" = "STOCK"): Promise<SecurityDetail | null> {
     const normalized = symbol.trim().toUpperCase();
     if (instrumentKind === "FUTURES") {
-      const data = await this.futuresData(normalized);
+      const [data, quote] = await Promise.all([
+        this.futuresData(normalized),
+        this.getQuote(normalized, "FUTURES"),
+      ]);
       if (!data) return null;
-      const summary = mapFuturesSummary(data.contract, data.raw, data.book);
+      const summary = quote ?? mapFuturesSummary(data.contract, data.raw, data.book);
       if (!summary) return null;
       const candles = await this.getPriceHistory(normalized, "1D", "FUTURES");
       return {
@@ -634,9 +663,12 @@ export class RedmontTseClient implements TseClient {
     if (instrumentKind === "BOND") {
       try {
         return await cacheValue(`bond-security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
-          const data = await this.bondData(normalized);
+          const [data, quote] = await Promise.all([
+            this.bondData(normalized),
+            this.getQuote(normalized, "BOND"),
+          ]);
           if (!data) return null;
-          const summary = mapBondSummary(data.bond, data.quote);
+          const summary = quote ?? mapBondSummary(data.bond, data.quote);
           if (!summary) return null;
           return {
             ...summary,
@@ -654,10 +686,12 @@ export class RedmontTseClient implements TseClient {
     if (!/^[A-Z0-9.-]{1,16}$/.test(normalized)) return null;
     try {
       return await cacheValue(`security:${apiBaseUrl()}:${normalized}`, DETAIL_TTL_MS, async () => {
-        const [stockResult, marketResult, directory] = await Promise.all([
+        const [stockResult, marketResult, directory, quote, history] = await Promise.all([
           fetchJson(`/api/v1/stocks/${encodeURIComponent(normalized)}`).catch(() => null),
           fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}`).catch(() => null),
           this.stockDirectory(),
+          this.getQuote(normalized, "STOCK"),
+          this.getPriceHistory(normalized, "1D", "STOCK"),
         ]);
         const stockRoot = record(stockResult);
         const marketRoot = record(marketResult);
@@ -668,9 +702,10 @@ export class RedmontTseClient implements TseClient {
         if (stock && !stockInstrument(stock)) return null;
 
         const summarySource = stock ?? (listed as unknown as JsonObject | undefined) ?? market;
-        const summary = summarySource
+        const fallbackSummary = summarySource
           ? mapSummary(summarySource, market) ?? (listed ? { ...listed } : null)
           : null;
+        const summary = quote ?? (fallbackSummary ? applySessionChange(fallbackSummary, history) : null);
         if (!summary) return null;
         const open = numeric(field(market, "open", "open_24h", "openPrice"))
           ?? numeric(field(stock, "open", "open_24h", "openPrice"))
@@ -701,20 +736,9 @@ export class RedmontTseClient implements TseClient {
       if (!data) return null;
       const summary = mapFuturesSummary(data.contract, data.raw, data.book);
       if (!summary) return null;
-      const [candles, sessionHistory] = await Promise.all([
-        this.getPriceHistory(normalized, "1D", "FUTURES"),
-        this.getPriceHistory(normalized, "1W", "FUTURES"),
-      ]);
-      const sessionStart = tseTradingDayStart().getTime();
-      const previousClose = sessionHistory
-        .filter((point) => point.t < sessionStart)
-        .at(-1)?.v ?? summary.previousClose;
-      const dayChange = summary.lastPrice - previousClose;
+      const candles = await this.getPriceHistory(normalized, "1D", "FUTURES");
       return {
-        ...summary,
-        previousClose,
-        dayChange,
-        dayChangePercent: previousClose > 0 ? (dayChange / previousClose) * 100 : 0,
+        ...applySessionChange(summary, candles),
         sparkline: candles.slice(-36),
       };
     }
@@ -725,20 +749,9 @@ export class RedmontTseClient implements TseClient {
           if (!data) return null;
           const summary = mapBondSummary(data.bond, data.quote);
           if (!summary) return null;
-          const [sparkline, sessionHistory] = await Promise.all([
-            this.getPriceHistory(normalized, "1D", "BOND"),
-            this.getPriceHistory(normalized, "1W", "BOND"),
-          ]);
-          const sessionStart = tseTradingDayStart().getTime();
-          const previousClose = sessionHistory
-            .filter((point) => point.t < sessionStart)
-            .at(-1)?.v ?? summary.previousClose;
-          const dayChange = summary.lastPrice - previousClose;
+          const sparkline = await this.getPriceHistory(normalized, "1D", "BOND");
           return {
-            ...summary,
-            previousClose,
-            dayChange,
-            dayChangePercent: previousClose > 0 ? (dayChange / previousClose) * 100 : 0,
+            ...applySessionChange(summary, sparkline),
             sparkline: sparkline.slice(-36),
           };
         });
@@ -751,10 +764,16 @@ export class RedmontTseClient implements TseClient {
         const rows = await this.stockDirectory();
         const listed = rows.find((row) => row.symbol === normalized);
         if (!listed) return null;
-        const market = record(await fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}`).catch(() => null));
+        const [marketValue, sparkline] = await Promise.all([
+          fetchJson(`/api/v1/market/${encodeURIComponent(normalized)}`).catch(() => null),
+          this.getPriceHistory(normalized, "1D", "STOCK"),
+        ]);
+        const market = record(marketValue);
         const summary = mapSummary(listed as unknown as JsonObject, market) ?? listed;
-        const sparkline = await this.getPriceHistory(normalized, "1D");
-        return { ...summary, sparkline: sparkline.slice(-36) };
+        return {
+          ...applySessionChange(summary, sparkline),
+          sparkline: sparkline.slice(-36),
+        };
       });
     } catch {
       return null;

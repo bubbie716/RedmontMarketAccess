@@ -349,7 +349,7 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
             </div>
             {data.mode === "live" ? (
               <p className="mt-1 text-[10px] text-[var(--terminal-muted)]">
-                Price and chart refresh every 5 seconds
+                Latest price refreshes every 5 seconds
               </p>
             ) : null}
           </div>
