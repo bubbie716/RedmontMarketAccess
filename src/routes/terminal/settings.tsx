@@ -47,7 +47,9 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
   );
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
-  const [autoAddStocks, setAutoAddStocks] = useState(settings.autoAddPurchasedStocksToWatchlist);
+  const [autoAddSecurities, setAutoAddSecurities] = useState(
+    settings.autoAddPurchasedStocksToWatchlist,
+  );
   const [savingWatchlist, setSavingWatchlist] = useState(false);
   const [watchlistSaveState, setWatchlistSaveState] = useState<"idle" | "saved" | "error">("idle");
   const [businessFirmName, setBusinessFirmName] = useState(settings.minecraftFirmName ?? "");
@@ -74,16 +76,16 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
     }
   };
 
-  const updateAutoAddStocks = async (enabled: boolean) => {
-    const previousValue = autoAddStocks;
-    setAutoAddStocks(enabled);
+  const updateAutoAddSecurities = async (enabled: boolean) => {
+    const previousValue = autoAddSecurities;
+    setAutoAddSecurities(enabled);
     setSavingWatchlist(true);
     setWatchlistSaveState("idle");
     try {
       await setTerminalAutoAddPurchasedStocksToWatchlistFn({ data: { enabled } });
       setWatchlistSaveState("saved");
     } catch {
-      setAutoAddStocks(previousValue);
+      setAutoAddSecurities(previousValue);
       setWatchlistSaveState("error");
     } finally {
       setSavingWatchlist(false);
@@ -270,27 +272,27 @@ function TerminalAccountSettingsContent({ settings }: { settings: CurrentAccount
                     </span>
                     <div className="min-w-0">
                       <h3 className="text-[14px] font-medium leading-5 text-[var(--terminal-text)] sm:text-[15px]">
-                        Automatically add purchased stocks
+                        Automatically add purchased securities
                       </h3>
                       <p className="mt-1 text-[12px] leading-4 text-[var(--terminal-muted)] sm:text-[13px]">
-                        Add a stock to your watchlist when a buy order fills.
+                        Add stocks, bonds, and futures to your watchlist when a buy order fills.
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={autoAddStocks}
-                    aria-label="Automatically add purchased stocks to watchlist"
+                    aria-checked={autoAddSecurities}
+                    aria-label="Automatically add purchased securities to watchlist"
                     disabled={savingWatchlist}
-                    onClick={() => void updateAutoAddStocks(!autoAddStocks)}
+                    onClick={() => void updateAutoAddSecurities(!autoAddSecurities)}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--terminal-green)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--terminal-bg)] disabled:cursor-wait disabled:opacity-70 ${
-                      autoAddStocks ? "bg-[var(--terminal-green)]" : "bg-[var(--terminal-border)]"
+                      autoAddSecurities ? "bg-[var(--terminal-green)]" : "bg-[var(--terminal-border)]"
                     }`}
                   >
                     <span
                       className={`inline-block size-5 rounded-full bg-white shadow-sm transition-transform ${
-                        autoAddStocks ? "translate-x-[22px]" : "translate-x-0.5"
+                        autoAddSecurities ? "translate-x-[22px]" : "translate-x-0.5"
                       }`}
                     />
                   </button>

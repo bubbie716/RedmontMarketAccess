@@ -31,7 +31,11 @@ function TerminalWatchlistPage() {
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q || !marketDirectoryAvailable) return [];
-    const watched = new Set(watchlist.map((w) => w.symbol));
+    const watched = new Set(
+      watchlist
+        .filter((item) => (item.instrumentKind ?? "STOCK") === "STOCK")
+        .map((item) => item.symbol),
+    );
     return securities
       .filter((s) => !watched.has(s.symbol))
       .filter((s) => s.symbol.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))
@@ -104,10 +108,11 @@ function TerminalWatchlistPage() {
       ) : (
         <WatchlistPanel
           items={watchlist}
-          busySymbol={busy}
-          onRemove={(symbol) => {
-            setBusy(symbol);
-            void removeWatch({ data: symbol })
+          busyItemKey={busy}
+          onRemove={(item) => {
+            const instrumentKind = item.instrumentKind ?? "STOCK";
+            setBusy(`${instrumentKind}:${item.symbol}`);
+            void removeWatch({ data: { symbol: item.symbol, instrumentKind } })
               .then(() => refreshMutationRouteData(router, "terminal"))
               .finally(() => setBusy(null));
           }}

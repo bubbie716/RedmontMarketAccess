@@ -368,10 +368,11 @@ function futuresBookPrices(book: JsonObject | null): { bid: number | null; ask: 
 
 function mapFuturesSummary(contract: FuturesContractSummary, raw: JsonObject, book: JsonObject | null): SecuritySummary | null {
   const { bid, ask } = futuresBookPrices(book);
-  const lastPrice = contract.lastPrice
-    ?? contract.markPrice
-    ?? (bid != null && ask != null ? (bid + ask) / 2 : bid ?? ask)
-    ?? contract.settlementPrice;
+  const isTxxThree = contract.symbol.toUpperCase() === "TXX.3";
+  const bookMark = bid != null && ask != null ? (bid + ask) / 2 : bid ?? ask;
+  const lastPrice = isTxxThree
+    ? contract.markPrice ?? bookMark ?? contract.settlementPrice
+    : contract.lastPrice ?? contract.markPrice ?? bookMark ?? contract.settlementPrice;
   if (lastPrice == null || lastPrice <= 0) return null;
   return {
     symbol: contract.symbol,

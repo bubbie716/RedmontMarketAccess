@@ -1238,14 +1238,15 @@ model TerminalWatchlist {
 }
 
 model TerminalWatchlistItem {
-  id          String   @id @default(cuid())
-  watchlistId String
-  symbol      String
-  createdAt   DateTime @default(now())
+  id             String                @id @default(cuid())
+  watchlistId    String
+  symbol         String
+  instrumentKind TerminalInstrumentKind @default(STOCK)
+  createdAt      DateTime              @default(now())
 
   watchlist TerminalWatchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
 
-  @@unique([watchlistId, symbol])
+  @@unique([watchlistId, symbol, instrumentKind])
   @@index([symbol])
 }
 

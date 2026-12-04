@@ -42,6 +42,10 @@ import { focusDialogCloseButton } from "@/lib/ui/focus-dialog-close";
 import { cn } from "@/lib/utils";
 import { refreshMutationRouteData } from "@/lib/router/post-mutation-refresh";
 import { RoutePendingFallback } from "@/components/ui/route-pending-fallback";
+import {
+  buildChartBucketsForRange,
+  getChartRangeChangeFromBuckets,
+} from "@/lib/account/portfolio-chart-series";
 
 type StockSecurityLoaderData = Awaited<ReturnType<typeof fetchTerminalSecurity>> & {
   kind: "stocks" | "bonds" | "cfuts";
@@ -231,18 +235,36 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
   }, [orderSheetOpen]);
 
   const security = liveSecurity ?? data.security;
+  const chartAsOf = useMemo(
+    () => new Date(),
+    [data.historyByRange, liveQuoteUpdatedAt, range, security?.lastPrice],
+  );
   const liveHistoryByRange = useMemo<Record<TerminalChartRange, PricePoint[]>>(() => {
-    if (liveQuoteUpdatedAt == null || !security) return data.historyByRange;
+    if (!security) return data.historyByRange;
+    const asOf = liveQuoteUpdatedAt ?? chartAsOf.getTime();
     return {
       ...data.historyByRange,
       [range]: withLivePricePoint(
         data.historyByRange[range] ?? [],
         security.lastPrice,
         range,
-        liveQuoteUpdatedAt,
+        asOf,
       ),
     };
-  }, [data.historyByRange, liveQuoteUpdatedAt, range, security]);
+  }, [chartAsOf, data.historyByRange, liveQuoteUpdatedAt, range, security]);
+  const selectedChartSeries = liveHistoryByRange[range] ?? [];
+  const selectedPeriodReturn = useMemo(() => {
+    const currentValue = security?.lastPrice;
+    if (currentValue == null) return { amount: null, percent: null };
+    const chartPoints = selectedChartSeries.map(({ t, v }) => ({ t, at: t, v }));
+    const buckets = buildChartBucketsForRange(
+      chartPoints,
+      range,
+      chartAsOf,
+      currentValue,
+    );
+    return getChartRangeChangeFromBuckets(buckets);
+  }, [chartAsOf, range, security?.lastPrice, selectedChartSeries]);
 
   if (!security) {
     return (
@@ -345,7 +367,11 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
             </p>
             <div className="mt-2 flex flex-wrap items-end gap-2 max-[359px]:mt-1.5 sm:gap-3">
               <MoneyValue value={security.lastPrice} asPrice size="lg" animateOnChange />
-              <PriceChange amount={security.dayChange} percent={security.dayChangePercent} />
+              <PriceChange
+                amount={selectedPeriodReturn.amount}
+                percent={selectedPeriodReturn.percent}
+                metricLabel={`${range} return`}
+              />
             </div>
             {data.mode === "live" ? (
               <p className="mt-1 text-[10px] text-[var(--terminal-muted)]">
@@ -400,6 +426,8 @@ function InstrumentSecurityPage({ data }: { data: StockSecurityLoaderData }) {
           range={range}
           onRangeChange={setChartRange}
           currentValue={security.lastPrice}
+          chartAsOf={chartAsOf}
+          showSelectedPeriod={false}
           className="max-[359px]:space-y-1"
           formatValue={formatTerminalPrice}
           formatDelta={formatTerminalPrice}

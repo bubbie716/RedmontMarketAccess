@@ -11,6 +11,7 @@ import type {
   PortfolioActivityKind,
   PortfolioActivityRecord,
   PortfolioSnapshot,
+  TerminalInstrumentKind,
   WatchlistItem,
 } from "@/lib/terminal/types";
 import { Prisma } from "@prisma/client";
@@ -452,6 +453,7 @@ export async function listLocalWatchlistItems(
       sparkline: [],
       tradingStatus: "unavailable" as const,
       quoteAvailable: false,
+      instrumentKind: item.instrumentKind,
     }));
   } catch (error) {
     mapDbError(error);
@@ -529,6 +531,7 @@ export async function addLocalWatchlistSymbol(
   symbol: string,
   options: { validated: boolean },
   businessAccountId: string | null = null,
+  instrumentKind: TerminalInstrumentKind = "STOCK",
 ): Promise<WatchlistItem[]> {
   if (!options.validated) {
     throw new Error("Cannot add watchlist symbols until the market directory is available");
@@ -541,9 +544,9 @@ export async function addLocalWatchlistSymbol(
     const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.upsert({
       where: {
-        watchlistId_symbol: { watchlistId, symbol: normalized },
+        watchlistId_symbol_instrumentKind: { watchlistId, symbol: normalized, instrumentKind },
       },
-      create: { watchlistId, symbol: normalized },
+      create: { watchlistId, symbol: normalized, instrumentKind },
       update: {},
     });
     return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId, businessAccountId));
@@ -552,11 +555,12 @@ export async function addLocalWatchlistSymbol(
   }
 }
 
-/** Add a filled stock purchase to the user's default watchlist without loading quotes. */
-export async function addPurchasedStockToDefaultWatchlist(
+/** Add a filled security purchase to the user's default watchlist without loading quotes. */
+export async function addPurchasedSecurityToDefaultWatchlist(
   userId: string,
   symbol: string,
   businessAccountId: string | null = null,
+  instrumentKind: Exclude<TerminalInstrumentKind, "CRYPTO"> = "STOCK",
 ): Promise<void> {
   const normalized = normalizeTerminalSymbol(symbol);
   if (!normalized) return;
@@ -565,8 +569,10 @@ export async function addPurchasedStockToDefaultWatchlist(
   try {
     const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.upsert({
-      where: { watchlistId_symbol: { watchlistId, symbol: normalized } },
-      create: { watchlistId, symbol: normalized },
+      where: {
+        watchlistId_symbol_instrumentKind: { watchlistId, symbol: normalized, instrumentKind },
+      },
+      create: { watchlistId, symbol: normalized, instrumentKind },
       update: {},
     });
   } catch (error) {
@@ -578,13 +584,14 @@ export async function removeLocalWatchlistSymbol(
   userId: string,
   symbol: string,
   businessAccountId: string | null = null,
+  instrumentKind: TerminalInstrumentKind = "STOCK",
 ): Promise<WatchlistItem[]> {
   const normalized = normalizeTerminalSymbol(symbol);
   const prisma = await requirePrisma();
   try {
     const watchlistId = await ensureDefaultWatchlist(userId, businessAccountId);
     await prisma.terminalWatchlistItem.deleteMany({
-      where: { watchlistId, symbol: normalized },
+      where: { watchlistId, symbol: normalized, instrumentKind },
     });
     return enrichWatchlistWithCryptoQuotes(await listLocalWatchlistItems(userId, businessAccountId));
   } catch (error) {

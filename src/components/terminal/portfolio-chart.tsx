@@ -22,6 +22,7 @@ import {
   computePeriodChangePercent,
   detectSeriesResolution,
   getChartLineType,
+  getChartRangeChangeFromBuckets,
   getSeriesValueBounds,
   PORTFOLIO_CHART_MARGIN,
   type PortfolioChartBucket,
@@ -324,6 +325,8 @@ export function SecurityChart({
   formatValue,
   formatDelta,
   currentValue,
+  chartAsOf,
+  showSelectedPeriod = true,
   cryptoSymbol,
   /** @deprecated Prefer controlled `range` + `onRangeChange` (URL-synced). */
   initialRange = "1D",
@@ -333,6 +336,9 @@ export function SecurityChart({
   range?: TerminalChartRange;
   onRangeChange?: (range: TerminalChartRange) => void;
   currentValue?: number | null;
+  /** Shared range cutoff so a parent can display the same return beside the price. */
+  chartAsOf?: Date;
+  showSelectedPeriod?: boolean;
   cryptoSymbol?: string | null;
   /** Price level formatter (hover absolute). Defaults to portfolio dollars at 2 decimals. */
   formatValue?: (value: number) => string;
@@ -344,7 +350,10 @@ export function SecurityChart({
   const activeRange = range ?? localRange;
   const setRange = onRangeChange ?? setLocalRange;
   const data = useMemo(() => seriesByRange[activeRange] ?? [], [activeRange, seriesByRange]);
-  const chartNow = useMemo(() => new Date(), [activeRange, currentValue, data]);
+  const chartNow = useMemo(
+    () => chartAsOf ?? new Date(),
+    [activeRange, chartAsOf, currentValue, data],
+  );
   const datedData = useMemo(() => toDatedSeries(data), [data]);
   const chartBuckets = useMemo(
     () =>
@@ -356,32 +365,34 @@ export function SecurityChart({
       ),
     [activeRange, chartNow, currentValue, datedData],
   );
-  const rangeChange = useMemo(() => {
-    const startValue = chartBuckets[0]?.v;
-    const endValue = chartBuckets[chartBuckets.length - 1]?.v;
-    if (startValue == null || endValue == null) return { amount: null, percent: null };
-    return {
-      amount: endValue - startValue,
-      percent: computePeriodChangePercent(startValue, endValue),
-    };
-  }, [chartBuckets]);
+  const rangeChange = useMemo(
+    () => getChartRangeChangeFromBuckets(chartBuckets),
+    [chartBuckets],
+  );
   const positive = (rangeChange.amount ?? 0) >= 0;
 
   return (
     <section className={cn("min-w-0 space-y-3", className)} aria-label="Price history">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] text-[var(--terminal-muted)]">Selected period</p>
-          <div className="mt-1">
-            <PriceChange
-              amount={rangeChange.amount}
-              percent={rangeChange.percent}
-              compact
-              cryptoSymbol={cryptoSymbol}
-              metricLabel="Selected period change"
-            />
+      <div
+        className={cn(
+          "flex flex-wrap items-end gap-3",
+          showSelectedPeriod ? "justify-between" : "justify-end",
+        )}
+      >
+        {showSelectedPeriod ? (
+          <div>
+            <p className="text-[11px] text-[var(--terminal-muted)]">Selected period</p>
+            <div className="mt-1">
+              <PriceChange
+                amount={rangeChange.amount}
+                percent={rangeChange.percent}
+                compact
+                cryptoSymbol={cryptoSymbol}
+                metricLabel="Selected period change"
+              />
+            </div>
           </div>
-        </div>
+        ) : null}
         <RangeSelector value={activeRange} onChange={setRange} />
       </div>
       <InteractiveTerminalChart

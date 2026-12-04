@@ -409,6 +409,18 @@ export function buildChartBucketsForRange(
   }
 }
 
+export function getChartRangeChangeFromBuckets(
+  buckets: PortfolioChartBucket[],
+): { amount: number | null; percent: number | null } {
+  const startValue = buckets[0]?.v;
+  const endValue = buckets.at(-1)?.v;
+  if (startValue == null || endValue == null) return { amount: null, percent: null };
+  return {
+    amount: endValue - startValue,
+    percent: computePeriodChangePercent(startValue, endValue),
+  };
+}
+
 export function bucketsToDisplaySeries(buckets: PortfolioChartBucket[]): PortfolioChartPoint[] {
   if (buckets.length === 0) return [];
 

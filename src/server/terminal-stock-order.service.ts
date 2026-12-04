@@ -976,14 +976,18 @@ async function applyExternalSnapshot(
       status: result.row.status,
     });
 
-    if (result.row.instrumentKind === "STOCK" && result.row.side === "BUY") {
-      const { maybeAddPurchasedStockToWatchlist } = await import(
+    if (
+      result.row.side === "BUY" &&
+      (result.row.instrumentKind === "STOCK" || result.row.instrumentKind === "BOND" || result.row.instrumentKind === "FUTURES")
+    ) {
+      const { maybeAddPurchasedSecurityToWatchlist } = await import(
         "@/server/terminal-watchlist-preferences.service"
       );
-      await maybeAddPurchasedStockToWatchlist(
+      await maybeAddPurchasedSecurityToWatchlist(
         result.row.createdByUserId,
         result.portfolioId,
         result.row.symbol,
+        result.row.instrumentKind,
       );
     }
   }

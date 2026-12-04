@@ -88,6 +88,12 @@ export type FuturesContractSummary = {
   markPrice?: number | null;
 };
 
+export type FuturesMarketRow = FuturesContractSummary & {
+  currentPrice: number | null;
+  dayChange: number | null;
+  dayChangePercent: number | null;
+};
+
 export type SecurityDetail = SecuritySummary & {
   open: number;
   high: number;
@@ -188,7 +194,7 @@ export type WatchlistItem = {
   sparkline: PricePoint[];
   tradingStatus: SecurityTradingStatus;
   quoteAvailable: boolean;
-  /** Present when known; crypto watchlist rows use CRYPTO. */
+  /** Instrument kind used to quote and open this watchlist item. */
   instrumentKind?: TerminalInstrumentKind;
 };
 

@@ -1,6 +1,7 @@
-async function maybeAddPurchasedStock(
+async function maybeAddPurchasedSecurity(
   userId: string,
   symbol: string,
+  instrumentKind: "STOCK" | "BOND" | "FUTURES",
   account: { portfolioId: string } | { businessAccountId: string | null },
 ): Promise<void> {
   try {
@@ -41,26 +42,36 @@ async function maybeAddPurchasedStock(
     }
 
     if (!enabled) return;
-    const { addPurchasedStockToDefaultWatchlist } = await import(
+    const { addPurchasedSecurityToDefaultWatchlist } = await import(
       "@/lib/terminal/terminal-local.service"
     );
-    await addPurchasedStockToDefaultWatchlist(userId, symbol, businessAccountId);
+    await addPurchasedSecurityToDefaultWatchlist(userId, symbol, businessAccountId, instrumentKind);
   } catch (error) {
     // A watchlist write must never interrupt settlement of a successful fill.
-    console.warn("Could not auto-add purchased stock to the watchlist", { userId, symbol, error });
+    console.warn("Could not auto-add purchased security to the watchlist", {
+      userId,
+      symbol,
+      instrumentKind,
+      error,
+    });
   }
 }
 
-/** Best-effort watchlist update after a live stock buy has actually filled. */
-export function maybeAddPurchasedStockToWatchlist(
+/** Best-effort watchlist update after a live security buy has actually filled. */
+export function maybeAddPurchasedSecurityToWatchlist(
   userId: string,
   portfolioId: string,
   symbol: string,
+  instrumentKind: "STOCK" | "BOND" | "FUTURES",
 ): Promise<void> {
-  return maybeAddPurchasedStock(userId, symbol, { portfolioId });
+  return maybeAddPurchasedSecurity(userId, symbol, instrumentKind, { portfolioId });
 }
 
 /** Paper portfolios are isolated from the live portfolio table and use personal settings. */
-export function maybeAddPaperStockPurchaseToWatchlist(userId: string, symbol: string): Promise<void> {
-  return maybeAddPurchasedStock(userId, symbol, { businessAccountId: null });
+export function maybeAddPaperSecurityPurchaseToWatchlist(
+  userId: string,
+  symbol: string,
+  instrumentKind: "STOCK" | "BOND",
+): Promise<void> {
+  return maybeAddPurchasedSecurity(userId, symbol, instrumentKind, { businessAccountId: null });
 }

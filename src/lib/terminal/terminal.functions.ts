@@ -1,10 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { RobinhoodUser } from "@/lib/auth/types";
 import type {
+  FuturesContractSummary,
+  FuturesMarketRow,
   OrderPreviewInput,
   OrderRecord,
   PortfolioActivityRecord,
+  TerminalInstrumentKind,
   TerminalPortfolioSummary,
+  TseClient,
   WatchlistItem,
 } from "@/lib/terminal/types";
 import type { CreateTerminalPortfolioInput } from "@/lib/terminal/terminal-portfolio.service";
@@ -46,6 +50,21 @@ async function isUiLab(): Promise<boolean> {
 async function isPaperTradingMode(): Promise<boolean> {
   const { isPaperTradingEnabled } = await import("@/server/paper-trading-mode.service");
   return isPaperTradingEnabled();
+}
+
+async function withFuturesMarketQuotes(
+  client: Pick<TseClient, "getQuote">,
+  contracts: FuturesContractSummary[],
+): Promise<FuturesMarketRow[]> {
+  return Promise.all(contracts.map(async (contract) => {
+    const quote = await client.getQuote(contract.symbol, "FUTURES").catch(() => null);
+    return {
+      ...contract,
+      currentPrice: quote?.lastPrice ?? null,
+      dayChange: quote?.dayChange ?? null,
+      dayChangePercent: quote?.dayChangePercent ?? null,
+    };
+  }));
 }
 
 async function getCurrentTerminalWatchlistBusinessAccountId(
@@ -294,11 +313,12 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
         wantsFutures && client.listFutures ? client.listFutures(query) : Promise.resolve([]),
         client.getMarketStatus(),
       ]);
+      const futuresRows = await withFuturesMarketQuotes(client, cfuts);
       return {
         mode: client.mode,
         stocks: stocks.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
         bonds: bonds.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
-        cfuts,
+        cfuts: futuresRows,
         marketStatus,
       };
     }
@@ -310,11 +330,12 @@ export const fetchTerminalMarkets = createServerFn({ method: "GET" })
       wantsFutures && client.listFutures ? client.listFutures(query) : Promise.resolve([]),
       client.getMarketStatus(),
     ]);
+    const futuresRows = await withFuturesMarketQuotes(client, cfuts);
     return {
       mode: client.mode,
       stocks: stocks.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
       bonds: bonds.filter((row) => !isTerminalCryptoSymbol(row.symbol)),
-      cfuts,
+      cfuts: futuresRows,
       marketStatus,
     };
   });
@@ -768,9 +789,13 @@ export const addTerminalWatchlistSymbol = createServerFn({ method: "POST" })
   });
 
 export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
-  .validator((symbol: string) => symbol)
-  .handler(async ({ data: symbol }) => {
+  .validator(
+    (input: string | { symbol: string; instrumentKind?: TerminalInstrumentKind }) => input,
+  )
+  .handler(async ({ data }) => {
     const user = await requireTerminalUser();
+    const symbol = typeof data === "string" ? data : data.symbol;
+    const instrumentKind = typeof data === "string" ? "STOCK" : data.instrumentKind ?? "STOCK";
     if (await isUiLab()) {
       const { getUiLabDemonstrationClient } = await import(
         "@/lib/terminal/ui-lab/ui-lab-demonstration-tse-client"
@@ -779,7 +804,7 @@ export const removeTerminalWatchlistSymbol = createServerFn({ method: "POST" })
     }
     const businessAccountId = await getCurrentTerminalWatchlistBusinessAccountId(user);
     const { removeLocalWatchlistSymbol } = await import("@/lib/terminal/terminal-local.service");
-    return removeLocalWatchlistSymbol(user.id, symbol, businessAccountId);
+    return removeLocalWatchlistSymbol(user.id, symbol, businessAccountId, instrumentKind);
   });
 
 export const fetchTerminalOrders = createServerFn({ method: "GET" })

@@ -362,7 +362,7 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
   const instruments = new Map<string, { symbol: string; kind: "STOCK" | "BOND" }>();
   for (const order of orders) instruments.set(quoteKey(order.symbol, order.instrumentKind === "BOND" ? "BOND" : "STOCK"), { symbol: order.symbol, kind: order.instrumentKind === "BOND" ? "BOND" : "STOCK" });
   const quotes = new Map<string, SecuritySummary | null>(await Promise.all([...instruments].map(async ([key, instrument]) => [key, await client.getQuote(instrument.symbol, instrument.kind).catch(() => null)] as const)));
-  const purchasedStocks = new Set<string>();
+  const purchasedSecurities = new Map<string, { symbol: string; kind: "STOCK" | "BOND" }>();
   await updateState(userId, (current) => {
     let changed = false;
     for (const order of current.orders) {
@@ -374,8 +374,9 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
       try {
         const portfolio = getPortfolio(current, order.portfolioId);
         applyFill(current, portfolio, order, quote.lastPrice);
-        if (order.instrumentKind === "STOCK" && order.side === "buy") {
-          purchasedStocks.add(order.symbol);
+        if (order.side === "buy") {
+          const kind = order.instrumentKind === "BOND" ? "BOND" : "STOCK";
+          purchasedSecurities.set(quoteKey(order.symbol, kind), { symbol: order.symbol, kind });
         }
         changed = true;
       } catch {
@@ -384,12 +385,12 @@ async function refreshOpenLimitOrders(userId: string, client: TseMarketClient): 
     }
     return { value: undefined, changed };
   });
-  if (purchasedStocks.size > 0) {
-    const { maybeAddPaperStockPurchaseToWatchlist } = await import(
+  if (purchasedSecurities.size > 0) {
+    const { maybeAddPaperSecurityPurchaseToWatchlist } = await import(
       "@/server/terminal-watchlist-preferences.service"
     );
-    await Promise.all([...purchasedStocks].map((symbol) =>
-      maybeAddPaperStockPurchaseToWatchlist(userId, symbol),
+    await Promise.all([...purchasedSecurities.values()].map(({ symbol, kind }) =>
+      maybeAddPaperSecurityPurchaseToWatchlist(userId, symbol, kind),
     ));
   }
 }
@@ -531,7 +532,7 @@ export async function submitPaperOrder(user: RobinhoodUser, input: OrderPreviewI
   if (!preview.ok) return { ok: false as const, errors: preview.errors, code: "validation" as const };
   if (!security || security.lastPrice <= 0) return { ok: false as const, errors: ["A current market quote is unavailable."], code: "unavailable" as const };
 
-  let purchasedStockSymbol: string | null = null;
+  let purchasedSecurity: { symbol: string; kind: "STOCK" | "BOND" } | null = null;
   const result = await updateState<SubmitOrderResult>(user.id, (state) => {
     const prior = input.clientKey ? state.orders.find((order) => order.clientKey === input.clientKey && order.portfolioId === input.portfolioId) : null;
     if (prior) return { value: { ok: true as const, order: prior }, changed: false };
@@ -569,15 +570,19 @@ export async function submitPaperOrder(user: RobinhoodUser, input: OrderPreviewI
     const crossesNow = input.type === "limit" && input.limitPrice != null && (input.side === "buy" ? security.lastPrice <= input.limitPrice : security.lastPrice >= input.limitPrice);
     if (input.type === "market" || crossesNow) {
       applyFill(state, portfolio, order, security.lastPrice);
-      if (kind === "STOCK" && input.side === "buy") purchasedStockSymbol = symbol;
+      if (input.side === "buy") purchasedSecurity = { symbol, kind };
     }
     return { value: { ok: true as const, order } };
   });
-  if (purchasedStockSymbol) {
-    const { maybeAddPaperStockPurchaseToWatchlist } = await import(
+  if (purchasedSecurity) {
+    const { maybeAddPaperSecurityPurchaseToWatchlist } = await import(
       "@/server/terminal-watchlist-preferences.service"
     );
-    await maybeAddPaperStockPurchaseToWatchlist(user.id, purchasedStockSymbol);
+    await maybeAddPaperSecurityPurchaseToWatchlist(
+      user.id,
+      purchasedSecurity.symbol,
+      purchasedSecurity.kind,
+    );
   }
   return result;
 }
