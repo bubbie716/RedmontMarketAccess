@@ -86,7 +86,7 @@ export async function notifyAuditLogAfterCommit(
 ): Promise<void> {
   try {
     const { notifyDiscordFromAuditLog } = await import("@/lib/staff-audit/audit-log-discord-bridge");
-    notifyDiscordFromAuditLog({ ...input, metadata });
+    await notifyDiscordFromAuditLog({ ...input, metadata });
   } catch (error) {
     console.error("[audit] Redmont Market Access staff notification failed", error);
   }

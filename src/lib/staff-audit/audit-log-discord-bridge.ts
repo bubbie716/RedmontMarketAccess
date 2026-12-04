@@ -2,7 +2,7 @@ import type { WriteAuditLogInput } from "@/lib/internal/audit.types";
 import { isUiLabMode } from "@/lib/auth/ui-lab";
 import { isDiscordLiveDeliveryDisabled } from "@/lib/discord/discord-delivery-guard";
 import type { StaffAuditSeverity, StaffAuditSource } from "@/lib/staff-audit/staff-audit-types";
-import { sendStaffAuditMessage } from "@/server/staff-audit-notification.service";
+import { sendStaffAuditMessageAsync } from "@/server/staff-audit-notification.service";
 import { dispatchStaffAuditDiscordMessage } from "@/server/staff-audit-discord-dispatch.service";
 
 async function recordCommandAuditDeliveryFailure(
@@ -81,7 +81,7 @@ function safeCommandText(value: unknown, maxLength: number): string | undefined 
 }
 
 /** Mirror Redmont Market Access audit rows to its own staff channel. Never routes through another product. */
-export function notifyDiscordFromAuditLog(input: WriteAuditLogInput): void {
+export async function notifyDiscordFromAuditLog(input: WriteAuditLogInput): Promise<void> {
   if (isAuditDiscordDisabled()) return;
 
   if (sourceFor(input) === "discord_bot") {
@@ -113,33 +113,32 @@ export function notifyDiscordFromAuditLog(input: WriteAuditLogInput): void {
       ]
         .filter(Boolean)
         .join(" · ");
-      void dispatchStaffAuditDiscordMessage(message, {
-        product: "terminal",
-        channelClass: "staff_ops",
-      })
-        .then(async (result) => {
-          if (
-            !result.sent &&
-            result.reason !== "disabled" &&
-            result.reason !== "disabled_in_test"
-          ) {
-            await recordCommandAuditDeliveryFailure(
-              input,
-              commandName || "command",
-              result.reason ?? "not_sent",
-            );
-          }
-        })
-        .catch(async (error) => {
-          const reason = error instanceof Error ? error.message : String(error);
-          console.error("[audit] Discord bot command notification failed", error);
-          await recordCommandAuditDeliveryFailure(input, commandName || "command", reason);
+      try {
+        const result = await dispatchStaffAuditDiscordMessage(message, {
+          product: "terminal",
+          channelClass: "staff_ops",
         });
+        if (
+          !result.sent &&
+          result.reason !== "disabled" &&
+          result.reason !== "disabled_in_test"
+        ) {
+          await recordCommandAuditDeliveryFailure(
+            input,
+            commandName || "command",
+            result.reason ?? "not_sent",
+          );
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error("[audit] Discord bot command notification failed", error);
+        await recordCommandAuditDeliveryFailure(input, commandName || "command", reason);
+      }
       return;
     }
   }
 
-  sendStaffAuditMessage({
+  await sendStaffAuditMessageAsync({
     product: "Redmont Market Access",
     action: labelForAction(input.action),
     eventType: input.action,
